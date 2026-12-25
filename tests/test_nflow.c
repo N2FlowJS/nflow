@@ -1,0 +1,303 @@
+#include "nflow.h"
+#include "cache.h"
+#include "eval.h"
+#include "http.h"
+#include "json.h"
+#include "trace.h"
+
+#include <arpa/inet.h>
+#include <assert.h>
+#include <netinet/in.h>
+#include <pthread.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/socket.h>
+#include <time.h>
+#include <unistd.h>
+
+static int g_pass = 0;
+
+#define CHECK(expr)                                                                                \
+  do {                                                                                             \
+    if (!(expr)) {                                                                                 \
+      fprintf(stderr, "  [FAIL] %s:%d: %s\n", __FILE__, __LINE__, #expr);                          \
+      exit(1);                                                                                     \
+    }                                                                                              \
+  } while (0)
+
+#define RUN_TEST(fn)                                                                               \
+  do {                                                                                             \
+    printf("  [RUN] %s\n", #fn);                                                                   \
+    fn();                                                                                          \
+    g_pass++;                                                                                      \
+    printf("  [PASS] %s\n", #fn);                                                                  \
+  } while (0)
+
+static void test_json_helpers(void) {
+  const char *j =
+      "{\"model\":\"qwen3:8b\",\"temperature\":0.25,\"stream\":false,"
+      "\"messages\":[{\"role\":\"user\",\"content\":\"Hello \\\"world\\\"\\nline2\"}],"
+      "\"usage\":{\"prompt_tokens\":12,\"completion_tokens\":34},"
+      "\"embedding\":[0.1,-0.2,0.5]}";
+  char s[128];
+  CHECK(nflow_json_get_string(j, "model", s, sizeof(s)));
+  CHECK(strcmp(s, "qwen3:8b") == 0);
+
+  double d = 0.0;
+  CHECK(nflow_json_get_double(j, "temperature", &d));
+  CHECK(d > 0.24 && d < 0.26);
+
+  bool b = true;
+  CHECK(nflow_json_get_bool(j, "stream", &b));
+  CHECK(b == false);
+
+  int64_t pt = 0;
+  CHECK(nflow_json_get_i64(j, "prompt_tokens", &pt));
+  CHECK(pt == 12);
+
+  char content[128];
+  CHECK(nflow_json_extract_last_content(j, content, sizeof(content)));
+  CHECK(strcmp(content, "Hello \"world\"\nline2") == 0);
+
+  float emb[4] = {0};
+  size_t ec = nflow_json_get_float_array(j, "embedding", emb, 4);
+  CHECK(ec == 3);
+  CHECK(emb[0] > 0.09f && emb[1] < -0.19f && emb[2] > 0.49f);
+}
+
+static void test_config_routing(void) {
+  nflow_config_t cfg;
+  nflow_config_init_default(&cfg);
+
+  nflow_provider_t g;
+  memset(&g, 0, sizeof(g));
+  strncpy(g.name, "gemini", sizeof(g.name) - 1);
+  strncpy(g.model_prefix, "gemini-", sizeof(g.model_prefix) - 1);
+  strncpy(g.host, "127.0.0.1", sizeof(g.host) - 1);
+  g.port = 9999;
+  strncpy(g.base_path, "/v1beta/openai", sizeof(g.base_path) - 1);
+  CHECK(nflow_config_add_provider(&cfg, &g) == NFLOW_OK);
+
+  const nflow_provider_t *m1 = nflow_config_match_provider(&cfg, "gemini-2.5-flash");
+  CHECK(m1 && strcmp(m1->name, "gemini") == 0);
+
+  const nflow_provider_t *m2 = nflow_config_match_provider(&cfg, "qwen3:8b");
+  CHECK(m2 && strcmp(m2->name, "ollama") == 0);
+}
+
+static void test_exact_cache(void) {
+  nflow_cache_t c;
+  nflow_cache_init(&c, 4, 1);
+
+  const char *req = "{\"model\":\"m1\",\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}]}";
+  uint64_t h = nflow_cache_hash_request("m1", req, strlen(req));
+  int64_t t0 = 10000;
+
+  char *out = NULL;
+  size_t olen = 0;
+  CHECK(!nflow_cache_get_exact(&c, h, "m1", t0, &out, &olen));
+
+  nflow_cache_put_exact(&c, h, "m1", "{\"ok\":true}", 11, t0);
+  CHECK(nflow_cache_count(&c) == 1);
+  CHECK(nflow_cache_get_exact(&c, h, "m1", t0 + 500, &out, &olen));
+  CHECK(strcmp(out, "{\"ok\":true}") == 0);
+  free(out);
+
+  /* Expired after TTL (1s = 1000ms). */
+  CHECK(!nflow_cache_get_exact(&c, h, "m1", t0 + 1500, &out, &olen));
+  CHECK(nflow_cache_count(&c) == 0);
+
+  nflow_cache_destroy(&c);
+}
+
+static void test_trace_and_prometheus(void) {
+  nflow_tracer_t t;
+  nflow_tracer_init(&t, NULL);
+
+  nflow_trace_t tr;
+  memset(&tr, 0, sizeof(tr));
+  tr.http_status = 200;
+  tr.cache_status = NFLOW_CACHE_HIT_EXACT;
+  tr.latency_ms = 2.5;
+  tr.prompt_tokens = 10;
+  tr.completion_tokens = 20;
+  tr.est_cost_usd = 0.001;
+  nflow_tracer_record(&t, &tr);
+
+  tr.cache_status = NFLOW_CACHE_MISS;
+  tr.latency_ms = 40.0;
+  nflow_tracer_record(&t, &tr);
+
+  nflow_stats_t s;
+  nflow_tracer_get_stats(&t, 3, &s);
+  CHECK(s.total_requests == 2);
+  CHECK(s.cache_hits_exact == 1);
+  CHECK(s.cache_misses == 1);
+  CHECK(s.cache_entries == 3);
+  CHECK(s.p95_latency_ms >= 2.5);
+
+  char prom[2048];
+  size_t pn = nflow_tracer_format_prometheus(&t, 3, prom, sizeof(prom));
+  CHECK(pn > 0);
+  CHECK(strstr(prom, "nflow_requests_total 2") != NULL);
+  CHECK(strstr(prom, "nflow_cache_hits_total{tier=\"exact\"} 1") != NULL);
+  nflow_tracer_destroy(&t);
+}
+
+static void test_prompts_and_eval_grade(void) {
+  nflow_prompt_store_t ps;
+  nflow_prompts_init(&ps);
+  nflow_prompt_t p1, p2;
+  CHECK(nflow_prompts_put(&ps, "rag-qa", "sys v1", "q1", &p1) == NFLOW_OK);
+  CHECK(nflow_prompts_put(&ps, "rag-qa", "sys v2", "q2", &p2) == NFLOW_OK);
+  CHECK(p1.version == 1 && p2.version == 2);
+  nflow_prompts_destroy(&ps);
+
+  nflow_eval_case_t tc;
+  memset(&tc, 0, sizeof(tc));
+  strncpy(tc.case_id, "c1", sizeof(tc.case_id) - 1);
+  strncpy(tc.expected_contains, "Hanoi", sizeof(tc.expected_contains) - 1);
+  strncpy(tc.expected_not_contains, "ERROR", sizeof(tc.expected_not_contains) - 1);
+  tc.max_latency_ms = 100.0;
+
+  nflow_eval_result_t r;
+  nflow_eval_grade(&tc, 200, 12.0, NFLOW_CACHE_MISS, "Capital is Hanoi.", &r);
+  CHECK(r.passed);
+  nflow_eval_grade(&tc, 200, 12.0, NFLOW_CACHE_MISS, "Capital is Hue.", &r);
+  CHECK(!r.passed);
+  nflow_eval_grade(&tc, 200, 150.0, NFLOW_CACHE_MISS, "Hanoi", &r);
+  CHECK(!r.passed);
+}
+
+typedef struct {
+  int fd;
+  uint16_t port;
+  int hits;
+} mock_upstream_t;
+
+static void *mock_upstream_thread(void *raw) {
+  mock_upstream_t *m = (mock_upstream_t *)raw;
+  int cfd = accept(m->fd, NULL, NULL);
+  if (cfd >= 0) {
+    char method[16], path[128], *body = NULL;
+    size_t blen = 0;
+    if (nflow_http_read_request(cfd, method, sizeof(method), path, sizeof(path), &body, &blen)) {
+      m->hits++;
+      const char *resp =
+          "{\"id\":\"cmpl-1\",\"choices\":[{\"message\":{\"role\":\"assistant\","
+          "\"content\":\"Hanoi is the capital of Vietnam.\"}}],"
+          "\"usage\":{\"prompt_tokens\":8,\"completion_tokens\":9}}";
+      nflow_http_send_response(cfd, 200, "OK", "application/json", NULL, resp, strlen(resp));
+    }
+    free(body);
+    close(cfd);
+  }
+  return NULL;
+}
+
+typedef struct {
+  nflow_gateway_t *gw;
+} gw_thread_ctx_t;
+
+static void *gw_thread(void *raw) {
+  gw_thread_ctx_t *ctx = (gw_thread_ctx_t *)raw;
+  (void)nflow_gateway_serve(ctx->gw);
+  return NULL;
+}
+
+static int bind_ephemeral(uint16_t *out_port) {
+  int fd = socket(AF_INET, SOCK_STREAM, 0);
+  CHECK(fd >= 0);
+  int opt = 1;
+  setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &opt, sizeof(opt));
+  struct sockaddr_in a;
+  memset(&a, 0, sizeof(a));
+  a.sin_family = AF_INET;
+  a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+  a.sin_port = 0;
+  CHECK(bind(fd, (struct sockaddr *)&a, sizeof(a)) == 0);
+  socklen_t al = sizeof(a);
+  CHECK(getsockname(fd, (struct sockaddr *)&a, &al) == 0);
+  *out_port = ntohs(a.sin_port);
+  CHECK(listen(fd, 8) == 0);
+  return fd;
+}
+
+static void test_gateway_proxy_and_cache_hit(void) {
+  uint16_t up_port = 0;
+  mock_upstream_t mock;
+  memset(&mock, 0, sizeof(mock));
+  mock.fd = bind_ephemeral(&up_port);
+  mock.port = up_port;
+
+  pthread_t ut;
+  CHECK(pthread_create(&ut, NULL, mock_upstream_thread, &mock) == 0);
+
+  nflow_config_t cfg;
+  nflow_config_init_default(&cfg);
+  cfg.listen_port = 18799;
+  cfg.providers[0].port = up_port;
+
+  nflow_gateway_t *gw = NULL;
+  CHECK(nflow_gateway_create(&cfg, &gw) == NFLOW_OK);
+  gw_thread_ctx_t gctx = {gw};
+  pthread_t gt;
+  CHECK(pthread_create(&gt, NULL, gw_thread, &gctx) == 0);
+  struct timespec nap = {0, 50000000L};
+  nanosleep(&nap, NULL);
+
+  const char *req =
+      "{\"model\":\"qwen3:8b\",\"messages\":[{\"role\":\"user\",\"content\":\"Capital?\"}]}";
+
+  /* 1st request: MISS -> hits mock upstream */
+  nflow_http_response_t r1;
+  CHECK(nflow_http_request(
+             "127.0.0.1", 18799, "POST", "/v1/chat/completions", NULL, NULL, "application/json", req, strlen(req), 2000, &r1) == NFLOW_OK);
+  CHECK(r1.status_code == 200);
+  CHECK(strstr(r1.body, "Hanoi") != NULL);
+  nflow_http_response_free(&r1);
+
+  /* 2nd identical request: HIT-EXACT -> served from cache without hitting upstream again */
+  nflow_http_response_t r2;
+  CHECK(nflow_http_request(
+             "127.0.0.1", 18799, "POST", "/v1/chat/completions", NULL, NULL, "application/json", req, strlen(req), 2000, &r2) == NFLOW_OK);
+  CHECK(r2.status_code == 200);
+  CHECK(strstr(r2.body, "Hanoi") != NULL);
+  nflow_http_response_free(&r2);
+
+  /* Check /api/stats reports 1 miss and 1 exact hit */
+  nflow_http_response_t rs;
+  CHECK(nflow_http_request("127.0.0.1", 18799, "GET", "/api/stats", NULL, NULL, "application/json", NULL, 0, 2000, &rs) == NFLOW_OK);
+  CHECK(rs.status_code == 200);
+  CHECK(strstr(rs.body, "\"cache_hits_exact\":1") != NULL);
+  CHECK(strstr(rs.body, "\"cache_misses\":1") != NULL);
+  nflow_http_response_free(&rs);
+
+  /* Check /metrics Prometheus output */
+  nflow_http_response_t rm;
+  CHECK(nflow_http_request("127.0.0.1", 18799, "GET", "/metrics", NULL, NULL, "text/plain", NULL, 0, 2000, &rm) == NFLOW_OK);
+  CHECK(rm.status_code == 200);
+  CHECK(strstr(rm.body, "nflow_requests_total 2") != NULL);
+  nflow_http_response_free(&rm);
+
+  nflow_gateway_stop(gw);
+  pthread_join(gt, NULL);
+  nflow_gateway_destroy(gw);
+
+  pthread_join(ut, NULL);
+  close(mock.fd);
+  CHECK(mock.hits == 1);
+}
+
+int main(void) {
+  printf("nflow v%s C11 test suite\n", NFLOW_VERSION_STR);
+  RUN_TEST(test_json_helpers);
+  RUN_TEST(test_config_routing);
+  RUN_TEST(test_exact_cache);
+  RUN_TEST(test_trace_and_prometheus);
+  RUN_TEST(test_prompts_and_eval_grade);
+  RUN_TEST(test_gateway_proxy_and_cache_hit);
+  printf("Summary: %d passed, 0 failed\n", g_pass);
+  return 0;
+}

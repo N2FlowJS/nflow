@@ -1,5 +1,0 @@
-{
-  "//": "Solution-style root config. Each workspace owns its own strict tsconfig; this file only exists so editors can discover the projects. Use `npm run type-check` to actually type-check.",
-  "files": [],
-  "references": [{ "path": "./back-end" }, { "path": "./front-end" }]
-}

@@ -1,0 +1,136 @@
+#include "nflow.h"
+#include "http.h"
+
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+
+const char *nflow_cache_status_str(nflow_cache_status_t st) {
+  switch (st) {
+    case NFLOW_CACHE_HIT_EXACT:
+      return "HIT-EXACT";
+    case NFLOW_CACHE_HIT_SEMANTIC:
+      return "HIT-SEMANTIC";
+    case NFLOW_CACHE_BYPASS:
+      return "BYPASS";
+    case NFLOW_CACHE_MISS:
+    default:
+      return "MISS";
+  }
+}
+
+int64_t nflow_now_ms(void) {
+  struct timespec ts;
+  clock_gettime(CLOCK_REALTIME, &ts);
+  return (int64_t)ts.tv_sec * 1000LL + (int64_t)(ts.tv_nsec / 1000000L);
+}
+
+uint64_t nflow_fnv1a64(const void *data, size_t len) {
+  const uint8_t *p = (const uint8_t *)data;
+  uint64_t h = 14695981039346656037ULL;
+  for (size_t i = 0; i < len; i++) {
+    h ^= (uint64_t)p[i];
+    h *= 1099511628211ULL;
+  }
+  return h;
+}
+
+void nflow_config_init_default(nflow_config_t *cfg) {
+  if (!cfg) {
+    return;
+  }
+  memset(cfg, 0, sizeof(*cfg));
+  cfg->listen_port = 8787;
+  strncpy(cfg->bind_host, "127.0.0.1", sizeof(cfg->bind_host) - 1);
+  strncpy(cfg->nbase_host, "127.0.0.1", sizeof(cfg->nbase_host) - 1);
+  cfg->nbase_port = 1307;
+  cfg->semantic_threshold = 0.92;
+  cfg->cache_ttl_sec = 3600;
+  cfg->cache_max_entries = 256;
+  cfg->enable_exact_cache = true;
+  cfg->enable_semantic_cache = false;
+  strncpy(cfg->embed_model, "qwen3-embedding:0.6b", sizeof(cfg->embed_model) - 1);
+
+  nflow_provider_t ollama;
+  memset(&ollama, 0, sizeof(ollama));
+  strncpy(ollama.name, "ollama", sizeof(ollama.name) - 1);
+  strncpy(ollama.model_prefix, "", sizeof(ollama.model_prefix) - 1);
+  strncpy(ollama.host, "127.0.0.1", sizeof(ollama.host) - 1);
+  ollama.port = 11434;
+  strncpy(ollama.base_path, "/v1", sizeof(ollama.base_path) - 1);
+  ollama.cost_per_1k_prompt = 0.0;
+  ollama.cost_per_1k_completion = 0.0;
+  ollama.is_default = true;
+  (void)nflow_config_add_provider(cfg, &ollama);
+}
+
+nflow_status_t nflow_config_add_provider(nflow_config_t *cfg, const nflow_provider_t *p) {
+  if (!cfg || !p || cfg->provider_count >= NFLOW_MAX_PROVIDERS) {
+    return NFLOW_ERR_FULL;
+  }
+  cfg->providers[cfg->provider_count++] = *p;
+  return NFLOW_OK;
+}
+
+const nflow_provider_t *nflow_config_match_provider(const nflow_config_t *cfg, const char *model) {
+  if (!cfg || cfg->provider_count == 0) {
+    return NULL;
+  }
+  const nflow_provider_t *fallback = &cfg->providers[0];
+  size_t best_prefix_len = 0;
+  const nflow_provider_t *best = NULL;
+
+  for (size_t i = 0; i < cfg->provider_count; i++) {
+    const nflow_provider_t *p = &cfg->providers[i];
+    if (p->is_default) {
+      fallback = p;
+    }
+    if (model && p->model_prefix[0] != '\0') {
+      size_t plen = strlen(p->model_prefix);
+      if (strncmp(model, p->model_prefix, plen) == 0 && plen > best_prefix_len) {
+        best = p;
+        best_prefix_len = plen;
+      }
+    }
+  }
+  return best ? best : fallback;
+}
+
+nflow_status_t nflow_config_load_env(nflow_config_t *cfg) {
+  if (!cfg) {
+    return NFLOW_ERR_INVALID;
+  }
+  const char *port = getenv("NFLOW_PORT");
+  if (port && atoi(port) > 0) {
+    cfg->listen_port = (uint16_t)atoi(port);
+  }
+  const char *host = getenv("NFLOW_HOST");
+  if (host && host[0] != '\0') {
+    strncpy(cfg->bind_host, host, sizeof(cfg->bind_host) - 1);
+  }
+  const char *nbase_url = getenv("NFLOW_NBASE_URL");
+  if (nbase_url && nbase_url[0] != '\0') {
+    if (nflow_parse_http_url(nbase_url, cfg->nbase_host, sizeof(cfg->nbase_host), &cfg->nbase_port, NULL, 0)) {
+      cfg->enable_semantic_cache = true;
+    }
+  }
+  const char *nbase_key = getenv("NFLOW_NBASE_API_KEY");
+  if (nbase_key && nbase_key[0] != '\0') {
+    strncpy(cfg->nbase_api_key, nbase_key, sizeof(cfg->nbase_api_key) - 1);
+  }
+  const char *up = getenv("NFLOW_UPSTREAM_URL");
+  if (up && up[0] != '\0' && cfg->provider_count > 0) {
+    (void)nflow_parse_http_url(
+        up,
+        cfg->providers[0].host,
+        sizeof(cfg->providers[0].host),
+        &cfg->providers[0].port,
+        cfg->providers[0].base_path,
+        sizeof(cfg->providers[0].base_path));
+  }
+  const char *log_path = getenv("NFLOW_TRACE_LOG");
+  if (log_path && log_path[0] != '\0') {
+    strncpy(cfg->trace_log_path, log_path, sizeof(cfg->trace_log_path) - 1);
+  }
+  return NFLOW_OK;
+}

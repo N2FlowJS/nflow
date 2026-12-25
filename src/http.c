@@ -1,0 +1,487 @@
+#include "http.h"
+
+#include <ctype.h>
+#include <errno.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#ifdef _WIN32
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#define close_sock(s) closesocket(s)
+#else
+#include <arpa/inet.h>
+#include <netdb.h>
+#include <sys/socket.h>
+#include <sys/time.h>
+#include <unistd.h>
+#define close_sock(s) close(s)
+#endif
+
+void nflow_http_response_free(nflow_http_response_t *res) {
+  if (!res) {
+    return;
+  }
+  free(res->body);
+  res->body = NULL;
+  res->body_len = 0;
+  res->status_code = 0;
+}
+
+static bool send_all(int fd, const char *data, size_t len) {
+  size_t sent = 0;
+  while (sent < len) {
+    ssize_t n = send(fd, data + sent, len - sent, 0);
+    if (n <= 0) {
+      return false;
+    }
+    sent += (size_t)n;
+  }
+  return true;
+}
+
+static int connect_tcp(const char *host, uint16_t port, int timeout_ms) {
+  char port_str[16];
+  snprintf(port_str, sizeof(port_str), "%u", (unsigned int)port);
+
+  struct addrinfo hints;
+  memset(&hints, 0, sizeof(hints));
+  hints.ai_family = AF_UNSPEC;
+  hints.ai_socktype = SOCK_STREAM;
+
+  struct addrinfo *res = NULL;
+  if (getaddrinfo(host, port_str, &hints, &res) != 0) {
+    return -1;
+  }
+
+  int fd = -1;
+  for (struct addrinfo *it = res; it != NULL; it = it->ai_next) {
+    fd = (int)socket(it->ai_family, it->ai_socktype, it->ai_protocol);
+    if (fd < 0) {
+      continue;
+    }
+#ifndef _WIN32
+    if (timeout_ms > 0) {
+      struct timeval tv;
+      tv.tv_sec = timeout_ms / 1000;
+      tv.tv_usec = (timeout_ms % 1000) * 1000;
+      setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+      setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+    }
+#else
+    (void)timeout_ms;
+#endif
+    if (connect(fd, it->ai_addr, it->ai_addrlen) == 0) {
+      break;
+    }
+    close_sock(fd);
+    fd = -1;
+  }
+
+  freeaddrinfo(res);
+  return fd;
+}
+
+static int parse_status_code(const char *header) {
+  const char *sp = strchr(header, ' ');
+  if (!sp) {
+    return 0;
+  }
+  return atoi(sp + 1);
+}
+
+static bool header_contains_ci(const char *hdr, const char *needle) {
+  size_t nlen = strlen(needle);
+  for (const char *p = hdr; *p != '\0'; p++) {
+    size_t i = 0;
+    while (i < nlen && p[i] != '\0' &&
+           tolower((unsigned char)p[i]) == tolower((unsigned char)needle[i])) {
+      i++;
+    }
+    if (i == nlen) {
+      return true;
+    }
+  }
+  return false;
+}
+
+static bool starts_with_ci(const char *s, const char *prefix) {
+  size_t n = strlen(prefix);
+  for (size_t i = 0; i < n; i++) {
+    if (s[i] == '\0' ||
+        tolower((unsigned char)s[i]) != tolower((unsigned char)prefix[i])) {
+      return false;
+    }
+  }
+  return true;
+}
+
+static long parse_content_length(const char *hdr) {
+  const char *p = hdr;
+  while (*p != '\0') {
+    if ((p == hdr || p[-1] == '\n') && starts_with_ci(p, "content-length:")) {
+      return strtol(p + 15, NULL, 10);
+    }
+    const char *nl = strchr(p, '\n');
+    if (!nl) {
+      break;
+    }
+    p = nl + 1;
+  }
+  return -1;
+}
+
+static char *decode_chunked(const char *src, size_t src_len, size_t *out_len) {
+  char *dst = (char *)malloc(src_len + 1);
+  if (!dst) {
+    return NULL;
+  }
+  size_t pos = 0;
+  size_t j = 0;
+  while (pos < src_len) {
+    char *end = NULL;
+    unsigned long chunk = strtoul(src + pos, &end, 16);
+    if (!end || end == src + pos) {
+      break;
+    }
+    const char *crlf = strstr(end, "\r\n");
+    if (!crlf) {
+      break;
+    }
+    pos = (size_t)(crlf + 2 - src);
+    if (chunk == 0) {
+      break;
+    }
+    if (pos + chunk > src_len) {
+      chunk = (unsigned long)(src_len - pos);
+    }
+    memcpy(dst + j, src + pos, chunk);
+    j += chunk;
+    pos += chunk;
+    if (pos + 2 <= src_len && src[pos] == '\r' && src[pos + 1] == '\n') {
+      pos += 2;
+    }
+  }
+  dst[j] = '\0';
+  if (out_len) {
+    *out_len = j;
+  }
+  return dst;
+}
+
+nflow_status_t nflow_http_request(
+    const char *host,
+    uint16_t port,
+    const char *method,
+    const char *path,
+    const char *bearer_token,
+    const char *api_key_header,
+    const char *content_type,
+    const char *body,
+    size_t body_len,
+    int timeout_ms,
+    nflow_http_response_t *out_res) {
+  if (!host || !method || !path || !out_res) {
+    return NFLOW_ERR_INVALID;
+  }
+  memset(out_res, 0, sizeof(*out_res));
+
+  int fd = connect_tcp(host, port, timeout_ms);
+  if (fd < 0) {
+    return NFLOW_ERR_UPSTREAM;
+  }
+
+  char hdr[2048];
+  int hlen = snprintf(
+      hdr,
+      sizeof(hdr),
+      "%s %s HTTP/1.1\r\n"
+      "Host: %s:%u\r\n"
+      "Connection: close\r\n"
+      "Content-Type: %s\r\n"
+      "Content-Length: %zu\r\n",
+      method,
+      path,
+      host,
+      (unsigned int)port,
+      content_type ? content_type : "application/json",
+      body ? body_len : 0);
+  if (hlen < 0 || (size_t)hlen >= sizeof(hdr)) {
+    close_sock(fd);
+    return NFLOW_ERR_INVALID;
+  }
+  size_t off = (size_t)hlen;
+  if (bearer_token && bearer_token[0] != '\0') {
+    int n = snprintf(hdr + off, sizeof(hdr) - off, "Authorization: Bearer %s\r\n", bearer_token);
+    if (n > 0 && (size_t)n < sizeof(hdr) - off) {
+      off += (size_t)n;
+    }
+  }
+  if (api_key_header && api_key_header[0] != '\0') {
+    int n = snprintf(hdr + off, sizeof(hdr) - off, "X-API-Key: %s\r\n", api_key_header);
+    if (n > 0 && (size_t)n < sizeof(hdr) - off) {
+      off += (size_t)n;
+    }
+  }
+  if (off + 2 >= sizeof(hdr)) {
+    close_sock(fd);
+    return NFLOW_ERR_INVALID;
+  }
+  hdr[off++] = '\r';
+  hdr[off++] = '\n';
+
+  if (!send_all(fd, hdr, off) || (body && body_len > 0 && !send_all(fd, body, body_len))) {
+    close_sock(fd);
+    return NFLOW_ERR_IO;
+  }
+
+  size_t cap = 4096;
+  size_t len = 0;
+  char *raw = (char *)malloc(cap);
+  if (!raw) {
+    close_sock(fd);
+    return NFLOW_ERR_NOMEM;
+  }
+  while (1) {
+    if (len + 2048 + 1 > cap) {
+      size_t ncap = cap * 2;
+      if (ncap > 8U * 1024U * 1024U) {
+        break;
+      }
+      char *tmp = (char *)realloc(raw, ncap);
+      if (!tmp) {
+        free(raw);
+        close_sock(fd);
+        return NFLOW_ERR_NOMEM;
+      }
+      raw = tmp;
+      cap = ncap;
+    }
+    ssize_t n = recv(fd, raw + len, cap - len - 1, 0);
+    if (n <= 0) {
+      break;
+    }
+    len += (size_t)n;
+  }
+  raw[len] = '\0';
+  close_sock(fd);
+
+  char *sep = strstr(raw, "\r\n\r\n");
+  if (!sep) {
+    free(raw);
+    return NFLOW_ERR_UPSTREAM;
+  }
+  *sep = '\0';
+  const char *body_start = sep + 4;
+  size_t raw_body_len = len - (size_t)(body_start - raw);
+
+  out_res->status_code = parse_status_code(raw);
+  if (header_contains_ci(raw, "transfer-encoding: chunked")) {
+    out_res->body = decode_chunked(body_start, raw_body_len, &out_res->body_len);
+  } else {
+    out_res->body = (char *)malloc(raw_body_len + 1);
+    if (out_res->body) {
+      memcpy(out_res->body, body_start, raw_body_len);
+      out_res->body[raw_body_len] = '\0';
+      out_res->body_len = raw_body_len;
+    }
+  }
+  free(raw);
+  if (!out_res->body) {
+    return NFLOW_ERR_NOMEM;
+  }
+  return NFLOW_OK;
+}
+
+bool nflow_http_read_request(
+    int fd,
+    char *method,
+    size_t method_cap,
+    char *path,
+    size_t path_cap,
+    char **out_body,
+    size_t *out_body_len) {
+  if (!method || !path || !out_body || !out_body_len) {
+    return false;
+  }
+  *out_body = NULL;
+  *out_body_len = 0;
+
+  size_t cap = 8192;
+  size_t len = 0;
+  char *buf = (char *)malloc(cap);
+  if (!buf) {
+    return false;
+  }
+
+  char *hdr_end = NULL;
+  while (1) {
+    if (len + 1024 + 1 > cap) {
+      size_t ncap = cap * 2;
+      if (ncap > 4U * 1024U * 1024U) {
+        free(buf);
+        return false;
+      }
+      char *tmp = (char *)realloc(buf, ncap);
+      if (!tmp) {
+        free(buf);
+        return false;
+      }
+      buf = tmp;
+      cap = ncap;
+    }
+    ssize_t n = recv(fd, buf + len, cap - len - 1, 0);
+    if (n <= 0) {
+      free(buf);
+      return false;
+    }
+    len += (size_t)n;
+    buf[len] = '\0';
+    hdr_end = strstr(buf, "\r\n\r\n");
+    if (hdr_end) {
+      break;
+    }
+  }
+
+  size_t hdr_len = (size_t)(hdr_end - buf);
+  buf[hdr_len] = '\0';
+  long content_len = parse_content_length(buf);
+  if (content_len < 0) {
+    content_len = 0;
+  }
+  if ((size_t)content_len > 4U * 1024U * 1024U) {
+    free(buf);
+    return false;
+  }
+
+  char *line_end = strstr(buf, "\r\n");
+  if (line_end) {
+    *line_end = '\0';
+  }
+  char fmt[64];
+  snprintf(fmt, sizeof(fmt), "%%%zus %%%zus", method_cap - 1, path_cap - 1);
+  if (sscanf(buf, fmt, method, path) != 2) {
+    free(buf);
+    return false;
+  }
+
+  size_t body_off = hdr_len + 4;
+  size_t need = (size_t)content_len;
+  while (len - body_off < need) {
+    if (body_off + need + 1 > cap) {
+      char *tmp = (char *)realloc(buf, body_off + need + 1);
+      if (!tmp) {
+        free(buf);
+        return false;
+      }
+      buf = tmp;
+      cap = body_off + need + 1;
+    }
+    ssize_t n = recv(fd, buf + len, (body_off + need) - len, 0);
+    if (n <= 0) {
+      break;
+    }
+    len += (size_t)n;
+  }
+
+  char *body = (char *)malloc(need + 1);
+  if (!body) {
+    free(buf);
+    return false;
+  }
+  size_t avail = len > body_off ? len - body_off : 0;
+  if (avail > need) {
+    avail = need;
+  }
+  if (avail > 0) {
+    memcpy(body, buf + body_off, avail);
+  }
+  body[avail] = '\0';
+  free(buf);
+  *out_body = body;
+  *out_body_len = avail;
+  return true;
+}
+
+void nflow_http_send_response(
+    int fd,
+    int status_code,
+    const char *status_text,
+    const char *content_type,
+    const char *extra_headers,
+    const char *body,
+    size_t body_len) {
+  char hdr[1024];
+  int hlen = snprintf(
+      hdr,
+      sizeof(hdr),
+      "HTTP/1.1 %d %s\r\n"
+      "Content-Type: %s\r\n"
+      "Content-Length: %zu\r\n"
+      "Access-Control-Allow-Origin: *\r\n"
+      "Access-Control-Allow-Headers: Content-Type, Authorization, X-API-Key, X-NFlow-Cache\r\n"
+      "Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n"
+      "%s"
+      "Connection: close\r\n\r\n",
+      status_code,
+      status_text ? status_text : "OK",
+      content_type ? content_type : "application/json",
+      body ? body_len : 0,
+      extra_headers ? extra_headers : "");
+  if (hlen > 0) {
+    (void)send_all(fd, hdr, (size_t)hlen);
+  }
+  if (body && body_len > 0) {
+    (void)send_all(fd, body, body_len);
+  }
+}
+
+bool nflow_parse_http_url(
+    const char *url,
+    char *host,
+    size_t host_cap,
+    uint16_t *port,
+    char *path,
+    size_t path_cap) {
+  if (!url || !host || host_cap == 0 || !port) {
+    return false;
+  }
+  const char *p = url;
+  uint16_t def_port = 80;
+  if (strncmp(p, "http://", 7) == 0) {
+    p += 7;
+    def_port = 80;
+  } else if (strncmp(p, "https://", 8) == 0) {
+    p += 8;
+    def_port = 443;
+  }
+  const char *slash = strchr(p, '/');
+  size_t hp_len = slash ? (size_t)(slash - p) : strlen(p);
+  if (hp_len == 0 || hp_len >= 200) {
+    return false;
+  }
+  char hp[200];
+  memcpy(hp, p, hp_len);
+  hp[hp_len] = '\0';
+
+  char *colon = strrchr(hp, ':');
+  if (colon) {
+    *colon = '\0';
+    int parsed = atoi(colon + 1);
+    *port = (parsed > 0 && parsed <= 65535) ? (uint16_t)parsed : def_port;
+  } else {
+    *port = def_port;
+  }
+  strncpy(host, hp, host_cap - 1);
+  host[host_cap - 1] = '\0';
+  if (path && path_cap > 0) {
+    if (slash) {
+      strncpy(path, slash, path_cap - 1);
+      path[path_cap - 1] = '\0';
+    } else {
+      path[0] = '\0';
+    }
+  }
+  return host[0] != '\0';
+}

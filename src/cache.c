@@ -1,0 +1,262 @@
+#include "cache.h"
+#include "http.h"
+#include "json.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+void nflow_cache_init(nflow_cache_t *c, size_t max_entries, uint32_t ttl_sec) {
+  memset(c, 0, sizeof(*c));
+  c->max_entries = (max_entries > 0 && max_entries <= NFLOW_MAX_CACHE_ENTRIES)
+                       ? max_entries
+                       : NFLOW_MAX_CACHE_ENTRIES;
+  c->ttl_sec = ttl_sec;
+  pthread_mutex_init(&c->mu, NULL);
+}
+
+void nflow_cache_destroy(nflow_cache_t *c) {
+  nflow_cache_clear(c);
+  pthread_mutex_destroy(&c->mu);
+}
+
+void nflow_cache_clear(nflow_cache_t *c) {
+  pthread_mutex_lock(&c->mu);
+  for (size_t i = 0; i < NFLOW_MAX_CACHE_ENTRIES; i++) {
+    free(c->entries[i].response_body);
+    c->entries[i].response_body = NULL;
+    c->entries[i].response_len = 0;
+    c->entries[i].used = false;
+  }
+  pthread_mutex_unlock(&c->mu);
+}
+
+size_t nflow_cache_count(nflow_cache_t *c) {
+  size_t count = 0;
+  pthread_mutex_lock(&c->mu);
+  for (size_t i = 0; i < c->max_entries; i++) {
+    if (c->entries[i].used) {
+      count++;
+    }
+  }
+  pthread_mutex_unlock(&c->mu);
+  return count;
+}
+
+uint64_t nflow_cache_hash_request(const char *model, const char *body, size_t body_len) {
+  uint64_t h = nflow_fnv1a64(model ? model : "", model ? strlen(model) : 0);
+  h ^= nflow_fnv1a64("|", 1);
+  h ^= nflow_fnv1a64(body ? body : "", body_len);
+  return h;
+}
+
+bool nflow_cache_get_exact(
+    nflow_cache_t *c,
+    uint64_t key_hash,
+    const char *model,
+    int64_t now_ms,
+    char **out_body,
+    size_t *out_len) {
+  bool hit = false;
+  pthread_mutex_lock(&c->mu);
+  for (size_t i = 0; i < c->max_entries; i++) {
+    nflow_cache_entry_t *e = &c->entries[i];
+    if (!e->used) {
+      continue;
+    }
+    if (e->expires_ms > 0 && now_ms > e->expires_ms) {
+      free(e->response_body);
+      e->response_body = NULL;
+      e->response_len = 0;
+      e->used = false;
+      continue;
+    }
+    if (e->key_hash == key_hash && strcmp(e->model, model ? model : "") == 0) {
+      char *copy = (char *)malloc(e->response_len + 1);
+      if (copy) {
+        memcpy(copy, e->response_body, e->response_len);
+        copy[e->response_len] = '\0';
+        *out_body = copy;
+        *out_len = e->response_len;
+        e->hits++;
+        hit = true;
+      }
+      break;
+    }
+  }
+  pthread_mutex_unlock(&c->mu);
+  return hit;
+}
+
+void nflow_cache_put_exact(
+    nflow_cache_t *c,
+    uint64_t key_hash,
+    const char *model,
+    const char *body,
+    size_t body_len,
+    int64_t now_ms) {
+  if (!body || body_len == 0) {
+    return;
+  }
+  char *copy = (char *)malloc(body_len + 1);
+  if (!copy) {
+    return;
+  }
+  memcpy(copy, body, body_len);
+  copy[body_len] = '\0';
+
+  pthread_mutex_lock(&c->mu);
+  size_t slot = 0;
+  bool found_free = false;
+  int64_t oldest = INT64_MAX;
+  for (size_t i = 0; i < c->max_entries; i++) {
+    nflow_cache_entry_t *e = &c->entries[i];
+    if (e->used && e->key_hash == key_hash && strcmp(e->model, model ? model : "") == 0) {
+      slot = i;
+      found_free = true;
+      break;
+    }
+    if (!e->used) {
+      slot = i;
+      found_free = true;
+      break;
+    }
+    if (e->created_ms < oldest) {
+      oldest = e->created_ms;
+      slot = i;
+    }
+  }
+  (void)found_free;
+  nflow_cache_entry_t *dst = &c->entries[slot];
+  free(dst->response_body);
+  dst->key_hash = key_hash;
+  strncpy(dst->model, model ? model : "", sizeof(dst->model) - 1);
+  dst->model[sizeof(dst->model) - 1] = '\0';
+  dst->response_body = copy;
+  dst->response_len = body_len;
+  dst->created_ms = now_ms;
+  dst->expires_ms = (c->ttl_sec > 0) ? now_ms + (int64_t)c->ttl_sec * 1000LL : 0;
+  dst->hits = 0;
+  dst->used = true;
+  pthread_mutex_unlock(&c->mu);
+}
+
+bool nflow_cache_semantic_get(
+    const nflow_config_t *cfg,
+    const float *embedding,
+    size_t dim,
+    const char *model,
+    char **out_body,
+    size_t *out_len) {
+  if (!cfg || !cfg->enable_semantic_cache || !embedding || dim == 0 || !out_body || !out_len) {
+    return false;
+  }
+  size_t cap = dim * 16 + 512;
+  char *req = (char *)malloc(cap);
+  if (!req) {
+    return false;
+  }
+  size_t off = 0;
+  nflow_buf_append(req, cap, &off, "{\"vector\":[");
+  for (size_t i = 0; i < dim; i++) {
+    nflow_buf_append(req, cap, &off, "%s%.6g", i > 0 ? "," : "", (double)embedding[i]);
+  }
+  nflow_buf_append(req, cap, &off, "],\"k\":1,\"include_meta\":true}");
+
+  nflow_http_response_t res;
+  nflow_status_t st = nflow_http_request(
+      cfg->nbase_host,
+      cfg->nbase_port,
+      "POST",
+      "/api/search",
+      NULL,
+      cfg->nbase_api_key,
+      "application/json",
+      req,
+      off,
+      2000,
+      &res);
+  free(req);
+  if (st != NFLOW_OK || res.status_code != 200 || !res.body) {
+    nflow_http_response_free(&res);
+    return false;
+  }
+
+  double distance = 99.0;
+  bool has_dist = nflow_json_get_double(res.body, "distance", &distance);
+  /* For cosine distance in nbase: similarity = 1.0 - distance */
+  double similarity = has_dist ? (1.0 - distance) : 0.0;
+  char cached_model[96] = {0};
+  nflow_json_get_string(res.body, "model", cached_model, sizeof(cached_model));
+
+  bool hit = false;
+  if (similarity >= cfg->semantic_threshold &&
+      (cached_model[0] == '\0' || !model || strcmp(cached_model, model) == 0)) {
+    char *cached_resp = (char *)malloc(res.body_len + 1);
+    if (cached_resp && nflow_json_get_string(res.body, "response", cached_resp, res.body_len + 1)) {
+      *out_body = cached_resp;
+      *out_len = strlen(cached_resp);
+      hit = true;
+    } else {
+      free(cached_resp);
+    }
+  }
+  nflow_http_response_free(&res);
+  return hit;
+}
+
+void nflow_cache_semantic_put(
+    const nflow_config_t *cfg,
+    uint64_t doc_id,
+    const float *embedding,
+    size_t dim,
+    const char *model,
+    const char *prompt_preview,
+    const char *response_body) {
+  if (!cfg || !cfg->enable_semantic_cache || !embedding || dim == 0 || !response_body) {
+    return;
+  }
+  size_t rlen = strlen(response_body);
+  size_t cap = dim * 16 + rlen * 2 + 1024;
+  char *req = (char *)malloc(cap);
+  char *esc_resp = (char *)malloc(rlen * 2 + 8);
+  char esc_prompt[512];
+  if (!req || !esc_resp) {
+    free(req);
+    free(esc_resp);
+    return;
+  }
+  nflow_json_escape(response_body, esc_resp, rlen * 2 + 8);
+  nflow_json_escape(prompt_preview ? prompt_preview : "", esc_prompt, sizeof(esc_prompt));
+
+  size_t off = 0;
+  nflow_buf_append(req, cap, &off, "{\"id\":%llu,\"vector\":[", (unsigned long long)doc_id);
+  for (size_t i = 0; i < dim; i++) {
+    nflow_buf_append(req, cap, &off, "%s%.6g", i > 0 ? "," : "", (double)embedding[i]);
+  }
+  nflow_buf_append(
+      req,
+      cap,
+      &off,
+      "],\"text\":\"%s\",\"meta\":{\"model\":\"%s\",\"response\":\"%s\"}}",
+      esc_prompt,
+      model ? model : "",
+      esc_resp);
+
+  nflow_http_response_t res;
+  (void)nflow_http_request(
+      cfg->nbase_host,
+      cfg->nbase_port,
+      "POST",
+      "/api/vectors",
+      NULL,
+      cfg->nbase_api_key,
+      "application/json",
+      req,
+      off,
+      2000,
+      &res);
+  nflow_http_response_free(&res);
+  free(req);
+  free(esc_resp);
+}

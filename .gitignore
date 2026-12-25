@@ -1,38 +1,22 @@
-# Logs
-logs
-*.log
-npm-debug.log*
-yarn-debug.log*
-yarn-error.log*
-pnpm-debug.log*
-lerna-debug.log*
+# Build directories
+build/
+build-*/
+cmake-build-*/
+out/
 
-node_modules
-dist
-dist-ssr
-*.local
-.env
-.env.local
-.env.*.local
+# Binaries & libraries
+*.o
+*.a
+*.so
+*.dylib
+*.dll
+*.exe
+nflowd
+test_nflow
 
-# Database files
+# Runtime data
+*.jsonl
 *.db
-*.sqlite
-*.sqlite3
-
-# Editor directories and files
-.vscode/*
-!.vscode/extensions.json
-.idea
+.env
+.vscode/
 .DS_Store
-*.suo
-*.ntvs*
-*.njsproj
-*.sln
-*.sw?
-/flows
-back-end/test-output
-back-end/an5Client
-PROJECT_ANALYSIS.md
-GEMINI.md
-tsconfig.tsbuildinfo

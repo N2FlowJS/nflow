@@ -2,49 +2,35 @@ name: CI
 
 on:
   push:
-    branches: [main, master]
+    branches: [main]
   pull_request:
-    branches: [main, master]
+    branches: [main]
 
 jobs:
   build-and-test:
+    name: ${{ matrix.name }}
     runs-on: ubuntu-latest
-
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Release
+            build_type: Release
+            flags: ''
+          - name: Debug + ASan + UBSan
+            build_type: Debug
+            flags: '-DNFLOW_ENABLE_SANITIZERS=ON'
+          - name: Debug + TSan
+            build_type: Debug
+            flags: '-DNFLOW_ENABLE_TSAN=ON'
     steps:
       - uses: actions/checkout@v4
-
-      - name: Use Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '20'
-          cache: 'npm'
-
-      - name: Install dependencies
-        run: npm run install:all
-
-      - name: Generate an5 client
-        # back-end/an5Client is gitignored, so the typed client must be
-        # generated before type-check and build.
-        run: npm --prefix back-end run db:generate
-        env:
-          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
-
-      - name: Type check
-        run: npm run type-check
-        env:
-          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
-
+      - name: Install build tools
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends build-essential cmake
+      - name: Configure
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=${{ matrix.build_type }} ${{ matrix.flags }}
       - name: Build
-        run: npm run build
-        env:
-          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
-
-      - name: Run Backend Tests
-        run: npm --prefix back-end run test -- --run
-        env:
-          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
-          JWT_SECRET: test-secret
-          ENCRYPTION_KEY: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
-
-      - name: Run Frontend Tests
-        run: npm --prefix front-end run test -- --run
+        run: cmake --build build -j
+      - name: Test
+        run: ctest --test-dir build -V --output-on-failure
