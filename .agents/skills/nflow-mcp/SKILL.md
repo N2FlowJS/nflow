@@ -47,6 +47,7 @@ Environment variables: `NFLOW_URL` (default `http://127.0.0.1:8787`), `NFLOW_API
 | `nflow_compare_models` | `model_a`, `model_b`, `input` | `expected_contains` | Side-by-side A/B eval comparison (`winner`, `delta_ms`). |
 | `nflow_clear_cache` | — | — | Clear the in-memory exact response cache (does not delete `nbase` semantic entries). |
 | `nflow_clear_traces` | — | — | Clear in-memory trace ring buffer and reset counters (`POST /api/traces/clear`). |
+| `nflow_get_config` | — | — | Read active gateway configuration (`GET /api/config`: budget, PII redaction, cache, rate limit). |
 
 ## 3. Common Agent Workflows
 

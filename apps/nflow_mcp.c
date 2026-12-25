@@ -63,7 +63,8 @@ static void handle_tools_list(const char *id_raw) {
       "{\"name\":\"nflow_run_eval\",\"description\":\"Run an automated eval assertion against a model\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"model\":{\"type\":\"string\"},\"input\":{\"type\":\"string\"},\"expected_contains\":{\"type\":\"string\"}},\"required\":[\"input\"]}},"
       "{\"name\":\"nflow_compare_models\",\"description\":\"Compare two models A vs B on the same eval input\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"model_a\":{\"type\":\"string\"},\"model_b\":{\"type\":\"string\"},\"input\":{\"type\":\"string\"},\"expected_contains\":{\"type\":\"string\"}},\"required\":[\"model_a\",\"model_b\",\"input\"]}},"
       "{\"name\":\"nflow_clear_cache\",\"description\":\"Clear the exact in-memory response cache\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}},"
-      "{\"name\":\"nflow_clear_traces\",\"description\":\"Clear in-memory trace buffer and reset counters\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}}"
+      "{\"name\":\"nflow_clear_traces\",\"description\":\"Clear in-memory trace buffer and reset counters\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}},"
+      "{\"name\":\"nflow_get_config\",\"description\":\"Read active gateway configuration (budget, redaction, cache, rate limit)\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}}"
       "]}}\n";
   printf(tools, id_raw);
   fflush(stdout);
@@ -155,6 +156,8 @@ static void handle_tools_call(const char *id_raw, const char *line) {
     call_http(id_raw, "POST", "/api/cache/clear", "{}");
   } else if (strcmp(name, "nflow_clear_traces") == 0) {
     call_http(id_raw, "POST", "/api/traces/clear", "{}");
+  } else if (strcmp(name, "nflow_get_config") == 0) {
+    call_http(id_raw, "GET", "/api/config", NULL);
   } else {
     write_tool_result(id_raw, "Unknown tool", true);
   }
