@@ -14,8 +14,12 @@ static void usage(const char *prog) {
       "nflow-cli v%s — CLI client for nflow AI Gateway & Eval Control Plane\n"
       "Usage:\n"
       "  %s health [--url <url>]\n"
+      "  %s info [--url <url>]\n"
       "  %s stats [--url <url>]\n"
       "  %s providers [--url <url>]\n"
+      "  %s prompts [--url <url>]\n"
+      "  %s traces [--url <url>]\n"
+      "  %s search-traces <query> [--url <url>]\n"
       "  %s clear-cache [--url <url>] [--api-key <key>]\n"
       "  %s eval <suite.json> [--url <url>] [--api-key <key>] [--min-pass-rate <0..1>]\n"
       "  %s compare <model_a> <model_b> <input> <expected> [--url <url>] [--api-key <key>]\n",
@@ -89,6 +93,40 @@ int main(int argc, char **argv) {
   if (strcmp(cmd, "health") == 0) {
     if (nflow_http_request(host, port, "GET", "/health", api_key, NULL, "application/json", NULL, 0, 5000, &res) != NFLOW_OK) {
       fprintf(stderr, "Failed to reach %s/health\n", url);
+      exit_code = 1;
+    } else {
+      printf("%s\n", res.body ? res.body : "");
+      exit_code = res.status_code == 200 ? 0 : 1;
+    }
+  } else if (strcmp(cmd, "info") == 0) {
+    if (nflow_http_request(host, port, "GET", "/api/info", api_key, NULL, "application/json", NULL, 0, 5000, &res) != NFLOW_OK) {
+      fprintf(stderr, "Failed to reach %s/api/info\n", url);
+      exit_code = 1;
+    } else {
+      printf("%s\n", res.body ? res.body : "");
+      exit_code = res.status_code == 200 ? 0 : 1;
+    }
+  } else if (strcmp(cmd, "prompts") == 0) {
+    if (nflow_http_request(host, port, "GET", "/api/prompts", api_key, NULL, "application/json", NULL, 0, 5000, &res) != NFLOW_OK) {
+      fprintf(stderr, "Failed to reach %s/api/prompts\n", url);
+      exit_code = 1;
+    } else {
+      printf("%s\n", res.body ? res.body : "");
+      exit_code = res.status_code == 200 ? 0 : 1;
+    }
+  } else if (strcmp(cmd, "traces") == 0) {
+    if (nflow_http_request(host, port, "GET", "/api/traces", api_key, NULL, "application/json", NULL, 0, 5000, &res) != NFLOW_OK) {
+      fprintf(stderr, "Failed to reach %s/api/traces\n", url);
+      exit_code = 1;
+    } else {
+      printf("%s\n", res.body ? res.body : "");
+      exit_code = res.status_code == 200 ? 0 : 1;
+    }
+  } else if (strcmp(cmd, "search-traces") == 0 && argc >= 3) {
+    char path[384];
+    snprintf(path, sizeof(path), "/api/traces/search?q=%s", argv[2]);
+    if (nflow_http_request(host, port, "GET", path, api_key, NULL, "application/json", NULL, 0, 5000, &res) != NFLOW_OK) {
+      fprintf(stderr, "Failed to reach %s%s\n", url, path);
       exit_code = 1;
     } else {
       printf("%s\n", res.body ? res.body : "");

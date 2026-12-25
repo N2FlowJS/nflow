@@ -176,7 +176,7 @@
         <div class="metric"><b>103 KB</b><span>nflowd binary (Linux)</span></div>
         <div class="metric"><b>35 KB</b><span>nflow-cli binary</span></div>
         <div class="metric"><b>0 deps</b><span>Core runtime dependencies</span></div>
-        <div class="metric"><b>12 / 12</b><span>C11 tests (ASan &amp; TSan)</span></div>
+        <div class="metric"><b>14 / 14</b><span>C11 tests (ASan &amp; TSan)</span></div>
         <div class="metric"><b>4 / 4</b><span>Roadmap milestones done</span></div>
       </div>
     </header>
@@ -237,15 +237,15 @@ cmake -S . -B build-full -DNFLOW_ENABLE_TLS=ON -DNFLOW_ENABLE_SQLITE=ON</code></
           <thead><tr><th>Method</th><th>Endpoint</th><th>Description</th></tr></thead>
           <tbody>
             <tr><td><code>GET</code></td><td><code>/</code></td><td>Embedded Light/Dark Control Plane dashboard</td></tr>
-            <tr><td><code>GET</code></td><td><code>/health</code>, <code>/api/info</code></td><td>Public liveness probe and runtime metadata</td></tr>
+            <tr><td><code>GET</code></td><td><code>/health</code>, <code>/api/health/full</code>, <code>/api/info</code></td><td>Liveness, deep readiness probe &amp; runtime metadata</td></tr>
             <tr><td><code>GET</code></td><td><code>/metrics</code></td><td>Prometheus counters &amp; gauges (hits, latency, rate limits)</td></tr>
             <tr><td><code>POST</code></td><td><code>/v1/chat/completions</code></td><td>OpenAI-compatible proxy, SSE streaming, 2-tier cache &amp; fallback</td></tr>
             <tr><td><code>POST</code></td><td><code>/v1/completions</code>, <code>/v1/embeddings</code></td><td>Legacy completions &amp; embeddings proxy</td></tr>
             <tr><td><code>GET</code></td><td><code>/v1/models</code></td><td>Aggregated configured provider prefixes</td></tr>
-            <tr><td><code>GET/POST/DELETE</code></td><td><code>/api/providers</code></td><td>List (masked keys), add, save, health-probe, or delete providers</td></tr>
+            <tr><td><code>GET/POST/DELETE</code></td><td><code>/api/providers</code>, <code>/reset-circuit</code></td><td>List (masked keys), add, save, health-probe, reset CB, or delete</td></tr>
             <tr><td><code>GET/POST</code></td><td><code>/api/config</code></td><td>Live toggle cache, semantic threshold &amp; runtime options</td></tr>
             <tr><td><code>GET</code></td><td><code>/api/nbase/status</code></td><td>Health probe for connected <code>nbase</code> instance</td></tr>
-            <tr><td><code>GET/POST</code></td><td><code>/api/traces</code>, <code>/api/traces/export</code></td><td>Filter, clear, or download JSONL traces</td></tr>
+            <tr><td><code>GET/POST</code></td><td><code>/api/traces</code>, <code>/search</code>, <code>/export</code></td><td>Filter, BM25 search via <code>nbase</code>, clear, or export JSONL</td></tr>
             <tr><td><code>GET/POST/DELETE</code></td><td><code>/api/prompts</code></td><td>Versioned prompt registry with TSV persistence</td></tr>
             <tr><td><code>POST</code></td><td><code>/api/evals/run</code>, <code>/batch</code>, <code>/compare</code></td><td>Single, batch pass-rate, and A/B eval comparison</td></tr>
           </tbody>

@@ -51,16 +51,18 @@ ctest --test-dir build-asan -V --output-on-failure
 | Method | Path | Purpose |
 | --- | --- | --- |
 | `GET` | `/` | Embedded Control Plane dashboard |
-| `GET` | `/health` | Public liveness probe |
+| `GET` | `/health`, `/api/health/full` | Public liveness & deep readiness probe |
 | `GET` | `/metrics` | Prometheus metrics |
 | `POST` | `/v1/chat/completions` | OpenAI-compatible proxy + 2-tier cache + fallback |
 | `POST` | `/v1/embeddings` | Embeddings proxy + exact cache |
 | `GET` | `/v1/models` | Aggregated model prefixes |
 | `GET/POST` | `/api/providers` | List (masked keys) / add provider dynamically |
+| `POST` | `/api/providers/<name>/reset-circuit` | Manually close an OPEN circuit breaker |
 | `DELETE` | `/api/providers/<name>` | Remove provider at runtime |
 | `GET/POST` | `/api/config` | View / live-toggle cache & semantic threshold |
 | `GET` | `/api/nbase/status` | Probe `nbase` semantic cache backend health |
 | `GET` | `/api/traces?cache=&model=&limit=` | Filter recent request traces |
+| `GET` | `/api/traces/search?q=&k=` | BM25 full-text trace search via `nbase` |
 | `POST` | `/api/traces/clear` | Reset trace buffer & counters |
 | `POST` | `/api/cache/clear` | Clear exact cache |
 | `GET/POST` | `/api/prompts`, `/api/prompts/<name>` | Prompt versioning registry |

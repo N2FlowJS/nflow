@@ -135,6 +135,8 @@ void nflow_tracer_get_stats(nflow_tracer_t *t, size_t cache_entries, nflow_stats
     }
     out->avg_latency_ms = sum / (double)t->count;
     qsort(lats, t->count, sizeof(double), cmp_double);
+    out->min_latency_ms = lats[0];
+    out->max_latency_ms = lats[t->count - 1];
     size_t idx95 = (size_t)((double)(t->count - 1) * 0.95);
     out->p95_latency_ms = lats[idx95];
   }
@@ -201,6 +203,12 @@ size_t nflow_tracer_format_prometheus(nflow_tracer_t *t, size_t cache_entries, c
       "# HELP nflow_latency_ms_avg Rolling average request latency in ms.\n"
       "# TYPE nflow_latency_ms_avg gauge\n"
       "nflow_latency_ms_avg %.3f\n"
+      "# HELP nflow_latency_ms_min Rolling minimum request latency in ms.\n"
+      "# TYPE nflow_latency_ms_min gauge\n"
+      "nflow_latency_ms_min %.3f\n"
+      "# HELP nflow_latency_ms_max Rolling maximum request latency in ms.\n"
+      "# TYPE nflow_latency_ms_max gauge\n"
+      "nflow_latency_ms_max %.3f\n"
       "# HELP nflow_latency_ms_p95 Rolling p95 request latency in ms.\n"
       "# TYPE nflow_latency_ms_p95 gauge\n"
       "nflow_latency_ms_p95 %.3f\n"
@@ -217,6 +225,8 @@ size_t nflow_tracer_format_prometheus(nflow_tracer_t *t, size_t cache_entries, c
       (unsigned long long)s.total_completion_tokens,
       s.total_cost_usd,
       s.avg_latency_ms,
+      s.min_latency_ms,
+      s.max_latency_ms,
       s.p95_latency_ms,
       s.cache_entries);
   return n > 0 ? (size_t)n : 0;

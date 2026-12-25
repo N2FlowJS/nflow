@@ -74,7 +74,7 @@ static const char DASHBOARD_HTML_PART3[] =
     "+`<div class='card'><div class='lbl'>Rate Limited</div><div class='val'>${st.rate_limited}</div></div>`"
     "+`<div class='card'><div class='lbl'>Uptime / Cost</div><div class='val'>${st.uptime_sec}s / $${st.total_cost_usd.toFixed(3)}</div></div>`;"
     "const pv=await(await fetch('/api/providers')).json();"
-    "provs.innerHTML=(pv.items||[]).map(p=>`<tr><td><b>${p.name}</b></td><td>${p.model_prefix||'*'}</td><td>${p.host}:${p.port}${p.base_path}</td><td>${p.api_key_masked||'-'}</td><td><span class='tag ${p.circuit_open?'err':'hit'}'>${p.circuit_open?'OPEN':'CLOSED'}</span></td><td>${p.req_count}/${p.err_count}</td><td><button class='ghost' onclick=\"delProv('${p.name}')\">Del</button></td></tr>`).join('');"
+    "provs.innerHTML=(pv.items||[]).map(p=>`<tr><td><b>${p.name}</b></td><td>${p.model_prefix||'*'}</td><td>${p.host}:${p.port}${p.base_path}</td><td>${p.api_key_masked||'-'}</td><td><span class='tag ${p.circuit_open?'err':'hit'}'>${p.circuit_open?'OPEN':'CLOSED'}</span></td><td>${p.req_count}/${p.err_count}</td><td>${p.circuit_open?`<button class='ghost' onclick=\"resetCb('${p.name}')\">Reset</button> `:''}<button class='ghost' onclick=\"delProv('${p.name}')\">Del</button></td></tr>`).join('');"
     "const qs=new URLSearchParams();if(cf.value)qs.set('cache',cf.value);if(mf.value)qs.set('model',mf.value);"
     "const tr=await(await fetch('/api/traces?'+qs.toString())).json();"
     "traces.innerHTML=(tr.items||[]).map(x=>`<tr><td>#${x.id}</td><td>${x.endpoint}</td><td>${x.model}</td><td>${x.provider}</td><td><span class='tag ${x.cache==='HIT-SEMANTIC'?'sem':x.cache.startsWith('HIT')?'hit':'miss'}'>${x.cache}</span></td><td>${x.status}</td><td>${x.latency_ms.toFixed(1)}ms</td><td>${x.prompt_tokens}+${x.completion_tokens}</td></tr>`).join('')||'<tr><td colspan=8>No traces.</td></tr>';"
@@ -84,6 +84,7 @@ static const char DASHBOARD_HTML_PART3[] =
 
 static const char DASHBOARD_HTML_PART4[] =
     "async function delProv(n){await fetch('/api/providers/'+encodeURIComponent(n),{method:'DELETE'});refresh();}"
+    "async function resetCb(n){await fetch('/api/providers/'+encodeURIComponent(n)+'/reset-circuit',{method:'POST'});refresh();}"
     "async function delPrompt(n){await fetch('/api/prompts/'+encodeURIComponent(n),{method:'DELETE'});refresh();}"
     "async function saveCfg(){await fetch('/api/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({enable_exact_cache:exOn.checked,enable_semantic_cache:smOn.checked,semantic_threshold:parseFloat(th.value)})});refresh();}"
     "async function clearCache(){await fetch('/api/cache/clear',{method:'POST'});refresh();}"

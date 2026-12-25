@@ -101,6 +101,8 @@ typedef struct {
   uint64_t total_completion_tokens;
   double total_cost_usd;
   double avg_latency_ms;
+  double min_latency_ms;
+  double max_latency_ms;
   double p95_latency_ms;
   size_t cache_entries;
   size_t trace_count;

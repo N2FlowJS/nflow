@@ -567,7 +567,7 @@ static void handle_stats(nflow_gateway_t *gw, int fd) {
       "\"upstream_errors\":%llu,\"rate_limited\":%llu,"
       "\"total_prompt_tokens\":%llu,\"total_completion_tokens\":%llu,"
       "\"total_cost_usd\":%.6f,\"daily_spend_usd\":%.6f,\"daily_budget_usd\":%.6f,"
-      "\"avg_latency_ms\":%.3f,\"p95_latency_ms\":%.3f,"
+      "\"avg_latency_ms\":%.3f,\"min_latency_ms\":%.3f,\"max_latency_ms\":%.3f,\"p95_latency_ms\":%.3f,"
       "\"cache_entries\":%zu,\"trace_count\":%zu,\"semantic_cache_enabled\":%s,"
       "\"pii_redact_enabled\":%s,\"sqlite_enabled\":%s}",
       NFLOW_VERSION_STR,
@@ -585,6 +585,8 @@ static void handle_stats(nflow_gateway_t *gw, int fd) {
       daily_spend,
       budget,
       s.avg_latency_ms,
+      s.min_latency_ms,
+      s.max_latency_ms,
       s.p95_latency_ms,
       s.cache_entries,
       s.trace_count,
@@ -1297,6 +1299,61 @@ static void handle_prompt_delete(nflow_gateway_t *gw, int fd, const char *name) 
   }
 }
 
+static void handle_health_full(nflow_gateway_t *gw, int fd) {
+  nflow_mutex_lock(&gw->cfg_mu);
+  char nb_host[128];
+  uint16_t nb_port = gw->cfg.nbase_port;
+  bool sem_on = gw->cfg.enable_semantic_cache;
+  size_t pcnt = gw->cfg.provider_count;
+  size_t open_cb = 0;
+  int64_t now_ms = nflow_now_ms();
+  for (size_t i = 0; i < pcnt; i++) {
+    if (gw->cfg.providers[i].open_until_ms > now_ms) open_cb++;
+  }
+  snprintf(nb_host, sizeof(nb_host), "%s", gw->cfg.nbase_host);
+  nflow_mutex_unlock(&gw->cfg_mu);
+
+  nflow_http_response_t res;
+  nflow_status_t st = nflow_http_request(nb_host, nb_port, "GET", "/health", NULL, NULL, "application/json", NULL, 0, 1200, &res);
+  bool nb_ok = (st == NFLOW_OK && res.status_code == 200);
+  nflow_http_response_free(&res);
+
+  char buf[512];
+  int n = snprintf(
+      buf,
+      sizeof(buf),
+      "{\"status\":\"ok\",\"version\":\"%s\",\"providers\":%zu,\"open_circuits\":%zu,"
+      "\"semantic_cache\":%s,\"nbase_reachable\":%s,\"sqlite_enabled\":%s}",
+      NFLOW_VERSION_STR,
+      pcnt,
+      open_cb,
+      sem_on ? "true" : "false",
+      nb_ok ? "true" : "false",
+      nflow_storage_is_enabled(gw->storage) ? "true" : "false");
+  nflow_http_send_response(fd, 200, "OK", "application/json", NULL, buf, (size_t)n);
+}
+
+static void handle_provider_reset_circuit(nflow_gateway_t *gw, int fd, const char *name) {
+  bool found = false;
+  nflow_mutex_lock(&gw->cfg_mu);
+  for (size_t i = 0; i < gw->cfg.provider_count; i++) {
+    if (strcmp(gw->cfg.providers[i].name, name) == 0) {
+      gw->cfg.providers[i].consec_errors = 0;
+      gw->cfg.providers[i].open_until_ms = 0;
+      found = true;
+      break;
+    }
+  }
+  nflow_mutex_unlock(&gw->cfg_mu);
+  if (found) {
+    const char *ok = "{\"reset\":true}";
+    nflow_http_send_response(fd, 200, "OK", "application/json", NULL, ok, strlen(ok));
+  } else {
+    const char *nf = "{\"error\":\"provider not found\"}";
+    nflow_http_send_response(fd, 404, "Not Found", "application/json", NULL, nf, strlen(nf));
+  }
+}
+
 static void handle_providers_delete(nflow_gateway_t *gw, int fd, const char *name) {
   nflow_mutex_lock(&gw->cfg_mu);
   nflow_status_t st = nflow_config_remove_provider(&gw->cfg, name);
@@ -1373,6 +1430,8 @@ static void handle_client(nflow_gateway_t *gw, int fd) {
   } else if (strcmp(method, "GET") == 0 && strcmp(path, "/health") == 0) {
     const char *ok = "{\"status\":\"ok\",\"service\":\"nflow\",\"version\":\"" NFLOW_VERSION_STR "\"}";
     nflow_http_send_response(fd, 200, "OK", "application/json", NULL, ok, strlen(ok));
+  } else if (strcmp(method, "GET") == 0 && strcmp(path, "/api/health/full") == 0) {
+    handle_health_full(gw, fd);
   } else if (strcmp(method, "GET") == 0 && strcmp(path, "/api/info") == 0) {
     handle_info(gw, fd);
   } else if (strcmp(method, "GET") == 0 && strcmp(path, "/api/nbase/status") == 0) {
@@ -1391,6 +1450,14 @@ static void handle_client(nflow_gateway_t *gw, int fd) {
     handle_providers_get(gw, fd);
   } else if (strcmp(method, "POST") == 0 && strcmp(path, "/api/providers") == 0) {
     handle_providers_post(gw, fd, body ? body : "");
+  } else if (strcmp(method, "POST") == 0 && strncmp(path, "/api/providers/", 15) == 0 &&
+             strlen(path) > 29 && strcmp(path + strlen(path) - 14, "/reset-circuit") == 0) {
+    char pname[64];
+    size_t plen = strlen(path) - 15 - 14;
+    if (plen >= sizeof(pname)) plen = sizeof(pname) - 1;
+    memcpy(pname, path + 15, plen);
+    pname[plen] = '\0';
+    handle_provider_reset_circuit(gw, fd, pname);
   } else if (strcmp(method, "DELETE") == 0 && strncmp(path, "/api/providers/", 15) == 0) {
     handle_providers_delete(gw, fd, path + 15);
   } else if (strcmp(method, "GET") == 0 && strcmp(path, "/v1/models") == 0) {
