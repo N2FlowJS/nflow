@@ -29,6 +29,10 @@ static void usage(const char *prog) {
       prog,
       prog,
       prog,
+      prog,
+      prog,
+      prog,
+      prog,
       prog);
 }
 
