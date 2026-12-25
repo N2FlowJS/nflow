@@ -71,6 +71,10 @@ add_executable(nflowd apps/nflowd.c)
 target_compile_options(nflowd PRIVATE ${NFLOW_COMMON_FLAGS})
 target_link_libraries(nflowd PRIVATE nflow_static)
 
+add_executable(nflow-cli apps/nflow_cli.c)
+target_compile_options(nflow-cli PRIVATE ${NFLOW_COMMON_FLAGS})
+target_link_libraries(nflow-cli PRIVATE nflow_static)
+
 if(NFLOW_BUILD_TESTS)
   enable_testing()
   add_executable(test_nflow tests/test_nflow.c)
@@ -79,7 +83,7 @@ if(NFLOW_BUILD_TESTS)
   add_test(NAME nflow_suite COMMAND test_nflow)
 endif()
 
-install(TARGETS nflowd nflow_static
+install(TARGETS nflowd nflow-cli nflow_static
   RUNTIME DESTINATION bin
   ARCHIVE DESTINATION lib
 )

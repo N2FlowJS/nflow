@@ -1,0 +1,13 @@
+[Unit]
+Description=nflow AI Gateway, Semantic Cache & Eval Control Plane
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/nflowd --port 8787 --host 127.0.0.1 --nbase-url http://127.0.0.1:1307
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

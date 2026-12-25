@@ -1,0 +1,67 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build-linux:
+    name: Build Linux x64
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends build-essential cmake libssl-dev libsqlite3-dev
+      - name: Configure & Build
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DNFLOW_ENABLE_TLS=ON -DNFLOW_ENABLE_SQLITE=ON
+          cmake --build build -j
+          ctest --test-dir build --output-on-failure
+      - name: Package
+        run: |
+          mkdir -p dist/nflow-linux-x64
+          cp build/nflowd build/nflow-cli providers.conf.example packaging/nflowd.service packaging/install-linux.sh README.md dist/nflow-linux-x64/
+          tar -C dist -czf dist/nflow-${{ github.ref_name }}-linux-x64.tar.gz nflow-linux-x64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-x64
+          path: dist/*.tar.gz
+
+  build-windows:
+    name: Build Windows x64 (MSVC)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure & Build
+        run: |
+          cmake -S . -B build -DNFLOW_BUILD_TESTS=OFF
+          cmake --build build --config Release -j
+      - name: Package
+        run: |
+          New-Item -ItemType Directory -Force -Path dist/nflow-windows-x64 | Out-Null
+          Copy-Item build/Release/nflowd.exe, build/Release/nflow-cli.exe, providers.conf.example, README.md dist/nflow-windows-x64/
+          Compress-Archive -Path dist/nflow-windows-x64/* -DestinationPath dist/nflow-${{ github.ref_name }}-windows-x64.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-x64
+          path: dist/*.zip
+
+  publish:
+    name: Publish GitHub Release
+    needs: [build-linux, build-windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+      - name: Generate SHA256SUMS
+        run: cd artifacts && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: artifacts/*
+          generate_release_notes: true

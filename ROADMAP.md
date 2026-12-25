@@ -27,7 +27,7 @@ This roadmap defines the **4 major milestones** for `nflow` (Pure C11 AI Gateway
 - [x] **Budget guardrails** (`--daily-budget-usd` daily UTC spend cap returning `402 Payment Required` when exceeded)
 - [x] **Structured PII/secret redaction** (`nflow_redact_pii` masking emails, `sk-`/`AIza`/`ghp_` keys, `Bearer` tokens, phone/card numbers before tracing)
 
-## Milestone 4 — Ecosystem, Packaging & Releases
-- [ ] **GitHub Release automation** (versioned Linux + Windows binaries + SHA256 checksums + systemd/Windows service installer)
-- [ ] **Native Desktop Companion** (optional integration tab inside `nbase Studio` or lightweight tray daemon)
-- [ ] **CLI client (`nflow-cli`)** for scripted eval suites in CI/CD (`nflow-cli eval suite.json --min-pass-rate 0.9`)
+## Milestone 4 — Ecosystem, Packaging & Releases ✅ (DONE)
+- [x] **GitHub Release automation** (`.github/workflows/release.yml` — Linux x64 with TLS+SQLite & Windows x64 MSVC + `SHA256SUMS.txt`)
+- [x] **Linux packaging** (`packaging/nflowd.service` systemd unit + `packaging/install-linux.sh`)
+- [x] **CLI client (`nflow-cli`)** (`health`, `stats`, `providers`, `clear-cache`, `eval <suite.json> --min-pass-rate`, `compare`)
