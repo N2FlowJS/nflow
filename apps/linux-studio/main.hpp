@@ -1,0 +1,396 @@
+#ifndef NFLOW_LINUX_STUDIO_MAIN_HPP
+#define NFLOW_LINUX_STUDIO_MAIN_HPP
+
+#ifndef _WIN32
+
+#include <gtk/gtk.h>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <string>
+
+#include "components/ui.hpp"
+#include "state.hpp"
+
+namespace linux_studio {
+
+inline void refresh_overview(State &s) {
+  int code = 0;
+  std::string stats = s.http_call("GET", "/api/stats", "", &code);
+  std::string hf = s.http_call("GET", "/api/health/full");
+  if (code != 200 || stats.empty()) {
+    gtk_label_set_text(GTK_LABEL(s.conn_badge), "OFFLINE");
+    set_text_view(s.ov_detail, "Cannot reach nflowd at " + s.url + "\nStart with: nflowd --port 8787");
+    s.set_status("Disconnected from " + s.url);
+    return;
+  }
+  gtk_label_set_text(GTK_LABEL(s.conn_badge), "GATEWAY RUNNING");
+  int64_t reqs = 0, exact = 0, sem = 0, rlim = 0;
+  double hit = 0.0, avg = 0.0, p95 = 0.0, spend = 0.0, budget = 0.0;
+  nflow_json_get_i64(stats.c_str(), "total_requests", &reqs);
+  nflow_json_get_i64(stats.c_str(), "cache_hits_exact", &exact);
+  nflow_json_get_i64(stats.c_str(), "cache_hits_semantic", &sem);
+  nflow_json_get_i64(stats.c_str(), "rate_limited", &rlim);
+  nflow_json_get_double(stats.c_str(), "cache_hit_rate", &hit);
+  nflow_json_get_double(stats.c_str(), "avg_latency_ms", &avg);
+  nflow_json_get_double(stats.c_str(), "p95_latency_ms", &p95);
+  nflow_json_get_double(stats.c_str(), "daily_spend_usd", &spend);
+  nflow_json_get_double(stats.c_str(), "daily_budget_usd", &budget);
+
+  char b1[64], b2[64], b3[64], b4[64];
+  std::snprintf(b1, sizeof(b1), "%lld", (long long)reqs);
+  std::snprintf(b2, sizeof(b2), "%.1f%% (%lld/%lld)", hit * 100.0, (long long)exact, (long long)sem);
+  std::snprintf(b3, sizeof(b3), "%.1f / %.1f ms", avg, p95);
+  std::snprintf(b4, sizeof(b4), "$%.3f / $%.2f", spend, budget);
+  gtk_label_set_text(GTK_LABEL(s.kpi_reqs), b1);
+  gtk_label_set_text(GTK_LABEL(s.kpi_hit), b2);
+  gtk_label_set_text(GTK_LABEL(s.kpi_lat), b3);
+  gtk_label_set_text(GTK_LABEL(s.kpi_spend), b4);
+
+  set_text_view(s.ov_detail, "Readiness (/api/health/full):\n" + hf + "\n\nStats (/api/stats):\n" + stats);
+  s.set_status("Connected to " + s.url + "  (rate_limited=" + std::to_string(rlim) + ")");
+}
+
+inline void refresh_providers(State &s) {
+  std::string body = s.http_call("GET", "/api/providers");
+  set_text_view(s.prov_view, body.empty() ? "No response from /api/providers" : body);
+}
+
+inline void refresh_traces(State &s) {
+  std::string body = s.http_call("GET", "/api/traces");
+  set_text_view(s.trace_view, body.empty() ? "No traces yet." : body);
+}
+
+inline void refresh_prompts(State &s) {
+  std::string body = s.http_call("GET", "/api/prompts");
+  set_text_view(s.prompt_view, body.empty() ? "No prompts yet." : body);
+}
+
+inline void refresh_all(State &s) {
+  refresh_overview(s);
+  refresh_providers(s);
+  refresh_traces(s);
+  refresh_prompts(s);
+}
+
+inline GtkWidget *make_kpi_card(const char *title, GtkWidget **out_val) {
+  GtkWidget *card = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);
+  ui::add_class(card, "nb-card");
+  GtkWidget *t = gtk_label_new(title);
+  gtk_widget_set_halign(t, GTK_ALIGN_START);
+  ui::add_class(t, "nb-muted");
+  *out_val = gtk_label_new("--");
+  gtk_widget_set_halign(*out_val, GTK_ALIGN_START);
+  PangoAttrList *attrs = pango_attr_list_new();
+  pango_attr_list_insert(attrs, pango_attr_weight_new(PANGO_WEIGHT_BOLD));
+  pango_attr_list_insert(attrs, pango_attr_scale_new(1.35));
+  gtk_label_set_attributes(GTK_LABEL(*out_val), attrs);
+  pango_attr_list_unref(attrs);
+  gtk_box_pack_start(GTK_BOX(card), t, FALSE, FALSE, 0);
+  gtk_box_pack_start(GTK_BOX(card), *out_val, FALSE, FALSE, 0);
+  return card;
+}
+
+inline void on_toggle_theme(GtkButton *, gpointer data) {
+  State *s = static_cast<State *>(data);
+  s->dark_mode = !s->dark_mode;
+  GtkStyleContext *ctx = gtk_widget_get_style_context(s->window);
+  if (s->dark_mode) {
+    gtk_style_context_add_class(ctx, "nb-dark");
+    gtk_button_set_label(GTK_BUTTON(s->theme_btn), "Light");
+  } else {
+    gtk_style_context_remove_class(ctx, "nb-dark");
+    gtk_button_set_label(GTK_BUTTON(s->theme_btn), "Dark");
+  }
+}
+
+inline void on_open_web(GtkButton *, gpointer data) {
+  State *s = static_cast<State *>(data);
+  gtk_show_uri_on_window(GTK_WINDOW(s->window), s->url.c_str(), GDK_CURRENT_TIME, nullptr);
+}
+
+inline void on_refresh_all(GtkButton *, gpointer data) {
+  refresh_all(*static_cast<State *>(data));
+}
+
+inline void on_probe_providers(GtkButton *, gpointer data) {
+  State *s = static_cast<State *>(data);
+  set_text_view(s->prov_view, s->http_call("GET", "/api/providers/health"));
+  s->set_status("Probed all provider health endpoints.");
+}
+
+inline void on_reset_circuit(GtkButton *, gpointer data) {
+  State *s = static_cast<State *>(data);
+  const char *name = gtk_entry_get_text(GTK_ENTRY(s->reset_name));
+  if (!name || !name[0]) return;
+  std::string path = std::string("/api/providers/") + name + "/reset-circuit";
+  s->http_call("POST", path.c_str(), "{}");
+  refresh_providers(*s);
+  s->set_status(std::string("Reset circuit breaker: ") + name);
+}
+
+inline void on_add_provider(GtkButton *, gpointer data) {
+  State *s = static_cast<State *>(data);
+  const char *n = gtk_entry_get_text(GTK_ENTRY(s->prov_name));
+  const char *p = gtk_entry_get_text(GTK_ENTRY(s->prov_prefix));
+  const char *u = gtk_entry_get_text(GTK_ENTRY(s->prov_url));
+  const char *k = gtk_entry_get_text(GTK_ENTRY(s->prov_key));
+  if (!n || !n[0] || !u || !u[0]) return;
+  std::string body = std::string("{\"name\":\"") + n + "\",\"model_prefix\":\"" + p +
+                     "\",\"url\":\"" + u + "\",\"api_key\":\"" + k + "\"}";
+  s->http_call("POST", "/api/providers", body);
+  refresh_providers(*s);
+  s->set_status(std::string("Added provider: ") + n);
+}
+
+inline void on_search_traces_nbase(GtkButton *, gpointer data) {
+  State *s = static_cast<State *>(data);
+  const char *q = gtk_entry_get_text(GTK_ENTRY(s->trace_query));
+  if (!q || !q[0]) {
+    refresh_traces(*s);
+    return;
+  }
+  std::string path = std::string("/api/traces/search?q=") + q;
+  set_text_view(s->trace_view, s->http_call("GET", path.c_str()));
+  s->set_status(std::string("BM25 trace search on nbase: ") + q);
+}
+
+inline void on_clear_cache(GtkButton *, gpointer data) {
+  State *s = static_cast<State *>(data);
+  s->http_call("POST", "/api/cache/clear", "{}");
+  refresh_overview(*s);
+  s->set_status("Cleared exact cache.");
+}
+
+inline void on_save_prompt(GtkButton *, gpointer data) {
+  State *s = static_cast<State *>(data);
+  const char *n = gtk_entry_get_text(GTK_ENTRY(s->prompt_name));
+  const char *sys = gtk_entry_get_text(GTK_ENTRY(s->prompt_sys));
+  if (!n || !n[0]) return;
+  char esys[1024];
+  nflow_json_escape(sys ? sys : "", esys, sizeof(esys));
+  std::string body = std::string("{\"name\":\"") + n + "\",\"system\":\"" + esys + "\"}";
+  s->http_call("POST", "/api/prompts", body);
+  refresh_prompts(*s);
+  s->set_status(std::string("Saved prompt version: ") + n);
+}
+
+inline void on_run_eval(GtkButton *, gpointer data) {
+  State *s = static_cast<State *>(data);
+  const char *m = gtk_entry_get_text(GTK_ENTRY(s->eval_model));
+  const char *in = gtk_entry_get_text(GTK_ENTRY(s->eval_input));
+  const char *ex = gtk_entry_get_text(GTK_ENTRY(s->eval_expect));
+  char ein[1024], eex[512];
+  nflow_json_escape(in ? in : "", ein, sizeof(ein));
+  nflow_json_escape(ex ? ex : "", eex, sizeof(eex));
+  std::string body = std::string("{\"case_id\":\"gtk-studio\",\"model\":\"") +
+                     (m && m[0] ? m : "default") + "\",\"input\":\"" + ein +
+                     "\",\"expected_contains\":\"" + eex + "\"}";
+  set_text_view(s->eval_out, s->http_call("POST", "/api/evals/run", body));
+  s->set_status("Eval finished.");
+}
+
+inline void on_apply_cfg(GtkButton *, gpointer data) {
+  State *s = static_cast<State *>(data);
+  s->apply_url(gtk_entry_get_text(GTK_ENTRY(s->cfg_url)));
+  bool ex = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(s->cfg_exact));
+  bool sm = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(s->cfg_semantic));
+  double th = gtk_range_get_value(GTK_RANGE(s->cfg_thresh));
+  char body[256];
+  std::snprintf(body, sizeof(body),
+                "{\"enable_exact_cache\":%s,\"enable_semantic_cache\":%s,\"semantic_threshold\":%.2f}",
+                ex ? "true" : "false", sm ? "true" : "false", th);
+  s->http_call("POST", "/api/config", body);
+  refresh_all(*s);
+  s->set_status("Applied config to " + s->url);
+}
+
+inline int run_studio(int argc, char **argv) {
+  State s;
+  for (int i = 1; i < argc; i++) {
+    if (std::strcmp(argv[i], "--url") == 0 && i + 1 < argc) {
+      s.apply_url(argv[++i]);
+    } else if (std::strcmp(argv[i], "--api-key") == 0 && i + 1 < argc) {
+      s.api_key = argv[++i];
+    }
+  }
+
+  gtk_init(&argc, &argv);
+  ui::register_bundled_fonts();
+  ui::apply_theme_css();
+
+  s.window = gtk_window_new(GTK_WINDOW_TOPLEVEL);
+  gtk_window_set_title(GTK_WINDOW(s.window), "nflow Studio — Service Admin (v" NFLOW_VERSION_STR ")");
+  gtk_window_set_default_size(GTK_WINDOW(s.window), 980, 680);
+  g_signal_connect(s.window, "destroy", G_CALLBACK(gtk_main_quit), nullptr);
+
+  s.root_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+  gtk_container_add(GTK_CONTAINER(s.window), s.root_box);
+
+  /* Header (matching nbase Service Admin style) */
+  GtkWidget *hdr = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 12);
+  ui::add_class(hdr, "nb-header");
+  GtkWidget *title = gtk_label_new("nflow Studio  v" NFLOW_VERSION_STR);
+  ui::add_class(title, "nb-brand-title");
+  gtk_box_pack_start(GTK_BOX(hdr), title, FALSE, FALSE, 0);
+  s.conn_badge = gtk_label_new("CHECKING...");
+  ui::add_class(s.conn_badge, "nb-status-pill");
+  gtk_box_pack_start(GTK_BOX(hdr), s.conn_badge, FALSE, FALSE, 0);
+
+  GtkWidget *open_btn = gtk_button_new_with_label("Open Web UI");
+  g_signal_connect(open_btn, "clicked", G_CALLBACK(on_open_web), &s);
+  gtk_box_pack_end(GTK_BOX(hdr), open_btn, FALSE, FALSE, 0);
+
+  s.theme_btn = gtk_button_new_with_label("Dark");
+  g_signal_connect(s.theme_btn, "clicked", G_CALLBACK(on_toggle_theme), &s);
+  gtk_box_pack_end(GTK_BOX(hdr), s.theme_btn, FALSE, FALSE, 0);
+
+  GtkWidget *ref_btn = gtk_button_new_with_label("Refresh");
+  g_signal_connect(ref_btn, "clicked", G_CALLBACK(on_refresh_all), &s);
+  gtk_box_pack_end(GTK_BOX(hdr), ref_btn, FALSE, FALSE, 0);
+  gtk_box_pack_start(GTK_BOX(s.root_box), hdr, FALSE, FALSE, 0);
+
+  s.notebook = gtk_notebook_new();
+  gtk_box_pack_start(GTK_BOX(s.root_box), s.notebook, TRUE, TRUE, 8);
+
+  /* Tab 1: Overview */
+  GtkWidget *t_ov = gtk_box_new(GTK_ORIENTATION_VERTICAL, 10);
+  gtk_container_set_border_width(GTK_CONTAINER(t_ov), 14);
+  GtkWidget *krow = gtk_grid_new();
+  gtk_grid_set_column_spacing(GTK_GRID(krow), 10);
+  gtk_grid_set_column_homogeneous(GTK_GRID(krow), TRUE);
+  gtk_grid_attach(GTK_GRID(krow), make_kpi_card("TOTAL REQUESTS", &s.kpi_reqs), 0, 0, 1, 1);
+  gtk_grid_attach(GTK_GRID(krow), make_kpi_card("CACHE HIT (EX/SEM)", &s.kpi_hit), 1, 0, 1, 1);
+  gtk_grid_attach(GTK_GRID(krow), make_kpi_card("AVG / P95 LATENCY", &s.kpi_lat), 2, 0, 1, 1);
+  gtk_grid_attach(GTK_GRID(krow), make_kpi_card("DAILY SPEND / CAP", &s.kpi_spend), 3, 0, 1, 1);
+  gtk_box_pack_start(GTK_BOX(t_ov), krow, FALSE, FALSE, 0);
+  GtkWidget *ov_sw = make_readonly_text_view(320);
+  s.ov_detail = gtk_bin_get_child(GTK_BIN(ov_sw));
+  gtk_box_pack_start(GTK_BOX(t_ov), ov_sw, TRUE, TRUE, 0);
+  GtkWidget *clr_btn = gtk_button_new_with_label("Clear Exact Cache");
+  g_signal_connect(clr_btn, "clicked", G_CALLBACK(on_clear_cache), &s);
+  gtk_box_pack_start(GTK_BOX(t_ov), clr_btn, FALSE, FALSE, 0);
+  gtk_notebook_append_page(GTK_NOTEBOOK(s.notebook), t_ov, gtk_label_new("Overview"));
+
+  /* Tab 2: Providers */
+  GtkWidget *t_pv = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
+  gtk_container_set_border_width(GTK_CONTAINER(t_pv), 14);
+  GtkWidget *p_bar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+  GtkWidget *probe_btn = gtk_button_new_with_label("Probe Health");
+  g_signal_connect(probe_btn, "clicked", G_CALLBACK(on_probe_providers), &s);
+  s.reset_name = gtk_entry_new();
+  gtk_entry_set_placeholder_text(GTK_ENTRY(s.reset_name), "provider name");
+  GtkWidget *rst_btn = gtk_button_new_with_label("Reset Circuit");
+  g_signal_connect(rst_btn, "clicked", G_CALLBACK(on_reset_circuit), &s);
+  gtk_box_pack_start(GTK_BOX(p_bar), probe_btn, FALSE, FALSE, 0);
+  gtk_box_pack_start(GTK_BOX(p_bar), s.reset_name, TRUE, TRUE, 0);
+  gtk_box_pack_start(GTK_BOX(p_bar), rst_btn, FALSE, FALSE, 0);
+  gtk_box_pack_start(GTK_BOX(t_pv), p_bar, FALSE, FALSE, 0);
+  GtkWidget *pv_sw = make_readonly_text_view(220);
+  s.prov_view = gtk_bin_get_child(GTK_BIN(pv_sw));
+  gtk_box_pack_start(GTK_BOX(t_pv), pv_sw, TRUE, TRUE, 0);
+  GtkWidget *add_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
+  s.prov_name = gtk_entry_new(); gtk_entry_set_placeholder_text(GTK_ENTRY(s.prov_name), "name");
+  s.prov_prefix = gtk_entry_new(); gtk_entry_set_placeholder_text(GTK_ENTRY(s.prov_prefix), "prefix");
+  s.prov_url = gtk_entry_new(); gtk_entry_set_placeholder_text(GTK_ENTRY(s.prov_url), "http://127.0.0.1:11434/v1");
+  s.prov_key = gtk_entry_new(); gtk_entry_set_placeholder_text(GTK_ENTRY(s.prov_key), "api key");
+  GtkWidget *add_btn = gtk_button_new_with_label("Add");
+  g_signal_connect(add_btn, "clicked", G_CALLBACK(on_add_provider), &s);
+  gtk_box_pack_start(GTK_BOX(add_row), s.prov_name, FALSE, FALSE, 0);
+  gtk_box_pack_start(GTK_BOX(add_row), s.prov_prefix, FALSE, FALSE, 0);
+  gtk_box_pack_start(GTK_BOX(add_row), s.prov_url, TRUE, TRUE, 0);
+  gtk_box_pack_start(GTK_BOX(add_row), s.prov_key, FALSE, FALSE, 0);
+  gtk_box_pack_start(GTK_BOX(add_row), add_btn, FALSE, FALSE, 0);
+  gtk_box_pack_start(GTK_BOX(t_pv), add_row, FALSE, FALSE, 0);
+  gtk_notebook_append_page(GTK_NOTEBOOK(s.notebook), t_pv, gtk_label_new("Providers"));
+
+  /* Tab 3: Traces & nbase */
+  GtkWidget *t_tr = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
+  gtk_container_set_border_width(GTK_CONTAINER(t_tr), 14);
+  GtkWidget *qrow = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+  s.trace_query = gtk_entry_new();
+  gtk_entry_set_placeholder_text(GTK_ENTRY(s.trace_query), "Search persisted traces on nbase (BM25)...");
+  GtkWidget *qbtn = gtk_button_new_with_label("Search nbase");
+  g_signal_connect(qbtn, "clicked", G_CALLBACK(on_search_traces_nbase), &s);
+  gtk_box_pack_start(GTK_BOX(qrow), s.trace_query, TRUE, TRUE, 0);
+  gtk_box_pack_start(GTK_BOX(qrow), qbtn, FALSE, FALSE, 0);
+  gtk_box_pack_start(GTK_BOX(t_tr), qrow, FALSE, FALSE, 0);
+  GtkWidget *tr_sw = make_readonly_text_view(360);
+  s.trace_view = gtk_bin_get_child(GTK_BIN(tr_sw));
+  gtk_box_pack_start(GTK_BOX(t_tr), tr_sw, TRUE, TRUE, 0);
+  gtk_notebook_append_page(GTK_NOTEBOOK(s.notebook), t_tr, gtk_label_new("Traces & nbase"));
+
+  /* Tab 4: Prompts & Evals */
+  GtkWidget *t_pe = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
+  gtk_container_set_border_width(GTK_CONTAINER(t_pe), 14);
+  GtkWidget *pr_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
+  s.prompt_name = gtk_entry_new(); gtk_entry_set_placeholder_text(GTK_ENTRY(s.prompt_name), "prompt name");
+  s.prompt_sys = gtk_entry_new(); gtk_entry_set_placeholder_text(GTK_ENTRY(s.prompt_sys), "system prompt");
+  GtkWidget *ps_btn = gtk_button_new_with_label("Save Prompt");
+  g_signal_connect(ps_btn, "clicked", G_CALLBACK(on_save_prompt), &s);
+  gtk_box_pack_start(GTK_BOX(pr_row), s.prompt_name, FALSE, FALSE, 0);
+  gtk_box_pack_start(GTK_BOX(pr_row), s.prompt_sys, TRUE, TRUE, 0);
+  gtk_box_pack_start(GTK_BOX(pr_row), ps_btn, FALSE, FALSE, 0);
+  gtk_box_pack_start(GTK_BOX(t_pe), pr_row, FALSE, FALSE, 0);
+  GtkWidget *pv2_sw = make_readonly_text_view(140);
+  s.prompt_view = gtk_bin_get_child(GTK_BIN(pv2_sw));
+  gtk_box_pack_start(GTK_BOX(t_pe), pv2_sw, TRUE, TRUE, 0);
+  GtkWidget *ev_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
+  s.eval_model = gtk_entry_new(); gtk_entry_set_placeholder_text(GTK_ENTRY(s.eval_model), "model");
+  s.eval_input = gtk_entry_new(); gtk_entry_set_placeholder_text(GTK_ENTRY(s.eval_input), "eval input");
+  s.eval_expect = gtk_entry_new(); gtk_entry_set_placeholder_text(GTK_ENTRY(s.eval_expect), "expected contains");
+  GtkWidget *ev_btn = gtk_button_new_with_label("Run Eval");
+  g_signal_connect(ev_btn, "clicked", G_CALLBACK(on_run_eval), &s);
+  gtk_box_pack_start(GTK_BOX(ev_row), s.eval_model, FALSE, FALSE, 0);
+  gtk_box_pack_start(GTK_BOX(ev_row), s.eval_input, TRUE, TRUE, 0);
+  gtk_box_pack_start(GTK_BOX(ev_row), s.eval_expect, FALSE, FALSE, 0);
+  gtk_box_pack_start(GTK_BOX(ev_row), ev_btn, FALSE, FALSE, 0);
+  gtk_box_pack_start(GTK_BOX(t_pe), ev_row, FALSE, FALSE, 0);
+  GtkWidget *ev_sw = make_readonly_text_view(140);
+  s.eval_out = gtk_bin_get_child(GTK_BIN(ev_sw));
+  gtk_box_pack_start(GTK_BOX(t_pe), ev_sw, TRUE, TRUE, 0);
+  gtk_notebook_append_page(GTK_NOTEBOOK(s.notebook), t_pe, gtk_label_new("Prompts & Evals"));
+
+  /* Tab 5: Configuration */
+  GtkWidget *t_cf = gtk_box_new(GTK_ORIENTATION_VERTICAL, 10);
+  gtk_container_set_border_width(GTK_CONTAINER(t_cf), 14);
+  s.cfg_url = gtk_entry_new();
+  gtk_entry_set_text(GTK_ENTRY(s.cfg_url), s.url.c_str());
+  s.cfg_exact = gtk_check_button_new_with_label("Enable Exact In-Memory Cache");
+  gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(s.cfg_exact), TRUE);
+  s.cfg_semantic = gtk_check_button_new_with_label("Enable Semantic Cache (nbase)");
+  gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(s.cfg_semantic), TRUE);
+  s.cfg_thresh = gtk_scale_new_with_range(GTK_ORIENTATION_HORIZONTAL, 0.5, 0.99, 0.01);
+  gtk_range_set_value(GTK_RANGE(s.cfg_thresh), 0.92);
+  GtkWidget *ap_btn = gtk_button_new_with_label("Apply Config");
+  g_signal_connect(ap_btn, "clicked", G_CALLBACK(on_apply_cfg), &s);
+  gtk_box_pack_start(GTK_BOX(t_cf), gtk_label_new("nflowd Gateway URL:"), FALSE, FALSE, 0);
+  gtk_box_pack_start(GTK_BOX(t_cf), s.cfg_url, FALSE, FALSE, 0);
+  gtk_box_pack_start(GTK_BOX(t_cf), s.cfg_exact, FALSE, FALSE, 0);
+  gtk_box_pack_start(GTK_BOX(t_cf), s.cfg_semantic, FALSE, FALSE, 0);
+  gtk_box_pack_start(GTK_BOX(t_cf), gtk_label_new("Semantic Similarity Threshold:"), FALSE, FALSE, 0);
+  gtk_box_pack_start(GTK_BOX(t_cf), s.cfg_thresh, FALSE, FALSE, 0);
+  gtk_box_pack_start(GTK_BOX(t_cf), ap_btn, FALSE, FALSE, 0);
+  gtk_notebook_append_page(GTK_NOTEBOOK(s.notebook), t_cf, gtk_label_new("Configuration"));
+
+  /* Status bar */
+  s.status_label = gtk_label_new("Ready.");
+  gtk_widget_set_halign(s.status_label, GTK_ALIGN_START);
+  gtk_widget_set_margin_start(s.status_label, 14);
+  gtk_widget_set_margin_bottom(s.status_label, 8);
+  gtk_box_pack_end(GTK_BOX(s.root_box), s.status_label, FALSE, FALSE, 0);
+
+  gtk_widget_show_all(s.window);
+  refresh_all(s);
+  gtk_main();
+  return 0;
+}
+
+}  // namespace linux_studio
+
+int main(int argc, char **argv) {
+  return linux_studio::run_studio(argc, argv);
+}
+
+#endif
+#endif

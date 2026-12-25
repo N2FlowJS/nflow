@@ -1,0 +1,186 @@
+#ifndef NBASE_LINUX_STUDIO_COMPONENTS_UI_HPP
+#define NBASE_LINUX_STUDIO_COMPONENTS_UI_HPP
+
+#ifndef _WIN32
+
+#include <gtk/gtk.h>
+#include <fontconfig/fontconfig.h>
+#include <unistd.h>
+
+#include <cstdlib>
+#include <string>
+#include <vector>
+
+namespace linux_studio::ui {
+
+inline void register_bundled_fonts() {
+  static bool loaded = false;
+  if (loaded) return;
+  loaded = true;
+  FcConfig *cfg = FcConfigGetCurrent();
+  if (!cfg) return;
+
+  std::vector<std::string> dirs = {
+      "assets/fonts",
+      "/usr/share/nbase/fonts",
+      "/usr/local/share/nbase/fonts",
+  };
+  char exe[1024] = {0};
+  ssize_t n = readlink("/proc/self/exe", exe, sizeof(exe) - 1U);
+  if (n > 0) {
+    exe[n] = '\0';
+    std::string exepath(exe);
+    size_t slash = exepath.find_last_of('/');
+    if (slash != std::string::npos) {
+      std::string exedir = exepath.substr(0, slash);
+      dirs.push_back(exedir + "/fonts");
+      dirs.push_back(exedir + "/../share/nbase/fonts");
+      dirs.push_back(exedir + "/../../assets/fonts");
+    }
+  }
+  const char *files[2] = {"Prompt-Regular.ttf", "Prompt-Bold.ttf"};
+  for (const auto &d : dirs) {
+    for (const char *f : files) {
+      std::string full = d + "/" + f;
+      if (access(full.c_str(), R_OK) == 0) {
+        FcConfigAppFontAddFile(cfg, reinterpret_cast<const FcChar8 *>(full.c_str()));
+      }
+    }
+  }
+}
+
+inline void apply_theme_css() {
+  register_bundled_fonts();
+  static const char *CSS =
+      "window { background: #f3f5f8; font-family: 'Prompt', 'DejaVu Sans', sans-serif; color: #1e293b; }"
+      ".nb-stripe-navy { background: #0b3c78; min-height: 4px; }"
+      ".nb-stripe-red { background: #dc2626; min-height: 4px; }"
+      ".nb-header { background: #ffffff; border-bottom: 1px solid #d5dce6; padding: 10px 20px; }"
+      ".nb-title { color: #0b3c78; font-size: 18px; font-weight: 700; }"
+      ".nb-sub { color: #64748b; font-size: 11px; font-family: monospace; }"
+      ".nb-page-title { color: #0b3c78; font-size: 17px; font-weight: 700; }"
+      ".nb-page-sub { color: #64748b; font-size: 12px; }"
+      ".nb-badge { background: #ecfdf5; border: 1px solid #6ee7b7; border-radius: 4px; color: #047857; font-size: 11px; font-weight: 700; padding: 4px 10px; }"
+      ".nb-tabbar { background: #ffffff; border-bottom: 1px solid #d5dce6; padding: 6px 20px; }"
+      ".nb-tab { background: #ffffff; border: 1px solid #d5dce6; border-radius: 4px; color: #334155; padding: 5px 14px; font-size: 12px; font-weight: 600; }"
+      ".nb-tab-active { background: #0b3c78; border: 1px solid #0b3c78; border-radius: 4px; color: #ffffff; padding: 5px 14px; font-size: 12px; font-weight: 700; }"
+      ".nb-btn-primary { background: #0b3c78; border: 1px solid #0b3c78; border-radius: 4px; color: #ffffff; padding: 5px 12px; font-size: 12px; font-weight: 700; }"
+      ".nb-btn { background: #ffffff; border: 1px solid #cbd5e1; border-radius: 4px; color: #1e293b; padding: 5px 10px; font-size: 12px; font-weight: 600; }"
+      ".nb-card { background: #ffffff; border: 1px solid #d5dce6; border-left: 4px solid #0b3c78; border-radius: 4px; padding: 14px 16px; }"
+      ".nb-card-title { color: #1e293b; font-size: 11px; font-weight: 700; }"
+      ".nb-result-card { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 4px; padding: 8px 10px; margin: 3px 0; }"
+      ".nb-result-id { color: #0b3c78; font-family: monospace; font-size: 13px; font-weight: 700; }"
+      ".nb-score-badge { background: #e0f2fe; border: 1px solid #bae6fd; border-radius: 4px; color: #0b3c78; font-family: monospace; font-size: 11px; font-weight: 700; padding: 2px 8px; }"
+      ".nb-result-text { color: #1e293b; font-size: 12px; }"
+      ".nb-result-meta { color: #64748b; font-size: 11px; font-family: monospace; }"
+      ".nb-footer { background: #ffffff; border-top: 1px solid #d5dce6; padding: 6px 20px; color: #475569; font-size: 11px; }"
+      ".nb-mono { font-family: monospace; font-size: 12px; }"
+      ".nb-kv-label { color: #64748b; font-size: 11px; }"
+      ".nb-kv-val { color: #0f172a; font-family: monospace; font-size: 12px; font-weight: 700; }"
+      ".nb-stat-card { background: #ffffff; border: 1px solid #d5dce6; border-left: 4px solid #0b3c78; border-radius: 4px; padding: 10px 14px; }"
+      ".nb-stat-label { color: #64748b; font-size: 10px; font-weight: 700; }"
+      ".nb-stat-val { color: #0f172a; font-family: monospace; font-size: 20px; font-weight: 700; }"
+      ".nb-stat-sub { color: #64748b; font-size: 10px; }"
+      ".nb-lat-box { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 4px; padding: 8px 10px; }"
+      "progressbar trough { min-height: 8px; border-radius: 4px; background: #e2e8f0; }"
+      "progressbar progress { min-height: 8px; border-radius: 4px; background: #0b3c78; }"
+      "window.nb-dark { background: #0b1120; color: #e2e8f0; }"
+      "window.nb-dark .nb-stat-card { background: #111827; border-color: #1e293b; border-left-color: #38bdf8; }"
+      "window.nb-dark .nb-stat-val { color: #f1f5f9; }"
+      "window.nb-dark .nb-stat-label, window.nb-dark .nb-stat-sub { color: #94a3b8; }"
+      "window.nb-dark .nb-lat-box { background: #0f172a; border-color: #1e293b; }"
+      "window.nb-dark progressbar trough { background: #1e293b; }"
+      "window.nb-dark progressbar progress { background: #38bdf8; }"
+      "window.nb-dark .nb-header, window.nb-dark .nb-tabbar, window.nb-dark .nb-footer { background: #111827; border-color: #1e293b; color: #cbd5e1; }"
+      "window.nb-dark .nb-title, window.nb-dark .nb-page-title, window.nb-dark .nb-result-id { color: #7dd3fc; }"
+      "window.nb-dark .nb-sub, window.nb-dark .nb-page-sub, window.nb-dark .nb-result-meta, window.nb-dark .nb-kv-label { color: #94a3b8; }"
+      "window.nb-dark .nb-card { background: #111827; border-color: #1e293b; border-left-color: #38bdf8; }"
+      "window.nb-dark .nb-card-title, window.nb-dark .nb-result-text, window.nb-dark .nb-kv-val { color: #f1f5f9; }"
+      "window.nb-dark .nb-result-card { background: #0f172a; border-color: #1e293b; }"
+      "window.nb-dark .nb-score-badge { background: #0c4a6e; border-color: #0369a1; color: #e0f2fe; }"
+      "window.nb-dark .nb-tab, window.nb-dark .nb-btn { background: #1e293b; border-color: #334155; color: #e2e8f0; }"
+      "window.nb-dark .nb-badge { background: #064e3b; border-color: #059669; color: #6ee7b7; }"
+      "window.nb-dark entry, window.nb-dark textview, window.nb-dark textview text { background: #0f172a; color: #f1f5f9; border-color: #334155; }";
+
+  GtkCssProvider *provider = gtk_css_provider_new();
+  gtk_css_provider_load_from_data(provider, CSS, -1, nullptr);
+  GdkScreen *screen = gdk_screen_get_default();
+  if (screen) {
+    gtk_style_context_add_provider_for_screen(
+        screen, GTK_STYLE_PROVIDER(provider), GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
+  }
+  g_object_unref(provider);
+}
+
+inline void add_class(GtkWidget *w, const char *cls) {
+  if (w && cls) {
+    gtk_style_context_add_class(gtk_widget_get_style_context(w), cls);
+  }
+}
+
+inline GtkWidget *make_card(const char *title, GtkWidget *header_right = nullptr) {
+  GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 10);
+  add_class(box, "nb-card");
+  if (title && title[0]) {
+    GtkWidget *hdr = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+    GtkWidget *lbl = gtk_label_new(title);
+    gtk_widget_set_halign(lbl, GTK_ALIGN_START);
+    add_class(lbl, "nb-card-title");
+    gtk_box_pack_start(GTK_BOX(hdr), lbl, TRUE, TRUE, 0);
+    if (header_right) {
+      gtk_box_pack_end(GTK_BOX(hdr), header_right, FALSE, FALSE, 0);
+    }
+    gtk_box_pack_start(GTK_BOX(box), hdr, FALSE, FALSE, 0);
+  }
+  return box;
+}
+
+inline GtkWidget *make_button(const char *label, bool primary = false) {
+  GtkWidget *btn = gtk_button_new_with_label(label);
+  add_class(btn, primary ? "nb-btn-primary" : "nb-btn");
+  return btn;
+}
+
+inline void copy_to_clipboard(const std::string &text) {
+  GtkClipboard *cb = gtk_clipboard_get(GDK_SELECTION_CLIPBOARD);
+  if (cb) {
+    gtk_clipboard_set_text(cb, text.c_str(), static_cast<gint>(text.size()));
+    gtk_clipboard_store(cb);
+  }
+}
+
+inline void show_info_dialog(GtkWidget *parent, const char *title, const std::string &body) {
+  GtkWidget *dlg = gtk_dialog_new_with_buttons(
+      title, parent ? GTK_WINDOW(parent) : nullptr,
+      static_cast<GtkDialogFlags>(GTK_DIALOG_MODAL | GTK_DIALOG_DESTROY_WITH_PARENT),
+      "_Close", GTK_RESPONSE_CLOSE, nullptr);
+  gtk_window_set_default_size(GTK_WINDOW(dlg), 620, 340);
+  GtkWidget *content = gtk_dialog_get_content_area(GTK_DIALOG(dlg));
+  GtkWidget *scroll = gtk_scrolled_window_new(nullptr, nullptr);
+  gtk_widget_set_vexpand(scroll, TRUE);
+  GtkWidget *tv = gtk_text_view_new();
+  gtk_text_view_set_editable(GTK_TEXT_VIEW(tv), FALSE);
+  gtk_text_view_set_wrap_mode(GTK_TEXT_VIEW(tv), GTK_WRAP_WORD_CHAR);
+  gtk_text_view_set_left_margin(GTK_TEXT_VIEW(tv), 10);
+  gtk_text_view_set_right_margin(GTK_TEXT_VIEW(tv), 10);
+  gtk_text_view_set_top_margin(GTK_TEXT_VIEW(tv), 8);
+  gtk_text_view_set_bottom_margin(GTK_TEXT_VIEW(tv), 8);
+  add_class(tv, "nb-mono");
+  gtk_text_buffer_set_text(gtk_text_view_get_buffer(GTK_TEXT_VIEW(tv)), body.c_str(), -1);
+  gtk_container_add(GTK_CONTAINER(scroll), tv);
+  gtk_box_pack_start(GTK_BOX(content), scroll, TRUE, TRUE, 6);
+  gtk_widget_show_all(dlg);
+  gtk_dialog_run(GTK_DIALOG(dlg));
+  gtk_widget_destroy(dlg);
+}
+
+inline void open_url(const std::string &target) {
+  std::string cmd = "xdg-open \"" + target + "\" >/dev/null 2>&1 &";
+  int rc = std::system(cmd.c_str());
+  (void)rc;
+}
+
+}  // namespace linux_studio::ui
+
+#endif  // !_WIN32
+#endif  // NBASE_LINUX_STUDIO_COMPONENTS_UI_HPP
