@@ -119,7 +119,9 @@ static const char DASHBOARD_HTML_PART4[] =
     "const pr=await(await fetch('/api/prompts')).json();prompts.innerHTML=(pr.items||[]).map(p=>`<div><b>${p.name}</b> v${p.version} <a href='#' onclick=\"delPrompt('${p.name}');return false\" style='color:#f87171'>del</a></div>`).join('')||'No prompts yet.';"
     "}"
     "async function probeAll(){const r=await fetch('/api/providers/health').then(x=>x.json());probeOut.style.display='block';probeOut.textContent=JSON.stringify(r,null,2);}"
-    "async function searchNb(){if(!nbq.value)return;const r=await fetch('/api/traces/search?q='+encodeURIComponent(nbq.value)).then(x=>x.json());nbOut.style.display='block';nbOut.textContent=JSON.stringify(r,null,2);}"
+    "async function searchNb(){if(!nbq.value)return;const r=await fetch('/api/traces/search?q='+encodeURIComponent(nbq.value)).then(x=>x.json());nbOut.style.display='block';nbOut.textContent=JSON.stringify(r,null,2);}";
+
+static const char DASHBOARD_HTML_PART5[] =
     "async function addProv(){await fetch('/api/providers',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:prn.value,model_prefix:prp.value,url:pru.value,api_key:prk.value})});prn.value=prp.value=pru.value=prk.value='';refresh();}"
     "async function delProv(n){await fetch('/api/providers/'+encodeURIComponent(n),{method:'DELETE'});refresh();}"
     "async function resetCb(n){await fetch('/api/providers/'+encodeURIComponent(n)+'/reset-circuit',{method:'POST'});refresh();}"
