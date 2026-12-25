@@ -16,16 +16,20 @@ static void usage(const char *prog) {
       "  %s health [--url <url>]\n"
       "  %s health-full [--url <url>]\n"
       "  %s info [--url <url>]\n"
+      "  %s config [--url <url>]\n"
       "  %s stats [--url <url>]\n"
       "  %s providers [--url <url>]\n"
       "  %s reset-circuit <name> [--url <url>] [--api-key <key>]\n"
       "  %s prompts [--url <url>]\n"
       "  %s traces [--url <url>]\n"
       "  %s search-traces <query> [--url <url>]\n"
+      "  %s clear-traces [--url <url>] [--api-key <key>]\n"
       "  %s clear-cache [--url <url>] [--api-key <key>]\n"
       "  %s eval <suite.json> [--url <url>] [--api-key <key>] [--min-pass-rate <0..1>]\n"
       "  %s compare <model_a> <model_b> <input> <expected> [--url <url>] [--api-key <key>]\n",
       NFLOW_VERSION_STR,
+      prog,
+      prog,
       prog,
       prog,
       prog,
@@ -70,6 +74,10 @@ int main(int argc, char **argv) {
   if (argc < 2 || strcmp(argv[1], "-h") == 0 || strcmp(argv[1], "--help") == 0) {
     usage(argv[0]);
     return argc < 2 ? 1 : 0;
+  }
+  if (strcmp(argv[1], "-v") == 0 || strcmp(argv[1], "--version") == 0) {
+    printf("nflow-cli %s\n", NFLOW_VERSION_STR);
+    return 0;
   }
 
   const char *cmd = argv[1];
@@ -132,6 +140,14 @@ int main(int argc, char **argv) {
       printf("%s\n", res.body ? res.body : "");
       exit_code = res.status_code == 200 ? 0 : 1;
     }
+  } else if (strcmp(cmd, "config") == 0) {
+    if (nflow_http_request(host, port, "GET", "/api/config", api_key, NULL, "application/json", NULL, 0, 5000, &res) != NFLOW_OK) {
+      fprintf(stderr, "Failed to reach %s/api/config\n", url);
+      exit_code = 1;
+    } else {
+      printf("%s\n", res.body ? res.body : "");
+      exit_code = res.status_code == 200 ? 0 : 1;
+    }
   } else if (strcmp(cmd, "prompts") == 0) {
     if (nflow_http_request(host, port, "GET", "/api/prompts", api_key, NULL, "application/json", NULL, 0, 5000, &res) != NFLOW_OK) {
       fprintf(stderr, "Failed to reach %s/api/prompts\n", url);
@@ -169,6 +185,14 @@ int main(int argc, char **argv) {
   } else if (strcmp(cmd, "providers") == 0) {
     if (nflow_http_request(host, port, "GET", "/api/providers", api_key, NULL, "application/json", NULL, 0, 5000, &res) != NFLOW_OK) {
       fprintf(stderr, "Failed to reach %s/api/providers\n", url);
+      exit_code = 1;
+    } else {
+      printf("%s\n", res.body ? res.body : "");
+      exit_code = res.status_code == 200 ? 0 : 1;
+    }
+  } else if (strcmp(cmd, "clear-traces") == 0) {
+    if (nflow_http_request(host, port, "POST", "/api/traces/clear", api_key, NULL, "application/json", "{}", 2, 5000, &res) != NFLOW_OK) {
+      fprintf(stderr, "Failed to reach %s/api/traces/clear\n", url);
       exit_code = 1;
     } else {
       printf("%s\n", res.body ? res.body : "");
