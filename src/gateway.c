@@ -1,5 +1,6 @@
 #include "nflow.h"
 #include "cache.h"
+#include "dashboard.h"
 #include "eval.h"
 #include "http.h"
 #include "json.h"
@@ -8,7 +9,7 @@
 #include <arpa/inet.h>
 #include <errno.h>
 #include <netinet/in.h>
-#include <signal.h>
+#include <pthread.h>
 #include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -16,72 +17,17 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
+#define NFLOW_MAX_EMBED_DIM 2048
+
 struct nflow_gateway {
   nflow_config_t cfg;
+  pthread_mutex_t cfg_mu;
   nflow_cache_t cache;
   nflow_tracer_t tracer;
   nflow_prompt_store_t prompts;
   atomic_bool running;
   int listen_fd;
 };
-
-static const char *DASHBOARD_HTML =
-    "<!doctype html><html lang='en'><head><meta charset='utf-8'/>"
-    "<meta name='viewport' content='width=device-width,initial-scale=1'/>"
-    "<title>nflow v2.0 — AI Gateway Control Plane</title>"
-    "<style>"
-    ":root{--bg:#0b1120;--card:#111827;--bd:#1e293b;--fg:#e2e8f0;--mut:#94a3b8;--acc:#2563eb;--ok:#10b981;--warn:#f59e0b}"
-    "*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,sans-serif;background:var(--bg);color:var(--fg);padding:20px}"
-    ".wrap{max-width:1100px;margin:0 auto}header{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--bd);padding-bottom:14px;margin-bottom:20px}"
-    "h1{margin:0;font-size:20px;display:flex;align-items:center;gap:10px}.badge{font-size:12px;padding:3px 8px;border-radius:99px;background:#064e3b;color:#6ee7b7}"
-    ".grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin-bottom:18px}"
-    ".card{background:var(--card);border:1px solid var(--bd);border-radius:10px;padding:14px}.lbl{font-size:12px;color:var(--mut);margin-bottom:6px}.val{font-size:22px;font-weight:700}"
-    "h2{font-size:15px;margin:0 0 10px;color:#cbd5e1}table{width:100%;border-collapse:collapse;font-size:13px}"
-    "th,td{padding:8px;border-bottom:1px solid var(--bd);text-align:left}th{color:var(--mut);font-weight:600}"
-    ".tag{padding:2px 6px;border-radius:4px;font-size:11px;font-weight:600}.hit{background:#064e3b;color:#6ee7b7}.miss{background:#1e293b;color:#cbd5e1}"
-    ".row{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:16px}@media(max-width:760px){.row{grid-template-columns:1fr}}"
-    "input,textarea,button{background:#0f172a;color:var(--fg);border:1px solid var(--bd);border-radius:6px;padding:7px 9px;font:inherit;font-size:13px;width:100%;margin-bottom:8px}"
-    "button{background:var(--acc);border:none;cursor:pointer;font-weight:600;width:auto;padding:7px 14px}"
-    "</style></head><body><div class='wrap'>"
-    "<header><h1>nflow <span style='color:#60a5fa'>v" NFLOW_VERSION_STR "</span> — C11 AI Gateway & Eval</h1>"
-    "<div><span class='badge'>ONLINE</span> <button onclick='refresh()'>Refresh</button></div></header>"
-    "<div class='grid' id='kpis'></div>"
-    "<div class='card'><h2>Recent Gateway Traces</h2>"
-    "<table><thead><tr><th>ID</th><th>Endpoint</th><th>Model</th><th>Provider</th><th>Cache</th><th>Status</th><th>Latency</th><th>Tokens</th></tr></thead>"
-    "<tbody id='traces'></tbody></table></div>"
-    "<div class='row'>"
-    "<div class='card'><h2>Prompt Registry</h2>"
-    "<input id='pn' placeholder='Prompt name (e.g. rag-qa)'/>"
-    "<textarea id='ps' rows='2' placeholder='System prompt'></textarea>"
-    "<button onclick='savePrompt()'>Save Version</button>"
-    "<div id='prompts' style='font-size:12px;color:#94a3b8'></div></div>"
-    "<div class='card'><h2>Quick Eval Runner</h2>"
-    "<input id='em' placeholder='Model (default)'/>"
-    "<input id='ei' placeholder='Test input message'/>"
-    "<input id='ec' placeholder='Expected contains substring'/>"
-    "<button onclick='runEval()'>Run Eval</button>"
-    "<pre id='evalout' style='font-size:12px;color:#cbd5e1;white-space:pre-wrap;margin:8px 0 0'></pre></div>"
-    "</div></div><script>"
-    "async function refresh(){"
-    "const st=await (await fetch('/api/stats')).json();"
-    "const hr=st.total_requests?(((st.cache_hits_exact+st.cache_hits_semantic)/st.total_requests)*100).toFixed(1):'0.0';"
-    "document.getElementById('kpis').innerHTML="
-    "`<div class='card'><div class='lbl'>Total Requests</div><div class='val'>${st.total_requests}</div></div>`"
-    "+`<div class='card'><div class='lbl'>Cache Hit Rate</div><div class='val'>${hr}%</div></div>`"
-    "+`<div class='card'><div class='lbl'>Exact / Semantic</div><div class='val'>${st.cache_hits_exact} / ${st.cache_hits_semantic}</div></div>`"
-    "+`<div class='card'><div class='lbl'>Avg / P95 Latency</div><div class='val'>${st.avg_latency_ms.toFixed(1)} / ${st.p95_latency_ms.toFixed(1)} ms</div></div>`"
-    "+`<div class='card'><div class='lbl'>Est. Cost (USD)</div><div class='val'>$${st.total_cost_usd.toFixed(4)}</div></div>`;"
-    "const tr=await (await fetch('/api/traces')).json();"
-    "document.getElementById('traces').innerHTML=(tr.items||[]).map(x=>"
-    "`<tr><td>#${x.id}</td><td>${x.endpoint}</td><td>${x.model}</td><td>${x.provider}</td>`"
-    "+`<td><span class='tag ${x.cache.startsWith('HIT')?'hit':'miss'}'>${x.cache}</span></td>`"
-    "+`<td>${x.status}</td><td>${x.latency_ms.toFixed(1)}ms</td><td>${x.prompt_tokens}+${x.completion_tokens}</td></tr>`).join('')||'<tr><td colspan=8>No traces yet.</td></tr>';"
-    "const pr=await (await fetch('/api/prompts')).json();"
-    "document.getElementById('prompts').innerHTML=(pr.items||[]).map(p=>`<div><b>${p.name}</b> v${p.version}</div>`).join('')||'No prompts yet.';"
-    "}"
-    "async function savePrompt(){await fetch('/api/prompts',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:pn.value,system:ps.value})});pn.value='';ps.value='';refresh();}"
-    "async function runEval(){const r=await (await fetch('/api/evals/run',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({case_id:'quick',model:em.value||'default',input:ei.value,expected_contains:ec.value})})).json();evalout.textContent=JSON.stringify(r,null,2);refresh();}"
-    "refresh();setInterval(refresh,5000);</script></body></html>";
 
 nflow_status_t nflow_gateway_create(const nflow_config_t *cfg, nflow_gateway_t **out_gw) {
   if (!cfg || !out_gw) {
@@ -92,6 +38,7 @@ nflow_status_t nflow_gateway_create(const nflow_config_t *cfg, nflow_gateway_t *
     return NFLOW_ERR_NOMEM;
   }
   gw->cfg = *cfg;
+  pthread_mutex_init(&gw->cfg_mu, NULL);
   nflow_cache_init(&gw->cache, cfg->cache_max_entries, cfg->cache_ttl_sec);
   nflow_tracer_init(&gw->tracer, cfg->trace_log_path);
   nflow_prompts_init(&gw->prompts);
@@ -109,6 +56,7 @@ void nflow_gateway_destroy(nflow_gateway_t *gw) {
   nflow_cache_destroy(&gw->cache);
   nflow_tracer_destroy(&gw->tracer);
   nflow_prompts_destroy(&gw->prompts);
+  pthread_mutex_destroy(&gw->cfg_mu);
   free(gw);
 }
 
@@ -133,6 +81,86 @@ static bool build_upstream_path(const nflow_provider_t *p, const char *suffix, c
   return n > 0 && (size_t)n < cap;
 }
 
+static void mask_api_key(const char *key, char *out, size_t out_cap) {
+  if (!key || key[0] == '\0') {
+    out[0] = '\0';
+    return;
+  }
+  size_t len = strlen(key);
+  if (len <= 6) {
+    snprintf(out, out_cap, "***");
+    return;
+  }
+  snprintf(out, out_cap, "%.3s***%.3s", key, key + len - 3);
+}
+
+static void query_param(const char *path, const char *key, char *out, size_t out_cap) {
+  out[0] = '\0';
+  const char *q = strchr(path, '?');
+  if (!q) {
+    return;
+  }
+  q++;
+  size_t klen = strlen(key);
+  while (*q != '\0') {
+    const char *amp = strchr(q, '&');
+    size_t plen = amp ? (size_t)(amp - q) : strlen(q);
+    if (plen > klen + 1 && strncmp(q, key, klen) == 0 && q[klen] == '=') {
+      size_t vlen = plen - klen - 1;
+      if (vlen >= out_cap) {
+        vlen = out_cap - 1;
+      }
+      memcpy(out, q + klen + 1, vlen);
+      out[vlen] = '\0';
+      return;
+    }
+    if (!amp) {
+      break;
+    }
+    q = amp + 1;
+  }
+}
+
+static void strip_query(const char *path, char *out, size_t out_cap) {
+  const char *q = strchr(path, '?');
+  size_t len = q ? (size_t)(q - path) : strlen(path);
+  if (len >= out_cap) {
+    len = out_cap - 1;
+  }
+  memcpy(out, path, len);
+  out[len] = '\0';
+}
+
+static size_t auto_embed_text(
+    const nflow_config_t *cfg,
+    const nflow_provider_t *prov,
+    const char *text,
+    float *out_vec,
+    size_t max_dim) {
+  if (!cfg || !prov || !text || text[0] == '\0' || !out_vec || max_dim == 0) {
+    return 0;
+  }
+  char esc[1024];
+  nflow_json_escape(text, esc, sizeof(esc));
+  char req[1280];
+  int rlen = snprintf(
+      req, sizeof(req), "{\"model\":\"%s\",\"input\":\"%s\"}", cfg->embed_model, esc);
+  if (rlen <= 0) {
+    return 0;
+  }
+  char up_path[192];
+  build_upstream_path(prov, "/embeddings", up_path, sizeof(up_path));
+  nflow_http_response_t res;
+  nflow_status_t st = nflow_http_request(
+      prov->host, prov->port, "POST", up_path, prov->api_key, NULL, "application/json", req, (size_t)rlen, 5000, &res);
+  size_t dim = 0;
+  if (st == NFLOW_OK && res.status_code == 200 && res.body) {
+    dim = nflow_json_get_float_array(res.body, "embedding", out_vec, max_dim);
+  }
+  nflow_http_response_free(&res);
+  return dim;
+}
+
 static void record_usage(const char *resp_body, const nflow_provider_t *p, nflow_trace_t *tr) {
   int64_t pt = 0;
   int64_t ct = 0;
@@ -146,27 +174,49 @@ static void record_usage(const char *resp_body, const nflow_provider_t *p, nflow
                      ((double)tr->completion_tokens / 1000.0) * p->cost_per_1k_completion;
 }
 
+static void bump_provider_stat(nflow_gateway_t *gw, const char *name, bool is_err) {
+  pthread_mutex_lock(&gw->cfg_mu);
+  for (size_t i = 0; i < gw->cfg.provider_count; i++) {
+    if (strcmp(gw->cfg.providers[i].name, name) == 0) {
+      gw->cfg.providers[i].req_count++;
+      if (is_err) {
+        gw->cfg.providers[i].err_count++;
+      }
+      break;
+    }
+  }
+  pthread_mutex_unlock(&gw->cfg_mu);
+}
+
 static void handle_proxy_chat(
     nflow_gateway_t *gw,
     int client_fd,
     const char *endpoint,
     const char *body,
-    size_t body_len,
-    bool allow_cache) {
+    size_t body_len) {
   int64_t t0 = nflow_now_ms();
   char model[96] = "default";
   (void)nflow_json_get_string(body, "model", model, sizeof(model));
-  const nflow_provider_t *prov = nflow_config_match_provider(&gw->cfg, model);
+
+  bool req_cache = true;
+  (void)nflow_json_get_bool(body, "cache", &req_cache);
+
+  nflow_config_t cfg_snap;
+  pthread_mutex_lock(&gw->cfg_mu);
+  cfg_snap = gw->cfg;
+  pthread_mutex_unlock(&gw->cfg_mu);
+
+  const nflow_provider_t *primary = nflow_config_match_provider(&cfg_snap, model);
 
   nflow_trace_t tr;
   memset(&tr, 0, sizeof(tr));
   tr.timestamp_ms = t0;
   snprintf(tr.endpoint, sizeof(tr.endpoint), "%s", endpoint);
   snprintf(tr.model, sizeof(tr.model), "%s", model);
-  snprintf(tr.provider, sizeof(tr.provider), "%s", prov ? prov->name : "none");
+  snprintf(tr.provider, sizeof(tr.provider), "%s", primary ? primary->name : "none");
   (void)nflow_json_extract_last_content(body, tr.prompt_preview, sizeof(tr.prompt_preview));
 
-  if (!prov) {
+  if (!primary) {
     const char *err = "{\"error\":{\"message\":\"No upstream provider configured\"}}";
     tr.http_status = 502;
     tr.latency_ms = (double)(nflow_now_ms() - t0);
@@ -175,8 +225,9 @@ static void handle_proxy_chat(
     return;
   }
 
+  /* Tier 1: exact hash cache */
   uint64_t key_hash = nflow_cache_hash_request(model, body, body_len);
-  if (allow_cache && gw->cfg.enable_exact_cache) {
+  if (req_cache && cfg_snap.enable_exact_cache) {
     char *cached = NULL;
     size_t clen = 0;
     if (nflow_cache_get_exact(&gw->cache, key_hash, model, t0, &cached, &clen)) {
@@ -185,41 +236,89 @@ static void handle_proxy_chat(
       tr.latency_ms = (double)(nflow_now_ms() - t0);
       nflow_tracer_record(&gw->tracer, &tr);
       nflow_http_send_response(
-          client_fd,
-          200,
-          "OK",
-          "application/json",
-          "X-NFlow-Cache: HIT-EXACT\r\n",
-          cached,
-          clen);
+          client_fd, 200, "OK", "application/json", "X-NFlow-Cache: HIT-EXACT\r\n", cached, clen);
       free(cached);
       return;
     }
   }
 
-  char up_path[192];
-  const char *suffix = strcmp(endpoint, "/v1/embeddings") == 0 ? "/embeddings" : "/chat/completions";
-  build_upstream_path(prov, suffix, up_path, sizeof(up_path));
+  /* Tier 2: semantic cache via nbase (only for chat completions) */
+  float *embed_vec = NULL;
+  size_t embed_dim = 0;
+  bool is_chat = strcmp(endpoint, "/v1/chat/completions") == 0;
+  if (req_cache && is_chat && cfg_snap.enable_semantic_cache && tr.prompt_preview[0] != '\0') {
+    embed_vec = (float *)malloc(sizeof(float) * NFLOW_MAX_EMBED_DIM);
+    if (embed_vec) {
+      embed_dim = auto_embed_text(&cfg_snap, primary, tr.prompt_preview, embed_vec, NFLOW_MAX_EMBED_DIM);
+      if (embed_dim > 0) {
+        char *sem_body = NULL;
+        size_t sem_len = 0;
+        if (nflow_cache_semantic_get(&cfg_snap, embed_vec, embed_dim, model, &sem_body, &sem_len)) {
+          free(embed_vec);
+          tr.cache_status = NFLOW_CACHE_HIT_SEMANTIC;
+          tr.http_status = 200;
+          tr.latency_ms = (double)(nflow_now_ms() - t0);
+          nflow_tracer_record(&gw->tracer, &tr);
+          nflow_http_send_response(
+              client_fd,
+              200,
+              "OK",
+              "application/json",
+              "X-NFlow-Cache: HIT-SEMANTIC\r\n",
+              sem_body,
+              sem_len);
+          free(sem_body);
+          return;
+        }
+      }
+    }
+  }
 
+  /* Forward to primary provider, automatically falling back across others on failure/5xx. */
+  const char *suffix = is_chat ? "/chat/completions" : "/embeddings";
   nflow_http_response_t res;
-  nflow_status_t st = nflow_http_request(
-      prov->host,
-      prov->port,
-      "POST",
-      up_path,
-      prov->api_key,
-      NULL,
-      "application/json",
-      body,
-      body_len,
-      30000,
-      &res);
+  memset(&res, 0, sizeof(res));
+  const nflow_provider_t *used = primary;
+  nflow_status_t st = NFLOW_ERR_UPSTREAM;
 
-  tr.cache_status = allow_cache ? NFLOW_CACHE_MISS : NFLOW_CACHE_BYPASS;
+  for (size_t attempt = 0; attempt < cfg_snap.provider_count; attempt++) {
+    const nflow_provider_t *cand = (attempt == 0) ? primary : &cfg_snap.providers[attempt - 1];
+    if (attempt > 0 && cand == primary) {
+      cand = &cfg_snap.providers[cfg_snap.provider_count - 1];
+      if (cand == primary) {
+        continue;
+      }
+    }
+    char up_path[192];
+    build_upstream_path(cand, suffix, up_path, sizeof(up_path));
+    nflow_http_response_free(&res);
+    st = nflow_http_request(
+        cand->host,
+        cand->port,
+        "POST",
+        up_path,
+        cand->api_key,
+        NULL,
+        "application/json",
+        body,
+        body_len,
+        30000,
+        &res);
+    used = cand;
+    bool failed = (st != NFLOW_OK || res.status_code >= 500 || res.status_code == 0);
+    bump_provider_stat(gw, cand->name, failed);
+    if (!failed) {
+      break;
+    }
+  }
+
+  snprintf(tr.provider, sizeof(tr.provider), "%s", used->name);
+  tr.cache_status = req_cache ? NFLOW_CACHE_MISS : NFLOW_CACHE_BYPASS;
   tr.latency_ms = (double)(nflow_now_ms() - t0);
 
   if (st != NFLOW_OK) {
-    const char *err = "{\"error\":{\"message\":\"Upstream provider unreachable\"}}";
+    free(embed_vec);
+    const char *err = "{\"error\":{\"message\":\"All upstream providers unreachable\"}}";
     tr.http_status = 502;
     nflow_tracer_record(&gw->tracer, &tr);
     nflow_http_send_response(
@@ -228,10 +327,18 @@ static void handle_proxy_chat(
   }
 
   tr.http_status = res.status_code;
-  record_usage(res.body, prov, &tr);
-  if (allow_cache && gw->cfg.enable_exact_cache && res.status_code == 200 && res.body && res.body_len > 0) {
-    nflow_cache_put_exact(&gw->cache, key_hash, model, res.body, res.body_len, nflow_now_ms());
+  record_usage(res.body, used, &tr);
+
+  if (req_cache && res.status_code == 200 && res.body && res.body_len > 0) {
+    if (cfg_snap.enable_exact_cache) {
+      nflow_cache_put_exact(&gw->cache, key_hash, model, res.body, res.body_len, nflow_now_ms());
+    }
+    if (cfg_snap.enable_semantic_cache && embed_vec && embed_dim > 0) {
+      nflow_cache_semantic_put(
+          &cfg_snap, key_hash, embed_vec, embed_dim, model, tr.prompt_preview, res.body);
+    }
   }
+  free(embed_vec);
   nflow_tracer_record(&gw->tracer, &tr);
 
   char extra[160];
@@ -240,7 +347,7 @@ static void handle_proxy_chat(
       sizeof(extra),
       "X-NFlow-Cache: %s\r\nX-NFlow-Provider: %s\r\n",
       nflow_cache_status_str(tr.cache_status),
-      prov->name);
+      used->name);
   nflow_http_send_response(
       client_fd,
       res.status_code,
@@ -255,6 +362,9 @@ static void handle_proxy_chat(
 static void handle_stats(nflow_gateway_t *gw, int fd) {
   nflow_stats_t s;
   nflow_tracer_get_stats(&gw->tracer, nflow_cache_count(&gw->cache), &s);
+  pthread_mutex_lock(&gw->cfg_mu);
+  bool sem_on = gw->cfg.enable_semantic_cache;
+  pthread_mutex_unlock(&gw->cfg_mu);
   char buf[1024];
   int n = snprintf(
       buf,
@@ -277,14 +387,171 @@ static void handle_stats(nflow_gateway_t *gw, int fd) {
       s.p95_latency_ms,
       s.cache_entries,
       s.trace_count,
-      gw->cfg.enable_semantic_cache ? "true" : "false");
+      sem_on ? "true" : "false");
   nflow_http_send_response(fd, 200, "OK", "application/json", NULL, buf, (size_t)n);
 }
 
-static void handle_traces(nflow_gateway_t *gw, int fd) {
-  nflow_trace_t items[50];
-  size_t n = nflow_tracer_recent(&gw->tracer, items, 50);
-  size_t cap = 32768;
+static void handle_config_get(nflow_gateway_t *gw, int fd) {
+  pthread_mutex_lock(&gw->cfg_mu);
+  nflow_config_t c = gw->cfg;
+  pthread_mutex_unlock(&gw->cfg_mu);
+  char buf[1024];
+  int n = snprintf(
+      buf,
+      sizeof(buf),
+      "{\"listen_port\":%u,\"bind_host\":\"%s\",\"nbase_host\":\"%s\",\"nbase_port\":%u,"
+      "\"embed_model\":\"%s\",\"enable_exact_cache\":%s,\"enable_semantic_cache\":%s,"
+      "\"semantic_threshold\":%.3f,\"cache_ttl_sec\":%u,\"cache_max_entries\":%u}",
+      (unsigned int)c.listen_port,
+      c.bind_host,
+      c.nbase_host,
+      (unsigned int)c.nbase_port,
+      c.embed_model,
+      c.enable_exact_cache ? "true" : "false",
+      c.enable_semantic_cache ? "true" : "false",
+      c.semantic_threshold,
+      c.cache_ttl_sec,
+      c.cache_max_entries);
+  nflow_http_send_response(fd, 200, "OK", "application/json", NULL, buf, (size_t)n);
+}
+
+static void handle_config_post(nflow_gateway_t *gw, int fd, const char *body) {
+  bool b = false;
+  double d = 0.0;
+  int64_t iv = 0;
+  pthread_mutex_lock(&gw->cfg_mu);
+  if (nflow_json_get_bool(body, "enable_exact_cache", &b)) {
+    gw->cfg.enable_exact_cache = b;
+  }
+  if (nflow_json_get_bool(body, "enable_semantic_cache", &b)) {
+    gw->cfg.enable_semantic_cache = b;
+  }
+  if (nflow_json_get_double(body, "semantic_threshold", &d) && d >= 0.0 && d <= 1.0) {
+    gw->cfg.semantic_threshold = d;
+  }
+  if (nflow_json_get_i64(body, "cache_ttl_sec", &iv) && iv >= 0) {
+    gw->cfg.cache_ttl_sec = (uint32_t)iv;
+    gw->cache.ttl_sec = (uint32_t)iv;
+  }
+  (void)nflow_json_get_string(body, "embed_model", gw->cfg.embed_model, sizeof(gw->cfg.embed_model));
+  pthread_mutex_unlock(&gw->cfg_mu);
+  handle_config_get(gw, fd);
+}
+
+static void handle_providers_get(nflow_gateway_t *gw, int fd) {
+  pthread_mutex_lock(&gw->cfg_mu);
+  size_t count = gw->cfg.provider_count;
+  nflow_provider_t snap[NFLOW_MAX_PROVIDERS];
+  memcpy(snap, gw->cfg.providers, sizeof(nflow_provider_t) * count);
+  pthread_mutex_unlock(&gw->cfg_mu);
+
+  char buf[8192];
+  size_t off = 0;
+  nflow_buf_append(buf, sizeof(buf), &off, "{\"items\":[");
+  for (size_t i = 0; i < count; i++) {
+    char masked[64];
+    mask_api_key(snap[i].api_key, masked, sizeof(masked));
+    nflow_buf_append(
+        buf,
+        sizeof(buf),
+        &off,
+        "%s{\"name\":\"%s\",\"model_prefix\":\"%s\",\"host\":\"%s\",\"port\":%u,"
+        "\"base_path\":\"%s\",\"api_key_masked\":\"%s\",\"is_default\":%s,"
+        "\"cost_per_1k_prompt\":%.6f,\"cost_per_1k_completion\":%.6f,"
+        "\"req_count\":%llu,\"err_count\":%llu}",
+        i > 0 ? "," : "",
+        snap[i].name,
+        snap[i].model_prefix,
+        snap[i].host,
+        (unsigned int)snap[i].port,
+        snap[i].base_path,
+        masked,
+        snap[i].is_default ? "true" : "false",
+        snap[i].cost_per_1k_prompt,
+        snap[i].cost_per_1k_completion,
+        (unsigned long long)snap[i].req_count,
+        (unsigned long long)snap[i].err_count);
+  }
+  nflow_buf_append(buf, sizeof(buf), &off, "]}");
+  nflow_http_send_response(fd, 200, "OK", "application/json", NULL, buf, off);
+}
+
+static void handle_providers_post(nflow_gateway_t *gw, int fd, const char *body) {
+  nflow_provider_t p;
+  memset(&p, 0, sizeof(p));
+  char url[256] = {0};
+  (void)nflow_json_get_string(body, "name", p.name, sizeof(p.name));
+  (void)nflow_json_get_string(body, "model_prefix", p.model_prefix, sizeof(p.model_prefix));
+  (void)nflow_json_get_string(body, "url", url, sizeof(url));
+  (void)nflow_json_get_string(body, "api_key", p.api_key, sizeof(p.api_key));
+  (void)nflow_json_get_double(body, "cost_per_1k_prompt", &p.cost_per_1k_prompt);
+  (void)nflow_json_get_double(body, "cost_per_1k_completion", &p.cost_per_1k_completion);
+  (void)nflow_json_get_bool(body, "is_default", &p.is_default);
+
+  if (p.name[0] == '\0' || !nflow_parse_http_url(url, p.host, sizeof(p.host), &p.port, p.base_path, sizeof(p.base_path))) {
+    const char *err = "{\"error\":\"name and valid http url are required\"}";
+    nflow_http_send_response(fd, 400, "Bad Request", "application/json", NULL, err, strlen(err));
+    return;
+  }
+  if (p.base_path[0] == '\0') {
+    snprintf(p.base_path, sizeof(p.base_path), "/v1");
+  }
+  pthread_mutex_lock(&gw->cfg_mu);
+  nflow_status_t st = nflow_config_add_provider(&gw->cfg, &p);
+  pthread_mutex_unlock(&gw->cfg_mu);
+  if (st != NFLOW_OK) {
+    const char *err = "{\"error\":\"provider limit reached\"}";
+    nflow_http_send_response(fd, 400, "Bad Request", "application/json", NULL, err, strlen(err));
+    return;
+  }
+  char resp[256];
+  int n = snprintf(resp, sizeof(resp), "{\"added\":true,\"name\":\"%s\"}", p.name);
+  nflow_http_send_response(fd, 201, "Created", "application/json", NULL, resp, (size_t)n);
+}
+
+static void handle_v1_models(nflow_gateway_t *gw, int fd) {
+  pthread_mutex_lock(&gw->cfg_mu);
+  size_t count = gw->cfg.provider_count;
+  nflow_provider_t snap[NFLOW_MAX_PROVIDERS];
+  memcpy(snap, gw->cfg.providers, sizeof(nflow_provider_t) * count);
+  pthread_mutex_unlock(&gw->cfg_mu);
+
+  char buf[4096];
+  size_t off = 0;
+  nflow_buf_append(buf, sizeof(buf), &off, "{\"object\":\"list\",\"data\":[");
+  for (size_t i = 0; i < count; i++) {
+    const char *id = snap[i].model_prefix[0] != '\0' ? snap[i].model_prefix : snap[i].name;
+    nflow_buf_append(
+        buf,
+        sizeof(buf),
+        &off,
+        "%s{\"id\":\"%s*\",\"object\":\"model\",\"owned_by\":\"%s\"}",
+        i > 0 ? "," : "",
+        id,
+        snap[i].name);
+  }
+  nflow_buf_append(buf, sizeof(buf), &off, "]}");
+  nflow_http_send_response(fd, 200, "OK", "application/json", NULL, buf, off);
+}
+
+static void handle_traces(nflow_gateway_t *gw, int fd, const char *raw_path) {
+  char cache_f[32];
+  char model_f[96];
+  char limit_s[16];
+  query_param(raw_path, "cache", cache_f, sizeof(cache_f));
+  query_param(raw_path, "model", model_f, sizeof(model_f));
+  query_param(raw_path, "limit", limit_s, sizeof(limit_s));
+  size_t lim = 50;
+  if (limit_s[0] != '\0') {
+    int lv = atoi(limit_s);
+    if (lv > 0 && lv <= 200) {
+      lim = (size_t)lv;
+    }
+  }
+
+  nflow_trace_t items[200];
+  size_t n = nflow_tracer_recent_filtered(&gw->tracer, cache_f, model_f, items, lim);
+  size_t cap = 65536;
   char *buf = (char *)malloc(cap);
   if (!buf) {
     nflow_http_send_response(fd, 500, "ERR", "application/json", NULL, "{}", 2);
@@ -354,6 +621,30 @@ static void handle_prompts_get(nflow_gateway_t *gw, int fd) {
   free(buf);
 }
 
+static void handle_prompt_latest(nflow_gateway_t *gw, int fd, const char *name) {
+  nflow_prompt_t p;
+  if (!nflow_prompts_get_latest(&gw->prompts, name, &p)) {
+    const char *nf = "{\"error\":\"prompt not found\"}";
+    nflow_http_send_response(fd, 404, "Not Found", "application/json", NULL, nf, strlen(nf));
+    return;
+  }
+  char esys[2048];
+  char eusr[2048];
+  nflow_json_escape(p.system_prompt, esys, sizeof(esys));
+  nflow_json_escape(p.user_template, eusr, sizeof(eusr));
+  char buf[4608];
+  int n = snprintf(
+      buf,
+      sizeof(buf),
+      "{\"name\":\"%s\",\"version\":%u,\"system\":\"%s\",\"user_template\":\"%s\",\"created_at_ms\":%lld}",
+      p.name,
+      p.version,
+      esys,
+      eusr,
+      (long long)p.created_at_ms);
+  nflow_http_send_response(fd, 200, "OK", "application/json", NULL, buf, (size_t)n);
+}
+
 static void handle_prompts_post(nflow_gateway_t *gw, int fd, const char *body) {
   char name[64] = {0};
   char sys[1024] = {0};
@@ -373,20 +664,24 @@ static void handle_prompts_post(nflow_gateway_t *gw, int fd, const char *body) {
   nflow_http_send_response(fd, 201, "Created", "application/json", NULL, resp, (size_t)n);
 }
 
-static void handle_eval_run(nflow_gateway_t *gw, int fd, const char *body) {
+static void run_single_eval(nflow_gateway_t *gw, const char *case_json, nflow_eval_result_t *er) {
   nflow_eval_case_t tc;
   memset(&tc, 0, sizeof(tc));
-  strncpy(tc.case_id, "eval-1", sizeof(tc.case_id) - 1);
-  strncpy(tc.model, "default", sizeof(tc.model) - 1);
-  (void)nflow_json_get_string(body, "case_id", tc.case_id, sizeof(tc.case_id));
-  (void)nflow_json_get_string(body, "model", tc.model, sizeof(tc.model));
-  (void)nflow_json_get_string(body, "input", tc.input, sizeof(tc.input));
-  (void)nflow_json_get_string(body, "expected_contains", tc.expected_contains, sizeof(tc.expected_contains));
-  (void)nflow_json_get_string(body, "expected_not_contains", tc.expected_not_contains, sizeof(tc.expected_not_contains));
-  (void)nflow_json_get_string(body, "expected_exact", tc.expected_exact, sizeof(tc.expected_exact));
-  (void)nflow_json_get_double(body, "max_latency_ms", &tc.max_latency_ms);
+  snprintf(tc.case_id, sizeof(tc.case_id), "eval-1");
+  snprintf(tc.model, sizeof(tc.model), "default");
+  (void)nflow_json_get_string(case_json, "case_id", tc.case_id, sizeof(tc.case_id));
+  (void)nflow_json_get_string(case_json, "model", tc.model, sizeof(tc.model));
+  (void)nflow_json_get_string(case_json, "input", tc.input, sizeof(tc.input));
+  (void)nflow_json_get_string(case_json, "expected_contains", tc.expected_contains, sizeof(tc.expected_contains));
+  (void)nflow_json_get_string(case_json, "expected_not_contains", tc.expected_not_contains, sizeof(tc.expected_not_contains));
+  (void)nflow_json_get_string(case_json, "expected_exact", tc.expected_exact, sizeof(tc.expected_exact));
+  (void)nflow_json_get_double(case_json, "max_latency_ms", &tc.max_latency_ms);
 
-  const nflow_provider_t *prov = nflow_config_match_provider(&gw->cfg, tc.model);
+  pthread_mutex_lock(&gw->cfg_mu);
+  nflow_config_t cfg_snap = gw->cfg;
+  pthread_mutex_unlock(&gw->cfg_mu);
+  const nflow_provider_t *prov = nflow_config_match_provider(&cfg_snap, tc.model);
+
   char esc_input[2048];
   nflow_json_escape(tc.input, esc_input, sizeof(esc_input));
   char req_body[3072];
@@ -422,11 +717,13 @@ static void handle_eval_run(nflow_gateway_t *gw, int fd, const char *body) {
   if (st == NFLOW_OK && up.body) {
     (void)nflow_json_extract_last_content(up.body, content, sizeof(content));
   }
-
-  nflow_eval_result_t er;
-  nflow_eval_grade(&tc, st == NFLOW_OK ? up.status_code : 502, lat, NFLOW_CACHE_BYPASS, content, &er);
+  nflow_eval_grade(&tc, st == NFLOW_OK ? up.status_code : 502, lat, NFLOW_CACHE_BYPASS, content, er);
   nflow_http_response_free(&up);
+}
 
+static void handle_eval_run(nflow_gateway_t *gw, int fd, const char *body) {
+  nflow_eval_result_t er;
+  run_single_eval(gw, body, &er);
   char esc_reason[320];
   char esc_prev[512];
   nflow_json_escape(er.reason, esc_reason, sizeof(esc_reason));
@@ -446,46 +743,168 @@ static void handle_eval_run(nflow_gateway_t *gw, int fd, const char *body) {
   nflow_http_send_response(fd, 200, "OK", "application/json", NULL, resp, (size_t)n);
 }
 
+/* Splits top-level objects in {"cases":[{...},{...}]} cleanly. */
+static void handle_eval_batch(nflow_gateway_t *gw, int fd, const char *body) {
+  const char *arr = strchr(body, '[');
+  if (!arr) {
+    const char *err = "{\"error\":\"expected JSON array of eval cases\"}";
+    nflow_http_send_response(fd, 400, "Bad Request", "application/json", NULL, err, strlen(err));
+    return;
+  }
+  size_t total = 0;
+  size_t passed = 0;
+  char results_buf[16384];
+  size_t roff = 0;
+  const char *p = arr + 1;
+  while (*p != '\0' && total < 32) {
+    while (*p != '\0' && *p != '{' && *p != ']') {
+      p++;
+    }
+    if (*p != '{') {
+      break;
+    }
+    const char *start = p;
+    int depth = 0;
+    bool in_str = false;
+    while (*p != '\0') {
+      if (*p == '\\' && in_str && p[1] != '\0') {
+        p += 2;
+        continue;
+      }
+      if (*p == '"') {
+        in_str = !in_str;
+      } else if (!in_str) {
+        if (*p == '{') depth++;
+        else if (*p == '}') {
+          depth--;
+          if (depth == 0) {
+            p++;
+            break;
+          }
+        }
+      }
+      p++;
+    }
+    size_t clen = (size_t)(p - start);
+    char case_buf[4096];
+    if (clen >= sizeof(case_buf)) {
+      clen = sizeof(case_buf) - 1;
+    }
+    memcpy(case_buf, start, clen);
+    case_buf[clen] = '\0';
+
+    nflow_eval_result_t er;
+    run_single_eval(gw, case_buf, &er);
+    total++;
+    if (er.passed) passed++;
+    char esc_reason[320];
+    char esc_prev[512];
+    nflow_json_escape(er.reason, esc_reason, sizeof(esc_reason));
+    nflow_json_escape(er.response_preview, esc_prev, sizeof(esc_prev));
+    nflow_buf_append(
+        results_buf,
+        sizeof(results_buf),
+        &roff,
+        "%s{\"case_id\":\"%s\",\"passed\":%s,\"http_status\":%d,\"latency_ms\":%.3f,"
+        "\"reason\":\"%s\",\"response_preview\":\"%s\"}",
+        total > 1 ? "," : "",
+        er.case_id,
+        er.passed ? "true" : "false",
+        er.http_status,
+        er.latency_ms,
+        esc_reason,
+        esc_prev);
+  }
+  double rate = total > 0 ? ((double)passed / (double)total) : 0.0;
+  char resp[20480];
+  int n = snprintf(
+      resp,
+      sizeof(resp),
+      "{\"total\":%zu,\"passed\":%zu,\"failed\":%zu,\"pass_rate\":%.3f,\"results\":[%.*s]}",
+      total,
+      passed,
+      total - passed,
+      rate,
+      (int)roff,
+      results_buf);
+  nflow_http_send_response(fd, 200, "OK", "application/json", NULL, resp, (size_t)n);
+}
+
+static void handle_dashboard(int fd) {
+  size_t l1 = strlen(DASHBOARD_HTML_PART1);
+  size_t l2 = strlen(DASHBOARD_HTML_PART2);
+  char *full = (char *)malloc(l1 + l2 + 1);
+  if (!full) {
+    nflow_http_send_response(fd, 500, "ERR", "text/plain", NULL, "OOM", 3);
+    return;
+  }
+  memcpy(full, DASHBOARD_HTML_PART1, l1);
+  memcpy(full + l1, DASHBOARD_HTML_PART2, l2);
+  full[l1 + l2] = '\0';
+  nflow_http_send_response(fd, 200, "OK", "text/html; charset=utf-8", NULL, full, l1 + l2);
+  free(full);
+}
+
 static void handle_client(nflow_gateway_t *gw, int fd) {
   char method[16];
+  char raw_path[512];
   char path[512];
   char *body = NULL;
   size_t body_len = 0;
 
-  if (!nflow_http_read_request(fd, method, sizeof(method), path, sizeof(path), &body, &body_len)) {
+  if (!nflow_http_read_request(fd, method, sizeof(method), raw_path, sizeof(raw_path), &body, &body_len)) {
     close(fd);
     return;
   }
+  strip_query(raw_path, path, sizeof(path));
 
   if (strcmp(method, "OPTIONS") == 0) {
     nflow_http_send_response(fd, 204, "No Content", "text/plain", NULL, "", 0);
   } else if (strcmp(method, "GET") == 0 && (strcmp(path, "/") == 0 || strcmp(path, "/index.html") == 0)) {
-    nflow_http_send_response(fd, 200, "OK", "text/html; charset=utf-8", NULL, DASHBOARD_HTML, strlen(DASHBOARD_HTML));
+    handle_dashboard(fd);
   } else if (strcmp(method, "GET") == 0 && strcmp(path, "/health") == 0) {
     const char *ok = "{\"status\":\"ok\",\"service\":\"nflow\",\"version\":\"" NFLOW_VERSION_STR "\"}";
     nflow_http_send_response(fd, 200, "OK", "application/json", NULL, ok, strlen(ok));
   } else if (strcmp(method, "GET") == 0 && strcmp(path, "/api/stats") == 0) {
     handle_stats(gw, fd);
+  } else if (strcmp(method, "GET") == 0 && strcmp(path, "/api/config") == 0) {
+    handle_config_get(gw, fd);
+  } else if (strcmp(method, "POST") == 0 && strcmp(path, "/api/config") == 0) {
+    handle_config_post(gw, fd, body ? body : "");
+  } else if (strcmp(method, "GET") == 0 && strcmp(path, "/api/providers") == 0) {
+    handle_providers_get(gw, fd);
+  } else if (strcmp(method, "POST") == 0 && strcmp(path, "/api/providers") == 0) {
+    handle_providers_post(gw, fd, body ? body : "");
+  } else if (strcmp(method, "GET") == 0 && strcmp(path, "/v1/models") == 0) {
+    handle_v1_models(gw, fd);
   } else if (strcmp(method, "GET") == 0 && strcmp(path, "/api/traces") == 0) {
-    handle_traces(gw, fd);
+    handle_traces(gw, fd, raw_path);
+  } else if (strcmp(method, "POST") == 0 && strcmp(path, "/api/traces/clear") == 0) {
+    nflow_tracer_clear(&gw->tracer);
+    const char *ok = "{\"cleared\":true}";
+    nflow_http_send_response(fd, 200, "OK", "application/json", NULL, ok, strlen(ok));
   } else if (strcmp(method, "GET") == 0 && strcmp(path, "/metrics") == 0) {
     char pbuf[2048];
     size_t pn = nflow_tracer_format_prometheus(&gw->tracer, nflow_cache_count(&gw->cache), pbuf, sizeof(pbuf));
     nflow_http_send_response(fd, 200, "OK", "text/plain; version=0.0.4", NULL, pbuf, pn);
   } else if (strcmp(method, "GET") == 0 && strcmp(path, "/api/prompts") == 0) {
     handle_prompts_get(gw, fd);
+  } else if (strcmp(method, "GET") == 0 && strncmp(path, "/api/prompts/", 13) == 0) {
+    handle_prompt_latest(gw, fd, path + 13);
   } else if (strcmp(method, "POST") == 0 && strcmp(path, "/api/prompts") == 0) {
     handle_prompts_post(gw, fd, body ? body : "");
   } else if (strcmp(method, "POST") == 0 && strcmp(path, "/api/evals/run") == 0) {
     handle_eval_run(gw, fd, body ? body : "");
+  } else if (strcmp(method, "POST") == 0 && strcmp(path, "/api/evals/batch") == 0) {
+    handle_eval_batch(gw, fd, body ? body : "");
   } else if (strcmp(method, "POST") == 0 && strcmp(path, "/api/cache/clear") == 0) {
     nflow_cache_clear(&gw->cache);
     const char *ok = "{\"cleared\":true}";
     nflow_http_send_response(fd, 200, "OK", "application/json", NULL, ok, strlen(ok));
   } else if (strcmp(method, "POST") == 0 && strcmp(path, "/v1/chat/completions") == 0) {
-    handle_proxy_chat(gw, fd, "/v1/chat/completions", body ? body : "", body_len, true);
+    handle_proxy_chat(gw, fd, "/v1/chat/completions", body ? body : "", body_len);
   } else if (strcmp(method, "POST") == 0 && strcmp(path, "/v1/embeddings") == 0) {
-    handle_proxy_chat(gw, fd, "/v1/embeddings", body ? body : "", body_len, true);
+    handle_proxy_chat(gw, fd, "/v1/embeddings", body ? body : "", body_len);
   } else {
     const char *nf = "{\"error\":\"not found\"}";
     nflow_http_send_response(fd, 404, "Not Found", "application/json", NULL, nf, strlen(nf));

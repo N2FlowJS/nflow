@@ -290,6 +290,9 @@ static void test_gateway_proxy_and_cache_hit(void) {
   CHECK(mock.hits == 1);
 }
 
+static void test_config_load_file(void);
+static void test_control_plane_and_fallback(void);
+
 int main(void) {
   printf("nflow v%s C11 test suite\n", NFLOW_VERSION_STR);
   RUN_TEST(test_json_helpers);
@@ -298,6 +301,142 @@ int main(void) {
   RUN_TEST(test_trace_and_prometheus);
   RUN_TEST(test_prompts_and_eval_grade);
   RUN_TEST(test_gateway_proxy_and_cache_hit);
+  RUN_TEST(test_config_load_file);
+  RUN_TEST(test_control_plane_and_fallback);
   printf("Summary: %d passed, 0 failed\n", g_pass);
   return 0;
+}
+
+static void test_config_load_file(void) {
+  const char *path = "/tmp/test_nflow_providers.conf";
+  FILE *fp = fopen(path, "w");
+  CHECK(fp != NULL);
+  fprintf(
+      fp,
+      "# comment\n"
+      "ollama||http://127.0.0.1:11434/v1||0.0|0.0|1\n"
+      "gemini|gemini-|http://127.0.0.1:9090/v1beta/openai|sk-secret123456|0.0001|0.0004|0\n");
+  fclose(fp);
+
+  nflow_config_t cfg;
+  nflow_config_init_default(&cfg);
+  CHECK(nflow_config_load_file(&cfg, path) == NFLOW_OK);
+  CHECK(cfg.provider_count == 2);
+  const nflow_provider_t *p = nflow_config_match_provider(&cfg, "gemini-2.5-flash");
+  CHECK(p != NULL && strcmp(p->name, "gemini") == 0 && p->port == 9090);
+  CHECK(strcmp(p->api_key, "sk-secret123456") == 0);
+  remove(path);
+}
+
+static void *mock_500_then_ok_thread(void *raw) {
+  mock_upstream_t *m = (mock_upstream_t *)raw;
+  int cfd = accept(m->fd, NULL, NULL);
+  if (cfd >= 0) {
+    char method[16], path[128], *body = NULL;
+    size_t blen = 0;
+    if (nflow_http_read_request(cfd, method, sizeof(method), path, sizeof(path), &body, &blen)) {
+      m->hits++;
+      const char *err = "{\"error\":\"temp fail\"}";
+      nflow_http_send_response(cfd, 500, "ERR", "application/json", NULL, err, strlen(err));
+    }
+    free(body);
+    close(cfd);
+  }
+  return NULL;
+}
+
+static void test_control_plane_and_fallback(void) {
+  uint16_t bad_port = 0, good_port = 0;
+  mock_upstream_t bad_m = {bind_ephemeral(&bad_port), bad_port, 0};
+  mock_upstream_t good_m = {bind_ephemeral(&good_port), good_port, 0};
+
+  pthread_t bt, gt_up;
+  CHECK(pthread_create(&bt, NULL, mock_500_then_ok_thread, &bad_m) == 0);
+  CHECK(pthread_create(&gt_up, NULL, mock_upstream_thread, &good_m) == 0);
+
+  nflow_config_t cfg;
+  nflow_config_init_default(&cfg);
+  cfg.listen_port = 18801;
+  snprintf(cfg.providers[0].name, sizeof(cfg.providers[0].name), "primary-bad");
+  cfg.providers[0].port = bad_port;
+  snprintf(cfg.providers[0].api_key, sizeof(cfg.providers[0].api_key), "sk-verysecret999");
+
+  nflow_provider_t sec;
+  memset(&sec, 0, sizeof(sec));
+  snprintf(sec.name, sizeof(sec.name), "backup-ok");
+  snprintf(sec.host, sizeof(sec.host), "127.0.0.1");
+  sec.port = good_port;
+  snprintf(sec.base_path, sizeof(sec.base_path), "/v1");
+  CHECK(nflow_config_add_provider(&cfg, &sec) == NFLOW_OK);
+
+  nflow_gateway_t *gw = NULL;
+  CHECK(nflow_gateway_create(&cfg, &gw) == NFLOW_OK);
+  gw_thread_ctx_t gctx = {gw};
+  pthread_t gt;
+  CHECK(pthread_create(&gt, NULL, gw_thread, &gctx) == 0);
+  struct timespec nap = {0, 50000000L};
+  nanosleep(&nap, NULL);
+
+  /* Fallback: primary returns 500 -> gateway transparently falls back to backup-ok (200). */
+  const char *req = "{\"model\":\"m-fb\",\"cache\":false,\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}]}";
+  nflow_http_response_t rf;
+  CHECK(nflow_http_request(
+            "127.0.0.1", 18801, "POST", "/v1/chat/completions", NULL, NULL, "application/json", req, strlen(req), 2000, &rf) == NFLOW_OK);
+  CHECK(rf.status_code == 200 && strstr(rf.body, "Hanoi") != NULL);
+  nflow_http_response_free(&rf);
+
+  /* /api/providers must mask raw API key. */
+  nflow_http_response_t rp;
+  CHECK(nflow_http_request("127.0.0.1", 18801, "GET", "/api/providers", NULL, NULL, "application/json", NULL, 0, 2000, &rp) == NFLOW_OK);
+  CHECK(rp.status_code == 200);
+  CHECK(strstr(rp.body, "sk-verysecret999") == NULL);
+  CHECK(strstr(rp.body, "sk-***999") != NULL);
+  nflow_http_response_free(&rp);
+
+  /* /api/config live toggle */
+  const char *cpost = "{\"enable_exact_cache\":false,\"semantic_threshold\":0.85}";
+  nflow_http_response_t rc;
+  CHECK(nflow_http_request("127.0.0.1", 18801, "POST", "/api/config", NULL, NULL, "application/json", cpost, strlen(cpost), 2000, &rc) == NFLOW_OK);
+  CHECK(rc.status_code == 200 && strstr(rc.body, "\"enable_exact_cache\":false") != NULL);
+  nflow_http_response_free(&rc);
+
+  /* /v1/models */
+  nflow_http_response_t rm;
+  CHECK(nflow_http_request("127.0.0.1", 18801, "GET", "/v1/models", NULL, NULL, "application/json", NULL, 0, 2000, &rm) == NFLOW_OK);
+  CHECK(rm.status_code == 200 && strstr(rm.body, "\"object\":\"list\"") != NULL);
+  nflow_http_response_free(&rm);
+
+  /* /api/prompts POST + GET latest */
+  const char *ppost = "{\"name\":\"qa\",\"system\":\"v1 sys\"}";
+  nflow_http_response_t rpr;
+  CHECK(nflow_http_request("127.0.0.1", 18801, "POST", "/api/prompts", NULL, NULL, "application/json", ppost, strlen(ppost), 2000, &rpr) == NFLOW_OK);
+  CHECK(rpr.status_code == 201);
+  nflow_http_response_free(&rpr);
+  CHECK(nflow_http_request("127.0.0.1", 18801, "GET", "/api/prompts/qa", NULL, NULL, "application/json", NULL, 0, 2000, &rpr) == NFLOW_OK);
+  CHECK(rpr.status_code == 200 && strstr(rpr.body, "\"v1 sys\"") != NULL);
+  nflow_http_response_free(&rpr);
+
+  /* /api/traces filter + clear */
+  nflow_http_response_t rt;
+  CHECK(nflow_http_request("127.0.0.1", 18801, "GET", "/api/traces?cache=BYPASS&model=m-fb", NULL, NULL, "application/json", NULL, 0, 2000, &rt) == NFLOW_OK);
+  CHECK(rt.status_code == 200 && strstr(rt.body, "backup-ok") != NULL);
+  nflow_http_response_free(&rt);
+  CHECK(nflow_http_request("127.0.0.1", 18801, "POST", "/api/traces/clear", NULL, NULL, "application/json", "{}", 2, 2000, &rt) == NFLOW_OK);
+  CHECK(rt.status_code == 200);
+  nflow_http_response_free(&rt);
+
+  /* / (dashboard HTML) */
+  nflow_http_response_t rd;
+  CHECK(nflow_http_request("127.0.0.1", 18801, "GET", "/", NULL, NULL, "text/html", NULL, 0, 2000, &rd) == NFLOW_OK);
+  CHECK(rd.status_code == 200 && strstr(rd.body, "C11 AI Gateway") != NULL);
+  nflow_http_response_free(&rd);
+
+  nflow_gateway_stop(gw);
+  pthread_join(gt, NULL);
+  nflow_gateway_destroy(gw);
+  pthread_join(bt, NULL);
+  pthread_join(gt_up, NULL);
+  close(bad_m.fd);
+  close(good_m.fd);
+  CHECK(bad_m.hits == 1 && good_m.hits == 1);
 }

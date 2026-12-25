@@ -18,6 +18,26 @@ void nflow_tracer_destroy(nflow_tracer_t *t) {
   pthread_mutex_destroy(&t->mu);
 }
 
+void nflow_tracer_clear(nflow_tracer_t *t) {
+  if (!t) {
+    return;
+  }
+  pthread_mutex_lock(&t->mu);
+  memset(t->items, 0, sizeof(t->items));
+  t->head = 0;
+  t->count = 0;
+  t->next_id = 1;
+  t->total_requests = 0;
+  t->cache_hits_exact = 0;
+  t->cache_hits_semantic = 0;
+  t->cache_misses = 0;
+  t->upstream_errors = 0;
+  t->total_prompt_tokens = 0;
+  t->total_completion_tokens = 0;
+  t->total_cost_usd = 0.0;
+  pthread_mutex_unlock(&t->mu);
+}
+
 static int cmp_double(const void *a, const void *b) {
   double da = *(const double *)a;
   double db = *(const double *)b;
@@ -110,18 +130,32 @@ void nflow_tracer_get_stats(nflow_tracer_t *t, size_t cache_entries, nflow_stats
   pthread_mutex_unlock(&t->mu);
 }
 
-size_t nflow_tracer_recent(nflow_tracer_t *t, nflow_trace_t *out, size_t max_items) {
+size_t nflow_tracer_recent_filtered(
+    nflow_tracer_t *t,
+    const char *cache_filter,
+    const char *model_filter,
+    nflow_trace_t *out,
+    size_t max_items) {
   if (!t || !out || max_items == 0) {
     return 0;
   }
   pthread_mutex_lock(&t->mu);
-  size_t n = t->count < max_items ? t->count : max_items;
-  for (size_t i = 0; i < n; i++) {
+  size_t found = 0;
+  for (size_t i = 0; i < t->count && found < max_items; i++) {
     size_t pos = (t->head + NFLOW_MAX_TRACES - 1 - i) % NFLOW_MAX_TRACES;
-    out[i] = t->items[pos];
+    const nflow_trace_t *it = &t->items[pos];
+    if (cache_filter && cache_filter[0] != '\0' &&
+        strcmp(nflow_cache_status_str(it->cache_status), cache_filter) != 0) {
+      continue;
+    }
+    if (model_filter && model_filter[0] != '\0' &&
+        strstr(it->model, model_filter) == NULL) {
+      continue;
+    }
+    out[found++] = *it;
   }
   pthread_mutex_unlock(&t->mu);
-  return n;
+  return found;
 }
 
 size_t nflow_tracer_format_prometheus(nflow_tracer_t *t, size_t cache_entries, char *buf, size_t cap) {

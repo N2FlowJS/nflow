@@ -108,3 +108,21 @@ void nflow_eval_grade(
   strncpy(out->reason, "OK", sizeof(out->reason) - 1);
   out->passed = true;
 }
+
+bool nflow_prompts_get_latest(nflow_prompt_store_t *s, const char *name, nflow_prompt_t *out) {
+  if (!s || !name || name[0] == '\0' || !out) {
+    return false;
+  }
+  bool found = false;
+  uint32_t best_ver = 0;
+  pthread_mutex_lock(&s->mu);
+  for (size_t i = 0; i < s->count; i++) {
+    if (strcmp(s->prompts[i].name, name) == 0 && s->prompts[i].version >= best_ver) {
+      *out = s->prompts[i];
+      best_ver = s->prompts[i].version;
+      found = true;
+    }
+  }
+  pthread_mutex_unlock(&s->mu);
+  return found;
+}

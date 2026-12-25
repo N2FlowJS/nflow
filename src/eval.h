@@ -20,6 +20,7 @@ nflow_status_t nflow_prompts_put(
     const char *user_template,
     nflow_prompt_t *out);
 size_t nflow_prompts_list(nflow_prompt_store_t *s, nflow_prompt_t *out, size_t max_items);
+bool nflow_prompts_get_latest(nflow_prompt_store_t *s, const char *name, nflow_prompt_t *out);
 
 /* Evaluates a single case response against expected assertions. */
 void nflow_eval_grade(

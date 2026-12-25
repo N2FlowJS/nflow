@@ -1,6 +1,7 @@
 #include "nflow.h"
 #include "http.h"
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
@@ -132,5 +133,75 @@ nflow_status_t nflow_config_load_env(nflow_config_t *cfg) {
   if (log_path && log_path[0] != '\0') {
     strncpy(cfg->trace_log_path, log_path, sizeof(cfg->trace_log_path) - 1);
   }
+  return NFLOW_OK;
+}
+
+static void trim_crlf(char *s) {
+  size_t n = strlen(s);
+  while (n > 0 && (s[n - 1] == '\r' || s[n - 1] == '\n' || s[n - 1] == ' ' || s[n - 1] == '\t')) {
+    s[--n] = '\0';
+  }
+}
+
+/* Format per line: name|model_prefix|url|api_key|prompt_cost_1k|completion_cost_1k|default(0/1) */
+nflow_status_t nflow_config_load_file(nflow_config_t *cfg, const char *path) {
+  if (!cfg || !path || path[0] == '\0') {
+    return NFLOW_ERR_INVALID;
+  }
+  FILE *fp = fopen(path, "r");
+  if (!fp) {
+    return NFLOW_ERR_IO;
+  }
+  char line[1024];
+  bool cleared_default = false;
+  while (fgets(line, sizeof(line), fp) != NULL) {
+    trim_crlf(line);
+    if (line[0] == '\0' || line[0] == '#') {
+      continue;
+    }
+    char *fields[7] = {0};
+    size_t fcount = 0;
+    char *p = line;
+    fields[fcount++] = p;
+    while (*p != '\0' && fcount < 7) {
+      if (*p == '|') {
+        *p = '\0';
+        fields[fcount++] = p + 1;
+      }
+      p++;
+    }
+    if (fcount < 3) {
+      continue;
+    }
+    nflow_provider_t prov;
+    memset(&prov, 0, sizeof(prov));
+    snprintf(prov.name, sizeof(prov.name), "%s", fields[0]);
+    snprintf(prov.model_prefix, sizeof(prov.model_prefix), "%s", fields[1]);
+    if (!nflow_parse_http_url(
+            fields[2], prov.host, sizeof(prov.host), &prov.port, prov.base_path, sizeof(prov.base_path))) {
+      continue;
+    }
+    if (prov.base_path[0] == '\0') {
+      snprintf(prov.base_path, sizeof(prov.base_path), "/v1");
+    }
+    if (fcount >= 4) {
+      snprintf(prov.api_key, sizeof(prov.api_key), "%s", fields[3]);
+    }
+    if (fcount >= 5) {
+      prov.cost_per_1k_prompt = strtod(fields[4], NULL);
+    }
+    if (fcount >= 6) {
+      prov.cost_per_1k_completion = strtod(fields[5], NULL);
+    }
+    if (fcount >= 7) {
+      prov.is_default = (strcmp(fields[6], "1") == 0 || strcmp(fields[6], "true") == 0);
+    }
+    if (!cleared_default) {
+      cfg->provider_count = 0;
+      cleared_default = true;
+    }
+    (void)nflow_config_add_provider(cfg, &prov);
+  }
+  fclose(fp);
   return NFLOW_OK;
 }

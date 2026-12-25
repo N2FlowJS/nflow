@@ -24,9 +24,15 @@ typedef struct {
 
 void nflow_tracer_init(nflow_tracer_t *t, const char *log_path);
 void nflow_tracer_destroy(nflow_tracer_t *t);
+void nflow_tracer_clear(nflow_tracer_t *t);
 void nflow_tracer_record(nflow_tracer_t *t, const nflow_trace_t *tr);
 void nflow_tracer_get_stats(nflow_tracer_t *t, size_t cache_entries, nflow_stats_t *out);
-size_t nflow_tracer_recent(nflow_tracer_t *t, nflow_trace_t *out, size_t max_items);
+size_t nflow_tracer_recent_filtered(
+    nflow_tracer_t *t,
+    const char *cache_filter,
+    const char *model_filter,
+    nflow_trace_t *out,
+    size_t max_items);
 size_t nflow_tracer_format_prometheus(nflow_tracer_t *t, size_t cache_entries, char *buf, size_t cap);
 
 #endif /* NFLOW_TRACE_H */

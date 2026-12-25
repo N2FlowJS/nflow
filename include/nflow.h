@@ -43,6 +43,8 @@ typedef struct {
   double cost_per_1k_prompt;
   double cost_per_1k_completion;
   bool is_default;
+  uint64_t req_count;
+  uint64_t err_count;
 } nflow_provider_t;
 
 typedef struct {
@@ -127,6 +129,7 @@ void nflow_config_init_default(nflow_config_t *cfg);
 nflow_status_t nflow_config_add_provider(nflow_config_t *cfg, const nflow_provider_t *p);
 const nflow_provider_t *nflow_config_match_provider(const nflow_config_t *cfg, const char *model);
 nflow_status_t nflow_config_load_env(nflow_config_t *cfg);
+nflow_status_t nflow_config_load_file(nflow_config_t *cfg, const char *path);
 
 /* Gateway lifecycle */
 nflow_status_t nflow_gateway_create(const nflow_config_t *cfg, nflow_gateway_t **out_gw);

@@ -1,0 +1,4 @@
+# Example providers.conf for nflowd v2.0
+# Format: name|model_prefix|url|api_key|prompt_cost_per_1k|completion_cost_per_1k|is_default(0/1)
+ollama||http://127.0.0.1:11434/v1||0.0|0.0|1
+local-vllm|qwen-|http://127.0.0.1:8000/v1||0.0|0.0|0
