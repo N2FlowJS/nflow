@@ -108,6 +108,10 @@ if(NFLOW_BUILD_TESTS)
     NAME nflow_mcp_smoke
     COMMAND ${CMAKE_COMMAND} -DPROG=$<TARGET_FILE:nflow-mcp> -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_nflow_mcp.cmake
   )
+  add_test(
+    NAME nflow_cli_smoke
+    COMMAND ${CMAKE_COMMAND} -DPROG=$<TARGET_FILE:nflow-cli> -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_nflow_cli.cmake
+  )
 endif()
 
 install(TARGETS nflowd nflow-cli nflow-mcp nflow_static
