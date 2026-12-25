@@ -23,11 +23,13 @@ static void usage(const char *prog) {
       "  %s prompts [--url <url>]\n"
       "  %s traces [--url <url>]\n"
       "  %s search-traces <query> [--url <url>]\n"
+      "  %s export-traces [--url <url>]\n"
       "  %s clear-traces [--url <url>] [--api-key <key>]\n"
       "  %s clear-cache [--url <url>] [--api-key <key>]\n"
       "  %s eval <suite.json> [--url <url>] [--api-key <key>] [--min-pass-rate <0..1>]\n"
       "  %s compare <model_a> <model_b> <input> <expected> [--url <url>] [--api-key <key>]\n",
       NFLOW_VERSION_STR,
+      prog,
       prog,
       prog,
       prog,
@@ -185,6 +187,14 @@ int main(int argc, char **argv) {
   } else if (strcmp(cmd, "providers") == 0) {
     if (nflow_http_request(host, port, "GET", "/api/providers", api_key, NULL, "application/json", NULL, 0, 5000, &res) != NFLOW_OK) {
       fprintf(stderr, "Failed to reach %s/api/providers\n", url);
+      exit_code = 1;
+    } else {
+      printf("%s\n", res.body ? res.body : "");
+      exit_code = res.status_code == 200 ? 0 : 1;
+    }
+  } else if (strcmp(cmd, "export-traces") == 0) {
+    if (nflow_http_request(host, port, "GET", "/api/traces/export", api_key, NULL, "application/json", NULL, 0, 10000, &res) != NFLOW_OK) {
+      fprintf(stderr, "Failed to reach %s/api/traces/export\n", url);
       exit_code = 1;
     } else {
       printf("%s\n", res.body ? res.body : "");

@@ -23,7 +23,7 @@ execute_process(
 if(NOT HELP_RC EQUAL 0)
   message(FATAL_ERROR "nflow-cli --help failed with exit code ${HELP_RC}")
 endif()
-foreach(CMD health health-full info config stats providers reset-circuit prompts traces search-traces clear-traces clear-cache eval compare)
+foreach(CMD health health-full info config stats providers reset-circuit prompts traces search-traces export-traces clear-traces clear-cache eval compare)
   if(NOT HELP_OUT MATCHES "${CMD}")
     message(FATAL_ERROR "Missing command '${CMD}' in --help output:\n${HELP_OUT}")
   endif()
