@@ -40,12 +40,33 @@ ctest --test-dir build-asan -V --output-on-failure
 ```bash
 ./build/nflowd \
   --port 8787 \
-  --upstream http://127.0.0.1:11434/v1 \
+  --config providers.conf.example \
   --nbase-url http://127.0.0.1:1307 \
+  --api-key change-me \
   --trace-log nflow-traces.jsonl
 ```
 
-Environment variables: `NFLOW_PORT`, `NFLOW_HOST`, `NFLOW_UPSTREAM_URL`, `NFLOW_NBASE_URL`, `NFLOW_NBASE_API_KEY`, `NFLOW_TRACE_LOG`.
+### API Endpoints
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `GET` | `/` | Embedded Control Plane dashboard |
+| `GET` | `/health` | Public liveness probe |
+| `GET` | `/metrics` | Prometheus metrics |
+| `POST` | `/v1/chat/completions` | OpenAI-compatible proxy + 2-tier cache + fallback |
+| `POST` | `/v1/embeddings` | Embeddings proxy + exact cache |
+| `GET` | `/v1/models` | Aggregated model prefixes |
+| `GET/POST` | `/api/providers` | List (masked keys) / add provider dynamically |
+| `DELETE` | `/api/providers/<name>` | Remove provider at runtime |
+| `GET/POST` | `/api/config` | View / live-toggle cache & semantic threshold |
+| `GET` | `/api/nbase/status` | Probe `nbase` semantic cache backend health |
+| `GET` | `/api/traces?cache=&model=&limit=` | Filter recent request traces |
+| `POST` | `/api/traces/clear` | Reset trace buffer & counters |
+| `POST` | `/api/cache/clear` | Clear exact cache |
+| `GET/POST` | `/api/prompts`, `/api/prompts/<name>` | Prompt versioning registry |
+| `POST` | `/api/evals/run`, `/api/evals/batch` | Automated eval runner & pass-rate report |
+
+Environment variables: `NFLOW_PORT`, `NFLOW_HOST`, `NFLOW_API_KEY`, `NFLOW_UPSTREAM_URL`, `NFLOW_NBASE_URL`, `NFLOW_NBASE_API_KEY`, `NFLOW_TRACE_LOG`.
 
 ## Layout
 

@@ -30,6 +30,7 @@ static void print_usage(const char *prog) {
       "  --cache-ttl <sec>           Exact cache TTL in seconds (default: 3600)\n"
       "  --cache-max <n>             Max exact cache entries (default: 256)\n"
       "  --trace-log <path>          Append JSONL request traces to file\n"
+      "  --api-key <key>             Require Bearer/X-API-Key on /v1/* and /api/* writes\n"
       "  --no-exact-cache            Disable in-memory exact response cache\n"
       "  -h, --help                  Show this help\n",
       NFLOW_VERSION_STR,
@@ -76,6 +77,8 @@ int main(int argc, char **argv) {
       cfg.cache_max_entries = (uint32_t)atoi(argv[++i]);
     } else if (strcmp(argv[i], "--trace-log") == 0 && i + 1 < argc) {
       snprintf(cfg.trace_log_path, sizeof(cfg.trace_log_path), "%s", argv[++i]);
+    } else if (strcmp(argv[i], "--api-key") == 0 && i + 1 < argc) {
+      snprintf(cfg.api_key, sizeof(cfg.api_key), "%s", argv[++i]);
     } else if (strcmp(argv[i], "--no-exact-cache") == 0) {
       cfg.enable_exact_cache = false;
     } else if (strcmp(argv[i], "-h") == 0 || strcmp(argv[i], "--help") == 0) {

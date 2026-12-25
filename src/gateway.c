@@ -833,26 +833,79 @@ static void handle_eval_batch(nflow_gateway_t *gw, int fd, const char *body) {
 static void handle_dashboard(int fd) {
   size_t l1 = strlen(DASHBOARD_HTML_PART1);
   size_t l2 = strlen(DASHBOARD_HTML_PART2);
-  char *full = (char *)malloc(l1 + l2 + 1);
+  size_t l3 = strlen(DASHBOARD_HTML_PART3);
+  char *full = (char *)malloc(l1 + l2 + l3 + 1);
   if (!full) {
     nflow_http_send_response(fd, 500, "ERR", "text/plain", NULL, "OOM", 3);
     return;
   }
   memcpy(full, DASHBOARD_HTML_PART1, l1);
   memcpy(full + l1, DASHBOARD_HTML_PART2, l2);
-  full[l1 + l2] = '\0';
-  nflow_http_send_response(fd, 200, "OK", "text/html; charset=utf-8", NULL, full, l1 + l2);
+  memcpy(full + l1 + l2, DASHBOARD_HTML_PART3, l3);
+  full[l1 + l2 + l3] = '\0';
+  nflow_http_send_response(fd, 200, "OK", "text/html; charset=utf-8", NULL, full, l1 + l2 + l3);
   free(full);
+}
+
+static void handle_nbase_status(nflow_gateway_t *gw, int fd) {
+  pthread_mutex_lock(&gw->cfg_mu);
+  char host[128];
+  uint16_t port = gw->cfg.nbase_port;
+  bool enabled = gw->cfg.enable_semantic_cache;
+  snprintf(host, sizeof(host), "%s", gw->cfg.nbase_host);
+  pthread_mutex_unlock(&gw->cfg_mu);
+
+  nflow_http_response_t res;
+  nflow_status_t st = nflow_http_request(host, port, "GET", "/health", NULL, NULL, "application/json", NULL, 0, 1500, &res);
+  bool reachable = (st == NFLOW_OK && res.status_code == 200);
+  nflow_http_response_free(&res);
+
+  char buf[256];
+  int n = snprintf(
+      buf,
+      sizeof(buf),
+      "{\"enabled\":%s,\"host\":\"%s\",\"port\":%u,\"reachable\":%s}",
+      enabled ? "true" : "false",
+      host,
+      (unsigned int)port,
+      reachable ? "true" : "false");
+  nflow_http_send_response(fd, 200, "OK", "application/json", NULL, buf, (size_t)n);
+}
+
+static void handle_providers_delete(nflow_gateway_t *gw, int fd, const char *name) {
+  pthread_mutex_lock(&gw->cfg_mu);
+  nflow_status_t st = nflow_config_remove_provider(&gw->cfg, name);
+  pthread_mutex_unlock(&gw->cfg_mu);
+  if (st == NFLOW_OK) {
+    const char *ok = "{\"deleted\":true}";
+    nflow_http_send_response(fd, 200, "OK", "application/json", NULL, ok, strlen(ok));
+  } else {
+    const char *nf = "{\"error\":\"provider not found\"}";
+    nflow_http_send_response(fd, 404, "Not Found", "application/json", NULL, nf, strlen(nf));
+  }
+}
+
+static bool requires_auth(const char *method, const char *path) {
+  if (strncmp(path, "/v1/", 4) == 0) {
+    return true;
+  }
+  if ((strcmp(method, "POST") == 0 || strcmp(method, "DELETE") == 0) &&
+      strncmp(path, "/api/", 5) == 0) {
+    return true;
+  }
+  return false;
 }
 
 static void handle_client(nflow_gateway_t *gw, int fd) {
   char method[16];
   char raw_path[512];
   char path[512];
+  char auth_tok[256];
   char *body = NULL;
   size_t body_len = 0;
 
-  if (!nflow_http_read_request(fd, method, sizeof(method), raw_path, sizeof(raw_path), &body, &body_len)) {
+  if (!nflow_http_read_request_ex(
+          fd, method, sizeof(method), raw_path, sizeof(raw_path), auth_tok, sizeof(auth_tok), &body, &body_len)) {
     close(fd);
     return;
   }
@@ -860,11 +913,31 @@ static void handle_client(nflow_gateway_t *gw, int fd) {
 
   if (strcmp(method, "OPTIONS") == 0) {
     nflow_http_send_response(fd, 204, "No Content", "text/plain", NULL, "", 0);
-  } else if (strcmp(method, "GET") == 0 && (strcmp(path, "/") == 0 || strcmp(path, "/index.html") == 0)) {
+    free(body);
+    close(fd);
+    return;
+  }
+
+  /* Optional API key auth guard */
+  pthread_mutex_lock(&gw->cfg_mu);
+  char expected_key[256];
+  snprintf(expected_key, sizeof(expected_key), "%s", gw->cfg.api_key);
+  pthread_mutex_unlock(&gw->cfg_mu);
+  if (expected_key[0] != '\0' && requires_auth(method, path) && strcmp(auth_tok, expected_key) != 0) {
+    const char *unauth = "{\"error\":\"unauthorized\"}";
+    nflow_http_send_response(fd, 401, "Unauthorized", "application/json", NULL, unauth, strlen(unauth));
+    free(body);
+    close(fd);
+    return;
+  }
+
+  if (strcmp(method, "GET") == 0 && (strcmp(path, "/") == 0 || strcmp(path, "/index.html") == 0)) {
     handle_dashboard(fd);
   } else if (strcmp(method, "GET") == 0 && strcmp(path, "/health") == 0) {
     const char *ok = "{\"status\":\"ok\",\"service\":\"nflow\",\"version\":\"" NFLOW_VERSION_STR "\"}";
     nflow_http_send_response(fd, 200, "OK", "application/json", NULL, ok, strlen(ok));
+  } else if (strcmp(method, "GET") == 0 && strcmp(path, "/api/nbase/status") == 0) {
+    handle_nbase_status(gw, fd);
   } else if (strcmp(method, "GET") == 0 && strcmp(path, "/api/stats") == 0) {
     handle_stats(gw, fd);
   } else if (strcmp(method, "GET") == 0 && strcmp(path, "/api/config") == 0) {
@@ -875,6 +948,8 @@ static void handle_client(nflow_gateway_t *gw, int fd) {
     handle_providers_get(gw, fd);
   } else if (strcmp(method, "POST") == 0 && strcmp(path, "/api/providers") == 0) {
     handle_providers_post(gw, fd, body ? body : "");
+  } else if (strcmp(method, "DELETE") == 0 && strncmp(path, "/api/providers/", 15) == 0) {
+    handle_providers_delete(gw, fd, path + 15);
   } else if (strcmp(method, "GET") == 0 && strcmp(path, "/v1/models") == 0) {
     handle_v1_models(gw, fd);
   } else if (strcmp(method, "GET") == 0 && strcmp(path, "/api/traces") == 0) {
@@ -912,6 +987,18 @@ static void handle_client(nflow_gateway_t *gw, int fd) {
 
   free(body);
   close(fd);
+}
+
+typedef struct {
+  nflow_gateway_t *gw;
+  int fd;
+} nflow_conn_t;
+
+static void *conn_worker(void *raw) {
+  nflow_conn_t *c = (nflow_conn_t *)raw;
+  handle_client(c->gw, c->fd);
+  free(c);
+  return NULL;
 }
 
 nflow_status_t nflow_gateway_serve(nflow_gateway_t *gw) {
@@ -957,7 +1044,20 @@ nflow_status_t nflow_gateway_serve(nflow_gateway_t *gw) {
       }
       break;
     }
-    handle_client(gw, cfd);
+    nflow_conn_t *conn = (nflow_conn_t *)malloc(sizeof(*conn));
+    if (!conn) {
+      close(cfd);
+      continue;
+    }
+    conn->gw = gw;
+    conn->fd = cfd;
+    pthread_t th;
+    if (pthread_create(&th, NULL, conn_worker, conn) == 0) {
+      pthread_detach(th);
+    } else {
+      handle_client(gw, cfd);
+      free(conn);
+    }
   }
   return NFLOW_OK;
 }

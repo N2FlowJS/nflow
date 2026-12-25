@@ -73,6 +73,22 @@ nflow_status_t nflow_config_add_provider(nflow_config_t *cfg, const nflow_provid
   return NFLOW_OK;
 }
 
+nflow_status_t nflow_config_remove_provider(nflow_config_t *cfg, const char *name) {
+  if (!cfg || !name || name[0] == '\0') {
+    return NFLOW_ERR_INVALID;
+  }
+  for (size_t i = 0; i < cfg->provider_count; i++) {
+    if (strcmp(cfg->providers[i].name, name) == 0) {
+      for (size_t j = i + 1; j < cfg->provider_count; j++) {
+        cfg->providers[j - 1] = cfg->providers[j];
+      }
+      cfg->provider_count--;
+      return NFLOW_OK;
+    }
+  }
+  return NFLOW_ERR_NOT_FOUND;
+}
+
 const nflow_provider_t *nflow_config_match_provider(const nflow_config_t *cfg, const char *model) {
   if (!cfg || cfg->provider_count == 0) {
     return NULL;
@@ -132,6 +148,10 @@ nflow_status_t nflow_config_load_env(nflow_config_t *cfg) {
   const char *log_path = getenv("NFLOW_TRACE_LOG");
   if (log_path && log_path[0] != '\0') {
     strncpy(cfg->trace_log_path, log_path, sizeof(cfg->trace_log_path) - 1);
+  }
+  const char *ak = getenv("NFLOW_API_KEY");
+  if (ak && ak[0] != '\0') {
+    strncpy(cfg->api_key, ak, sizeof(cfg->api_key) - 1);
   }
   return NFLOW_OK;
 }

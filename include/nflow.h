@@ -61,6 +61,7 @@ typedef struct {
   nflow_provider_t providers[NFLOW_MAX_PROVIDERS];
   size_t provider_count;
   char trace_log_path[256];
+  char api_key[256];
   char embed_model[64];
 } nflow_config_t;
 
@@ -127,6 +128,7 @@ typedef struct nflow_gateway nflow_gateway_t;
 /* Config helpers */
 void nflow_config_init_default(nflow_config_t *cfg);
 nflow_status_t nflow_config_add_provider(nflow_config_t *cfg, const nflow_provider_t *p);
+nflow_status_t nflow_config_remove_provider(nflow_config_t *cfg, const char *name);
 const nflow_provider_t *nflow_config_match_provider(const nflow_config_t *cfg, const char *model);
 nflow_status_t nflow_config_load_env(nflow_config_t *cfg);
 nflow_status_t nflow_config_load_file(nflow_config_t *cfg, const char *path);

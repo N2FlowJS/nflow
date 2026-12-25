@@ -294,12 +294,52 @@ nflow_status_t nflow_http_request(
   return NFLOW_OK;
 }
 
-bool nflow_http_read_request(
+static void extract_header_token(const char *hdr, char *out, size_t out_cap) {
+  if (!out || out_cap == 0) {
+    return;
+  }
+  out[0] = '\0';
+  const char *p = hdr;
+  while (*p != '\0') {
+    if (p == hdr || p[-1] == '\n') {
+      const char *val = NULL;
+      if (starts_with_ci(p, "authorization:")) {
+        val = p + 14;
+      } else if (starts_with_ci(p, "x-api-key:")) {
+        val = p + 10;
+      }
+      if (val) {
+        while (*val == ' ' || *val == '\t') {
+          val++;
+        }
+        if (starts_with_ci(val, "bearer ")) {
+          val += 7;
+        }
+        size_t j = 0;
+        while (val[j] != '\0' && val[j] != '\r' && val[j] != '\n' && j + 1 < out_cap) {
+          out[j] = val[j];
+          j++;
+        }
+        out[j] = '\0';
+        return;
+      }
+    }
+    const char *nl = strchr(p, '\n');
+    if (!nl) {
+      break;
+    }
+    p = nl + 1;
+  }
+}
+
+bool nflow_http_read_request_ex(
     int fd,
     char *method,
     size_t method_cap,
     char *path,
     size_t path_cap,
+    char *auth_header,
+    size_t auth_cap,
     char **out_body,
     size_t *out_body_len) {
   if (!method || !path || !out_body || !out_body_len) {
@@ -307,6 +347,9 @@ bool nflow_http_read_request(
   }
   *out_body = NULL;
   *out_body_len = 0;
+  if (auth_header && auth_cap > 0) {
+    auth_header[0] = '\0';
+  }
 
   size_t cap = 8192;
   size_t len = 0;
@@ -346,6 +389,7 @@ bool nflow_http_read_request(
 
   size_t hdr_len = (size_t)(hdr_end - buf);
   buf[hdr_len] = '\0';
+  extract_header_token(buf, auth_header, auth_cap);
   long content_len = parse_content_length(buf);
   if (content_len < 0) {
     content_len = 0;
@@ -404,6 +448,17 @@ bool nflow_http_read_request(
   return true;
 }
 
+bool nflow_http_read_request(
+    int fd,
+    char *method,
+    size_t method_cap,
+    char *path,
+    size_t path_cap,
+    char **out_body,
+    size_t *out_body_len) {
+  return nflow_http_read_request_ex(fd, method, method_cap, path, path_cap, NULL, 0, out_body, out_body_len);
+}
+
 void nflow_http_send_response(
     int fd,
     int status_code,
@@ -421,7 +476,7 @@ void nflow_http_send_response(
       "Content-Length: %zu\r\n"
       "Access-Control-Allow-Origin: *\r\n"
       "Access-Control-Allow-Headers: Content-Type, Authorization, X-API-Key, X-NFlow-Cache\r\n"
-      "Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n"
+      "Access-Control-Allow-Methods: GET, POST, DELETE, OPTIONS\r\n"
       "%s"
       "Connection: close\r\n\r\n",
       status_code,

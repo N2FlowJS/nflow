@@ -292,6 +292,7 @@ static void test_gateway_proxy_and_cache_hit(void) {
 
 static void test_config_load_file(void);
 static void test_control_plane_and_fallback(void);
+static void test_auth_and_provider_delete(void);
 
 int main(void) {
   printf("nflow v%s C11 test suite\n", NFLOW_VERSION_STR);
@@ -303,6 +304,7 @@ int main(void) {
   RUN_TEST(test_gateway_proxy_and_cache_hit);
   RUN_TEST(test_config_load_file);
   RUN_TEST(test_control_plane_and_fallback);
+  RUN_TEST(test_auth_and_provider_delete);
   printf("Summary: %d passed, 0 failed\n", g_pass);
   return 0;
 }
@@ -439,4 +441,53 @@ static void test_control_plane_and_fallback(void) {
   close(bad_m.fd);
   close(good_m.fd);
   CHECK(bad_m.hits == 1 && good_m.hits == 1);
+}
+
+static void test_auth_and_provider_delete(void) {
+  nflow_config_t cfg;
+  nflow_config_init_default(&cfg);
+  cfg.listen_port = 18802;
+  snprintf(cfg.api_key, sizeof(cfg.api_key), "nflow-secret-token");
+
+  nflow_gateway_t *gw = NULL;
+  CHECK(nflow_gateway_create(&cfg, &gw) == NFLOW_OK);
+  gw_thread_ctx_t gctx = {gw};
+  pthread_t gt;
+  CHECK(pthread_create(&gt, NULL, gw_thread, &gctx) == 0);
+  struct timespec nap = {0, 50000000L};
+  nanosleep(&nap, NULL);
+
+  /* /health is public */
+  nflow_http_response_t r;
+  CHECK(nflow_http_request("127.0.0.1", 18802, "GET", "/health", NULL, NULL, "application/json", NULL, 0, 2000, &r) == NFLOW_OK);
+  CHECK(r.status_code == 200);
+  nflow_http_response_free(&r);
+
+  /* /v1/models requires API key -> 401 without, 200 with Bearer */
+  CHECK(nflow_http_request("127.0.0.1", 18802, "GET", "/v1/models", NULL, NULL, "application/json", NULL, 0, 2000, &r) == NFLOW_OK);
+  CHECK(r.status_code == 401);
+  nflow_http_response_free(&r);
+
+  CHECK(nflow_http_request("127.0.0.1", 18802, "GET", "/v1/models", "nflow-secret-token", NULL, "application/json", NULL, 0, 2000, &r) == NFLOW_OK);
+  CHECK(r.status_code == 200);
+  nflow_http_response_free(&r);
+
+  /* POST + DELETE provider with auth */
+  const char *pbody = "{\"name\":\"temp\",\"model_prefix\":\"tmp-\",\"url\":\"http://127.0.0.1:9999/v1\"}";
+  CHECK(nflow_http_request("127.0.0.1", 18802, "POST", "/api/providers", "nflow-secret-token", NULL, "application/json", pbody, strlen(pbody), 2000, &r) == NFLOW_OK);
+  CHECK(r.status_code == 201);
+  nflow_http_response_free(&r);
+
+  CHECK(nflow_http_request("127.0.0.1", 18802, "DELETE", "/api/providers/temp", "nflow-secret-token", NULL, "application/json", NULL, 0, 2000, &r) == NFLOW_OK);
+  CHECK(r.status_code == 200);
+  nflow_http_response_free(&r);
+
+  /* /api/nbase/status */
+  CHECK(nflow_http_request("127.0.0.1", 18802, "GET", "/api/nbase/status", NULL, NULL, "application/json", NULL, 0, 2000, &r) == NFLOW_OK);
+  CHECK(r.status_code == 200 && strstr(r.body, "\"reachable\":") != NULL);
+  nflow_http_response_free(&r);
+
+  nflow_gateway_stop(gw);
+  pthread_join(gt, NULL);
+  nflow_gateway_destroy(gw);
 }

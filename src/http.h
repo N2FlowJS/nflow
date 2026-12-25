@@ -29,6 +29,17 @@ nflow_status_t nflow_http_request(
     nflow_http_response_t *out_res);
 
 /* Reads a single HTTP/1.1 request from a connected socket. Caller frees *out_body. */
+bool nflow_http_read_request_ex(
+    int fd,
+    char *method,
+    size_t method_cap,
+    char *path,
+    size_t path_cap,
+    char *auth_header,
+    size_t auth_cap,
+    char **out_body,
+    size_t *out_body_len);
+
 bool nflow_http_read_request(
     int fd,
     char *method,

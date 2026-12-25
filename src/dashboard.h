@@ -49,7 +49,9 @@ static const char DASHBOARD_HTML_PART2[] =
     "<div id='prompts' style='font-size:12px;color:#94a3b8;margin-top:8px'></div></div>"
     "<div class='card'><h2>Quick Eval Runner</h2><input id='em' placeholder='Model (default)'/>"
     "<input id='ei' placeholder='Test input'/><input id='ec' placeholder='Expected contains'/>"
-    "<button onclick='runEval()'>Run Eval</button><pre id='evalout' style='font-size:12px;color:#cbd5e1;white-space:pre-wrap;margin:8px 0 0'></pre></div></div></div>"
+    "<button onclick='runEval()'>Run Eval</button><pre id='evalout' style='font-size:12px;color:#cbd5e1;white-space:pre-wrap;margin:8px 0 0'></pre></div></div></div>";
+
+static const char DASHBOARD_HTML_PART3[] =
     "<script>"
     "async function refresh(){"
     "const st=await(await fetch('/api/stats')).json();const cfg=await(await fetch('/api/config')).json();"
