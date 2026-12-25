@@ -21,13 +21,17 @@ jobs:
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DNFLOW_ENABLE_TLS=ON -DNFLOW_ENABLE_SQLITE=ON
           cmake --build build -j
           ctest --test-dir build --output-on-failure
-      - name: Package
+      - name: Package & Verify
         run: |
           mkdir -p dist/nflow-linux-x64/linux
           cp build/nflowd build/nflow-cli build/nflow-mcp providers.conf.example packaging/nflowd.service README.md dist/nflow-linux-x64/
           cp packaging/linux/install.sh packaging/linux/uninstall.sh dist/nflow-linux-x64/linux/
           chmod +x dist/nflow-linux-x64/linux/*.sh
           tar -C dist -czf dist/nflow-${{ github.ref_name }}-linux-x64.tar.gz nflow-linux-x64
+          mkdir -p /tmp/verify-nflow
+          tar -xzf dist/nflow-${{ github.ref_name }}-linux-x64.tar.gz -C /tmp/verify-nflow --strip-components=1
+          /tmp/verify-nflow/nflow-cli --version
+          /tmp/verify-nflow/nflow-mcp --version
       - uses: actions/upload-artifact@v4
         with:
           name: linux-x64
@@ -42,8 +46,10 @@ jobs:
         run: |
           cmake -S . -B build -DNFLOW_BUILD_TESTS=OFF
           cmake --build build --config Release -j
-      - name: Package
+      - name: Package & Verify
         run: |
+          & build/Release/nflow-cli.exe --version
+          & build/Release/nflow-mcp.exe --version
           New-Item -ItemType Directory -Force -Path dist/nflow-windows-x64/windows | Out-Null
           Copy-Item build/Release/nflowd.exe, build/Release/nflow-cli.exe, build/Release/nflow-mcp.exe, providers.conf.example, README.md dist/nflow-windows-x64/
           Copy-Item packaging/windows/install.ps1, packaging/windows/install.cmd, packaging/windows/uninstall.ps1 dist/nflow-windows-x64/windows/
