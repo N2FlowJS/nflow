@@ -50,7 +50,7 @@ ctest --test-dir build-asan -V --output-on-failure
 
 - **Web Studio**: served directly at `http://127.0.0.1:8787` (5 tabs: Overview, Providers, Traces & `nbase`, Prompts & Evals, Settings & Agent).
 - **Desktop Studio** (`nflow-studio`): Linux GTK3 (`apps/linux-studio/`) and Windows Win32 Native (`apps/win-studio/`), reusing `nbase` UI components & offline `Prompt` font. Build with `-DNFLOW_BUILD_STUDIO=ON`.
-- **MCP Server** (`nflow-mcp`): pure C11 stdio JSON-RPC `2024-11-05` server exposing 9 tools (see `.agents/skills/nflow-mcp/SKILL.md`).
+- **MCP Server** (`nflow-mcp`): pure C11 stdio JSON-RPC `2024-11-05` server exposing 13 tools (see `.agents/skills/nflow-mcp/SKILL.md`).
 
 ```json
 {
