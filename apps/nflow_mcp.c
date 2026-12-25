@@ -62,7 +62,8 @@ static void handle_tools_list(const char *id_raw) {
       "{\"name\":\"nflow_delete_prompt\",\"description\":\"Delete all versions of a named prompt\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"}},\"required\":[\"name\"]}},"
       "{\"name\":\"nflow_run_eval\",\"description\":\"Run an automated eval assertion against a model\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"model\":{\"type\":\"string\"},\"input\":{\"type\":\"string\"},\"expected_contains\":{\"type\":\"string\"}},\"required\":[\"input\"]}},"
       "{\"name\":\"nflow_compare_models\",\"description\":\"Compare two models A vs B on the same eval input\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"model_a\":{\"type\":\"string\"},\"model_b\":{\"type\":\"string\"},\"input\":{\"type\":\"string\"},\"expected_contains\":{\"type\":\"string\"}},\"required\":[\"model_a\",\"model_b\",\"input\"]}},"
-      "{\"name\":\"nflow_clear_cache\",\"description\":\"Clear the exact in-memory response cache\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}}"
+      "{\"name\":\"nflow_clear_cache\",\"description\":\"Clear the exact in-memory response cache\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}},"
+      "{\"name\":\"nflow_clear_traces\",\"description\":\"Clear in-memory trace buffer and reset counters\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}}"
       "]}}\n";
   printf(tools, id_raw);
   fflush(stdout);
@@ -152,6 +153,8 @@ static void handle_tools_call(const char *id_raw, const char *line) {
     call_http(id_raw, "POST", "/api/evals/compare", body);
   } else if (strcmp(name, "nflow_clear_cache") == 0) {
     call_http(id_raw, "POST", "/api/cache/clear", "{}");
+  } else if (strcmp(name, "nflow_clear_traces") == 0) {
+    call_http(id_raw, "POST", "/api/traces/clear", "{}");
   } else {
     write_tool_result(id_raw, "Unknown tool", true);
   }
