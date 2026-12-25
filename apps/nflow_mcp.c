@@ -60,6 +60,7 @@ static void handle_tools_list(const char *id_raw) {
       "{\"name\":\"nflow_list_prompts\",\"description\":\"List versioned prompts in the nflow registry\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}},"
       "{\"name\":\"nflow_save_prompt\",\"description\":\"Save a new prompt version\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"},\"system\":{\"type\":\"string\"},\"user_template\":{\"type\":\"string\"}},\"required\":[\"name\",\"system\"]}},"
       "{\"name\":\"nflow_run_eval\",\"description\":\"Run an automated eval assertion against a model\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"model\":{\"type\":\"string\"},\"input\":{\"type\":\"string\"},\"expected_contains\":{\"type\":\"string\"}},\"required\":[\"input\"]}},"
+      "{\"name\":\"nflow_compare_models\",\"description\":\"Compare two models A vs B on the same eval input\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"model_a\":{\"type\":\"string\"},\"model_b\":{\"type\":\"string\"},\"input\":{\"type\":\"string\"},\"expected_contains\":{\"type\":\"string\"}},\"required\":[\"model_a\",\"model_b\",\"input\"]}},"
       "{\"name\":\"nflow_clear_cache\",\"description\":\"Clear the exact in-memory response cache\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}}"
       "]}}\n";
   printf(tools, id_raw);
@@ -132,6 +133,17 @@ static void handle_tools_call(const char *id_raw, const char *line) {
     nflow_json_escape(exp, eexp, sizeof(eexp));
     snprintf(body, sizeof(body), "{\"case_id\":\"mcp\",\"model\":\"%s\",\"input\":\"%s\",\"expected_contains\":\"%s\"}", model, ein, eexp);
     call_http(id_raw, "POST", "/api/evals/run", body);
+  } else if (strcmp(name, "nflow_compare_models") == 0) {
+    char ma[64] = "default", mb[64] = "default", input[1024] = {0}, exp[256] = {0};
+    char ein[2048], eexp[512], body[3072];
+    (void)nflow_json_get_string(args, "model_a", ma, sizeof(ma));
+    (void)nflow_json_get_string(args, "model_b", mb, sizeof(mb));
+    (void)nflow_json_get_string(args, "input", input, sizeof(input));
+    (void)nflow_json_get_string(args, "expected_contains", exp, sizeof(exp));
+    nflow_json_escape(input, ein, sizeof(ein));
+    nflow_json_escape(exp, eexp, sizeof(eexp));
+    snprintf(body, sizeof(body), "{\"model_a\":\"%s\",\"model_b\":\"%s\",\"input\":\"%s\",\"expected_contains\":\"%s\"}", ma, mb, ein, eexp);
+    call_http(id_raw, "POST", "/api/evals/compare", body);
   } else if (strcmp(name, "nflow_clear_cache") == 0) {
     call_http(id_raw, "POST", "/api/cache/clear", "{}");
   } else {
