@@ -23,8 +23,10 @@ jobs:
           ctest --test-dir build --output-on-failure
       - name: Package
         run: |
-          mkdir -p dist/nflow-linux-x64
-          cp build/nflowd build/nflow-cli providers.conf.example packaging/nflowd.service packaging/install-linux.sh README.md dist/nflow-linux-x64/
+          mkdir -p dist/nflow-linux-x64/linux
+          cp build/nflowd build/nflow-cli providers.conf.example packaging/nflowd.service README.md dist/nflow-linux-x64/
+          cp packaging/linux/install.sh packaging/linux/uninstall.sh dist/nflow-linux-x64/linux/
+          chmod +x dist/nflow-linux-x64/linux/*.sh
           tar -C dist -czf dist/nflow-${{ github.ref_name }}-linux-x64.tar.gz nflow-linux-x64
       - uses: actions/upload-artifact@v4
         with:
@@ -42,8 +44,9 @@ jobs:
           cmake --build build --config Release -j
       - name: Package
         run: |
-          New-Item -ItemType Directory -Force -Path dist/nflow-windows-x64 | Out-Null
+          New-Item -ItemType Directory -Force -Path dist/nflow-windows-x64/windows | Out-Null
           Copy-Item build/Release/nflowd.exe, build/Release/nflow-cli.exe, providers.conf.example, README.md dist/nflow-windows-x64/
+          Copy-Item packaging/windows/install.ps1, packaging/windows/install.cmd, packaging/windows/uninstall.ps1 dist/nflow-windows-x64/windows/
           Compress-Archive -Path dist/nflow-windows-x64/* -DestinationPath dist/nflow-${{ github.ref_name }}-windows-x64.zip
       - uses: actions/upload-artifact@v4
         with:

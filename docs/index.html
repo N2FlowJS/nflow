@@ -227,6 +227,10 @@ ctest --test-dir build --output-on-failure
 
 # Optional TLS + SQLite/WAL build
 cmake -S . -B build-full -DNFLOW_ENABLE_TLS=ON -DNFLOW_ENABLE_SQLITE=ON</code></pre>
+      <div class="grid" style="margin-top:16px">
+        <div class="card"><h3>Linux Installer</h3><p>Download the release tarball and run <code>./linux/install.sh</code> (user-local) or <code>./linux/install.sh --system</code> (systemd service).</p></div>
+        <div class="card"><h3>Windows Installer</h3><p>Extract the release zip and double-click <code>windows\install.cmd</code> (adds PATH, Start Menu shortcut, optional <code>-AutoStart</code> task).</p></div>
+      </div>
     </section>
 
     <section id="api">
