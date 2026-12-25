@@ -32,6 +32,7 @@ void nflow_tracer_clear(nflow_tracer_t *t) {
   t->cache_hits_semantic = 0;
   t->cache_misses = 0;
   t->upstream_errors = 0;
+  t->rate_limited = 0;
   t->total_prompt_tokens = 0;
   t->total_completion_tokens = 0;
   t->total_cost_usd = 0.0;
@@ -44,6 +45,15 @@ static int cmp_double(const void *a, const void *b) {
   if (da < db) return -1;
   if (da > db) return 1;
   return 0;
+}
+
+void nflow_tracer_bump_rate_limited(nflow_tracer_t *t) {
+  if (!t) {
+    return;
+  }
+  pthread_mutex_lock(&t->mu);
+  t->rate_limited++;
+  pthread_mutex_unlock(&t->mu);
 }
 
 void nflow_tracer_record(nflow_tracer_t *t, const nflow_trace_t *tr) {
@@ -109,6 +119,7 @@ void nflow_tracer_get_stats(nflow_tracer_t *t, size_t cache_entries, nflow_stats
   out->cache_hits_semantic = t->cache_hits_semantic;
   out->cache_misses = t->cache_misses;
   out->upstream_errors = t->upstream_errors;
+  out->rate_limited = t->rate_limited;
   out->total_prompt_tokens = t->total_prompt_tokens;
   out->total_completion_tokens = t->total_completion_tokens;
   out->total_cost_usd = t->total_cost_usd;
@@ -177,6 +188,9 @@ size_t nflow_tracer_format_prometheus(nflow_tracer_t *t, size_t cache_entries, c
       "# HELP nflow_upstream_errors_total Upstream errors.\n"
       "# TYPE nflow_upstream_errors_total counter\n"
       "nflow_upstream_errors_total %llu\n"
+      "# HELP nflow_rate_limited_total Requests rejected by rate limiter.\n"
+      "# TYPE nflow_rate_limited_total counter\n"
+      "nflow_rate_limited_total %llu\n"
       "# HELP nflow_tokens_total Total tokens processed.\n"
       "# TYPE nflow_tokens_total counter\n"
       "nflow_tokens_total{type=\"prompt\"} %llu\n"
@@ -198,6 +212,7 @@ size_t nflow_tracer_format_prometheus(nflow_tracer_t *t, size_t cache_entries, c
       (unsigned long long)s.cache_hits_semantic,
       (unsigned long long)s.cache_misses,
       (unsigned long long)s.upstream_errors,
+      (unsigned long long)s.rate_limited,
       (unsigned long long)s.total_prompt_tokens,
       (unsigned long long)s.total_completion_tokens,
       s.total_cost_usd,

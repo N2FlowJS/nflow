@@ -45,6 +45,8 @@ typedef struct {
   bool is_default;
   uint64_t req_count;
   uint64_t err_count;
+  uint32_t consec_errors;
+  int64_t open_until_ms;
 } nflow_provider_t;
 
 typedef struct {
@@ -61,8 +63,12 @@ typedef struct {
   nflow_provider_t providers[NFLOW_MAX_PROVIDERS];
   size_t provider_count;
   char trace_log_path[256];
+  char prompts_file[256];
   char api_key[256];
   char embed_model[64];
+  uint32_t upstream_timeout_ms;
+  uint32_t rate_limit_rps;
+  uint32_t cb_cooldown_sec;
 } nflow_config_t;
 
 typedef struct {
@@ -86,6 +92,7 @@ typedef struct {
   uint64_t cache_hits_semantic;
   uint64_t cache_misses;
   uint64_t upstream_errors;
+  uint64_t rate_limited;
   uint64_t total_prompt_tokens;
   uint64_t total_completion_tokens;
   double total_cost_usd;
@@ -132,6 +139,7 @@ nflow_status_t nflow_config_remove_provider(nflow_config_t *cfg, const char *nam
 const nflow_provider_t *nflow_config_match_provider(const nflow_config_t *cfg, const char *model);
 nflow_status_t nflow_config_load_env(nflow_config_t *cfg);
 nflow_status_t nflow_config_load_file(nflow_config_t *cfg, const char *path);
+nflow_status_t nflow_config_save_file(const nflow_config_t *cfg, const char *path);
 
 /* Gateway lifecycle */
 nflow_status_t nflow_gateway_create(const nflow_config_t *cfg, nflow_gateway_t **out_gw);

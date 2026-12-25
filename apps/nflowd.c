@@ -29,6 +29,10 @@ static void print_usage(const char *prog) {
       "  --semantic-threshold <f>    Cosine similarity threshold 0..1 (default: 0.92)\n"
       "  --cache-ttl <sec>           Exact cache TTL in seconds (default: 3600)\n"
       "  --cache-max <n>             Max exact cache entries (default: 256)\n"
+      "  --prompts-file <path>       Load/persist prompt registry to TSV file\n"
+      "  --rate-limit <rps>          Max requests/sec on /v1/* (0 = unlimited)\n"
+      "  --timeout-ms <ms>           Upstream HTTP timeout (default: 30000)\n"
+      "  --cb-cooldown <sec>         Circuit breaker cooldown (default: 30)\n"
       "  --trace-log <path>          Append JSONL request traces to file\n"
       "  --api-key <key>             Require Bearer/X-API-Key on /v1/* and /api/* writes\n"
       "  --no-exact-cache            Disable in-memory exact response cache\n"
@@ -75,6 +79,14 @@ int main(int argc, char **argv) {
       cfg.cache_ttl_sec = (uint32_t)atoi(argv[++i]);
     } else if (strcmp(argv[i], "--cache-max") == 0 && i + 1 < argc) {
       cfg.cache_max_entries = (uint32_t)atoi(argv[++i]);
+    } else if (strcmp(argv[i], "--prompts-file") == 0 && i + 1 < argc) {
+      snprintf(cfg.prompts_file, sizeof(cfg.prompts_file), "%s", argv[++i]);
+    } else if (strcmp(argv[i], "--rate-limit") == 0 && i + 1 < argc) {
+      cfg.rate_limit_rps = (uint32_t)atoi(argv[++i]);
+    } else if (strcmp(argv[i], "--timeout-ms") == 0 && i + 1 < argc) {
+      cfg.upstream_timeout_ms = (uint32_t)atoi(argv[++i]);
+    } else if (strcmp(argv[i], "--cb-cooldown") == 0 && i + 1 < argc) {
+      cfg.cb_cooldown_sec = (uint32_t)atoi(argv[++i]);
     } else if (strcmp(argv[i], "--trace-log") == 0 && i + 1 < argc) {
       snprintf(cfg.trace_log_path, sizeof(cfg.trace_log_path), "%s", argv[++i]);
     } else if (strcmp(argv[i], "--api-key") == 0 && i + 1 < argc) {

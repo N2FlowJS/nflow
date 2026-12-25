@@ -477,6 +477,7 @@ void nflow_http_send_response(
       "Access-Control-Allow-Origin: *\r\n"
       "Access-Control-Allow-Headers: Content-Type, Authorization, X-API-Key, X-NFlow-Cache\r\n"
       "Access-Control-Allow-Methods: GET, POST, DELETE, OPTIONS\r\n"
+      "Access-Control-Expose-Headers: X-NFlow-Cache, X-NFlow-Provider, X-Request-Id\r\n"
       "%s"
       "Connection: close\r\n\r\n",
       status_code,

@@ -293,6 +293,7 @@ static void test_gateway_proxy_and_cache_hit(void) {
 static void test_config_load_file(void);
 static void test_control_plane_and_fallback(void);
 static void test_auth_and_provider_delete(void);
+static void test_rate_limit_prompts_and_export(void);
 
 int main(void) {
   printf("nflow v%s C11 test suite\n", NFLOW_VERSION_STR);
@@ -305,6 +306,7 @@ int main(void) {
   RUN_TEST(test_config_load_file);
   RUN_TEST(test_control_plane_and_fallback);
   RUN_TEST(test_auth_and_provider_delete);
+  RUN_TEST(test_rate_limit_prompts_and_export);
   printf("Summary: %d passed, 0 failed\n", g_pass);
   return 0;
 }
@@ -485,6 +487,71 @@ static void test_auth_and_provider_delete(void) {
   /* /api/nbase/status */
   CHECK(nflow_http_request("127.0.0.1", 18802, "GET", "/api/nbase/status", NULL, NULL, "application/json", NULL, 0, 2000, &r) == NFLOW_OK);
   CHECK(r.status_code == 200 && strstr(r.body, "\"reachable\":") != NULL);
+  nflow_http_response_free(&r);
+
+  nflow_gateway_stop(gw);
+  pthread_join(gt, NULL);
+  nflow_gateway_destroy(gw);
+}
+
+static void test_rate_limit_prompts_and_export(void) {
+  /* Prompt TSV persistence roundtrip */
+  const char *pfile = "/tmp/test_nflow_prompts.tsv";
+  nflow_prompt_store_t s1, s2;
+  nflow_prompts_init(&s1);
+  nflow_prompts_init(&s2);
+  CHECK(nflow_prompts_put(&s1, "rag", "line1\nline2", "tpl\t1", NULL) == NFLOW_OK);
+  CHECK(nflow_prompts_save_file(&s1, pfile) == NFLOW_OK);
+  CHECK(nflow_prompts_load_file(&s2, pfile) == NFLOW_OK);
+  nflow_prompt_t loaded;
+  CHECK(nflow_prompts_get_latest(&s2, "rag", &loaded));
+  CHECK(strcmp(loaded.system_prompt, "line1\nline2") == 0);
+  CHECK(strcmp(loaded.user_template, "tpl\t1") == 0);
+  CHECK(nflow_prompts_delete(&s2, "rag") == 1);
+  CHECK(!nflow_prompts_get_latest(&s2, "rag", &loaded));
+  nflow_prompts_destroy(&s1);
+  nflow_prompts_destroy(&s2);
+  remove(pfile);
+
+  /* Rate limit (1 rps) + /api/info + /api/traces/export + DELETE /api/prompts/<name> */
+  nflow_config_t cfg;
+  nflow_config_init_default(&cfg);
+  cfg.listen_port = 18803;
+  cfg.rate_limit_rps = 1;
+  nflow_gateway_t *gw = NULL;
+  CHECK(nflow_gateway_create(&cfg, &gw) == NFLOW_OK);
+  gw_thread_ctx_t gctx = {gw};
+  pthread_t gt;
+  CHECK(pthread_create(&gt, NULL, gw_thread, &gctx) == 0);
+  struct timespec nap = {0, 50000000L};
+  nanosleep(&nap, NULL);
+
+  nflow_http_response_t r;
+  CHECK(nflow_http_request("127.0.0.1", 18803, "GET", "/v1/models", NULL, NULL, "application/json", NULL, 0, 2000, &r) == NFLOW_OK);
+  CHECK(r.status_code == 200);
+  nflow_http_response_free(&r);
+  CHECK(nflow_http_request("127.0.0.1", 18803, "GET", "/v1/models", NULL, NULL, "application/json", NULL, 0, 2000, &r) == NFLOW_OK);
+  CHECK(r.status_code == 429);
+  nflow_http_response_free(&r);
+
+  CHECK(nflow_http_request("127.0.0.1", 18803, "GET", "/api/info", NULL, NULL, "application/json", NULL, 0, 2000, &r) == NFLOW_OK);
+  CHECK(r.status_code == 200 && strstr(r.body, "\"standard\":\"C11\"") != NULL);
+  nflow_http_response_free(&r);
+
+  CHECK(nflow_http_request("127.0.0.1", 18803, "GET", "/api/traces/export", NULL, NULL, "application/x-ndjson", NULL, 0, 2000, &r) == NFLOW_OK);
+  CHECK(r.status_code == 200);
+  nflow_http_response_free(&r);
+
+  const char *pbody = "{\"name\":\"tmp-p\",\"system\":\"hello\"}";
+  CHECK(nflow_http_request("127.0.0.1", 18803, "POST", "/api/prompts", NULL, NULL, "application/json", pbody, strlen(pbody), 2000, &r) == NFLOW_OK);
+  CHECK(r.status_code == 201);
+  nflow_http_response_free(&r);
+  CHECK(nflow_http_request("127.0.0.1", 18803, "DELETE", "/api/prompts/tmp-p", NULL, NULL, "application/json", NULL, 0, 2000, &r) == NFLOW_OK);
+  CHECK(r.status_code == 200 && strstr(r.body, "\"deleted\":1") != NULL);
+  nflow_http_response_free(&r);
+
+  CHECK(nflow_http_request("127.0.0.1", 18803, "GET", "/metrics", NULL, NULL, "text/plain", NULL, 0, 2000, &r) == NFLOW_OK);
+  CHECK(r.status_code == 200 && strstr(r.body, "nflow_rate_limited_total 1") != NULL);
   nflow_http_response_free(&r);
 
   nflow_gateway_stop(gw);

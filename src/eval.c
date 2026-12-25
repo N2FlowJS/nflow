@@ -1,6 +1,7 @@
 #include "eval.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 void nflow_prompts_init(nflow_prompt_store_t *s) {
@@ -125,4 +126,119 @@ bool nflow_prompts_get_latest(nflow_prompt_store_t *s, const char *name, nflow_p
   }
   pthread_mutex_unlock(&s->mu);
   return found;
+}
+
+size_t nflow_prompts_delete(nflow_prompt_store_t *s, const char *name) {
+  if (!s || !name || name[0] == '\0') {
+    return 0;
+  }
+  size_t removed = 0;
+  pthread_mutex_lock(&s->mu);
+  size_t dst = 0;
+  for (size_t i = 0; i < s->count; i++) {
+    if (strcmp(s->prompts[i].name, name) == 0) {
+      removed++;
+    } else {
+      s->prompts[dst++] = s->prompts[i];
+    }
+  }
+  s->count = dst;
+  pthread_mutex_unlock(&s->mu);
+  return removed;
+}
+
+static void encode_tab_safe(const char *src, char *dst, size_t cap) {
+  size_t j = 0;
+  for (size_t i = 0; src && src[i] != '\0' && j + 2 < cap; i++) {
+    if (src[i] == '\n') {
+      dst[j++] = '\\';
+      dst[j++] = 'n';
+    } else if (src[i] == '\t') {
+      dst[j++] = '\\';
+      dst[j++] = 't';
+    } else if (src[i] != '\r') {
+      dst[j++] = src[i];
+    }
+  }
+  dst[j] = '\0';
+}
+
+static void decode_tab_safe(const char *src, char *dst, size_t cap) {
+  size_t j = 0;
+  for (size_t i = 0; src && src[i] != '\0' && j + 1 < cap; i++) {
+    if (src[i] == '\\' && src[i + 1] == 'n') {
+      dst[j++] = '\n';
+      i++;
+    } else if (src[i] == '\\' && src[i + 1] == 't') {
+      dst[j++] = '\t';
+      i++;
+    } else {
+      dst[j++] = src[i];
+    }
+  }
+  dst[j] = '\0';
+}
+
+nflow_status_t nflow_prompts_save_file(nflow_prompt_store_t *s, const char *path) {
+  if (!s || !path || path[0] == '\0') {
+    return NFLOW_ERR_INVALID;
+  }
+  FILE *fp = fopen(path, "w");
+  if (!fp) {
+    return NFLOW_ERR_IO;
+  }
+  char esys[2048];
+  char eusr[2048];
+  pthread_mutex_lock(&s->mu);
+  for (size_t i = 0; i < s->count; i++) {
+    const nflow_prompt_t *p = &s->prompts[i];
+    encode_tab_safe(p->system_prompt, esys, sizeof(esys));
+    encode_tab_safe(p->user_template, eusr, sizeof(eusr));
+    fprintf(fp, "%s\t%u\t%lld\t%s\t%s\n", p->name, p->version, (long long)p->created_at_ms, esys, eusr);
+  }
+  pthread_mutex_unlock(&s->mu);
+  fclose(fp);
+  return NFLOW_OK;
+}
+
+nflow_status_t nflow_prompts_load_file(nflow_prompt_store_t *s, const char *path) {
+  if (!s || !path || path[0] == '\0') {
+    return NFLOW_ERR_INVALID;
+  }
+  FILE *fp = fopen(path, "r");
+  if (!fp) {
+    return NFLOW_ERR_IO;
+  }
+  char line[4608];
+  pthread_mutex_lock(&s->mu);
+  s->count = 0;
+  while (fgets(line, sizeof(line), fp) != NULL && s->count < NFLOW_MAX_PROMPTS) {
+    size_t len = strlen(line);
+    while (len > 0 && (line[len - 1] == '\n' || line[len - 1] == '\r')) {
+      line[--len] = '\0';
+    }
+    if (len == 0) continue;
+    char *f[5] = {0};
+    size_t fc = 0;
+    f[fc++] = line;
+    for (char *p = line; *p != '\0' && fc < 5; p++) {
+      if (*p == '\t') {
+        *p = '\0';
+        f[fc++] = p + 1;
+      }
+    }
+    if (fc < 4) continue;
+    nflow_prompt_t *dst = &s->prompts[s->count++];
+    memset(dst, 0, sizeof(*dst));
+    snprintf(dst->name, sizeof(dst->name), "%s", f[0]);
+    dst->version = (uint32_t)strtoul(f[1], NULL, 10);
+    dst->created_at_ms = (int64_t)strtoll(f[2], NULL, 10);
+    decode_tab_safe(f[3], dst->system_prompt, sizeof(dst->system_prompt));
+    if (fc >= 5) {
+      decode_tab_safe(f[4], dst->user_template, sizeof(dst->user_template));
+    }
+  }
+  pthread_mutex_unlock(&s->mu);
+  fclose(fp);
+  return NFLOW_OK;
 }
