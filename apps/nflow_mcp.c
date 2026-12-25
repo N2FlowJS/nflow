@@ -1,0 +1,200 @@
+#include "nflow.h"
+#include "http.h"
+#include "json.h"
+
+#ifdef _WIN32
+#include <winsock2.h>
+#endif
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static char g_host[128] = "127.0.0.1";
+static uint16_t g_port = 8787;
+static char g_api_key[256] = "";
+
+static void write_tool_result(const char *id_raw, const char *text, bool is_err) {
+  size_t tlen = text ? strlen(text) : 0;
+  size_t ecap = tlen * 2 + 16;
+  char *esc = (char *)malloc(ecap);
+  if (!esc) return;
+  nflow_json_escape(text ? text : "", esc, ecap);
+  printf(
+      "{\"jsonrpc\":\"2.0\",\"id\":%s,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"%s\"}],\"isError\":%s}}\n",
+      id_raw,
+      esc,
+      is_err ? "true" : "false");
+  fflush(stdout);
+  free(esc);
+}
+
+static bool extract_id_raw(const char *line, char *out, size_t cap) {
+  const char *p = strstr(line, "\"id\"");
+  if (!p) return false;
+  p = strchr(p + 4, ':');
+  if (!p) return false;
+  p++;
+  while (*p == ' ' || *p == '\t') p++;
+  size_t j = 0;
+  if (*p == '"') {
+    out[j++] = *p++;
+    while (*p != '\0' && *p != '"' && j + 2 < cap) out[j++] = *p++;
+    if (*p == '"') out[j++] = *p++;
+  } else {
+    while (*p != '\0' && *p != ',' && *p != '}' && *p != ' ' && *p != '\r' && *p != '\n' && j + 1 < cap) {
+      out[j++] = *p++;
+    }
+  }
+  out[j] = '\0';
+  return j > 0;
+}
+
+static void handle_tools_list(const char *id_raw) {
+  const char *tools =
+      "{\"jsonrpc\":\"2.0\",\"id\":%s,\"result\":{\"tools\":["
+      "{\"name\":\"nflow_health\",\"description\":\"Check nflow gateway deep readiness and nbase reachability\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}},"
+      "{\"name\":\"nflow_stats\",\"description\":\"Get gateway KPIs: requests, cache hit rate, avg/min/max/p95 latency, daily spend\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}},"
+      "{\"name\":\"nflow_providers\",\"description\":\"List configured LLM providers and circuit breaker states\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}},"
+      "{\"name\":\"nflow_reset_circuit\",\"description\":\"Reset an OPEN circuit breaker for a provider\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"}},\"required\":[\"name\"]}},"
+      "{\"name\":\"nflow_search_traces\",\"description\":\"BM25 search persisted traces stored in nbase\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"query\":{\"type\":\"string\"},\"k\":{\"type\":\"integer\"}},\"required\":[\"query\"]}},"
+      "{\"name\":\"nflow_list_prompts\",\"description\":\"List versioned prompts in the nflow registry\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}},"
+      "{\"name\":\"nflow_save_prompt\",\"description\":\"Save a new prompt version\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"},\"system\":{\"type\":\"string\"},\"user_template\":{\"type\":\"string\"}},\"required\":[\"name\",\"system\"]}},"
+      "{\"name\":\"nflow_run_eval\",\"description\":\"Run an automated eval assertion against a model\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"model\":{\"type\":\"string\"},\"input\":{\"type\":\"string\"},\"expected_contains\":{\"type\":\"string\"}},\"required\":[\"input\"]}},"
+      "{\"name\":\"nflow_clear_cache\",\"description\":\"Clear the exact in-memory response cache\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}}"
+      "]}}\n";
+  printf(tools, id_raw);
+  fflush(stdout);
+}
+
+static void call_http(const char *id_raw, const char *method, const char *path, const char *body) {
+  nflow_http_response_t res;
+  size_t blen = body ? strlen(body) : 0;
+  nflow_status_t st = nflow_http_request(
+      g_host, g_port, method, path, g_api_key, NULL, "application/json", body, blen, 15000, &res);
+  if (st != NFLOW_OK) {
+    write_tool_result(id_raw, "Failed to reach nflowd HTTP API", true);
+    return;
+  }
+  write_tool_result(id_raw, res.body ? res.body : "{}", res.status_code >= 400);
+  nflow_http_response_free(&res);
+}
+
+static void handle_tools_call(const char *id_raw, const char *line) {
+  char name[64] = {0};
+  const char *params = strstr(line, "\"params\"");
+  if (!params || !nflow_json_get_string(params, "name", name, sizeof(name))) {
+    write_tool_result(id_raw, "Missing tool name", true);
+    return;
+  }
+  const char *args = strstr(params, "\"arguments\"");
+  if (!args) args = "{}";
+
+  if (strcmp(name, "nflow_health") == 0) {
+    call_http(id_raw, "GET", "/api/health/full", NULL);
+  } else if (strcmp(name, "nflow_stats") == 0) {
+    call_http(id_raw, "GET", "/api/stats", NULL);
+  } else if (strcmp(name, "nflow_providers") == 0) {
+    call_http(id_raw, "GET", "/api/providers", NULL);
+  } else if (strcmp(name, "nflow_reset_circuit") == 0) {
+    char pname[64] = {0};
+    (void)nflow_json_get_string(args, "name", pname, sizeof(pname));
+    char path[160];
+    snprintf(path, sizeof(path), "/api/providers/%s/reset-circuit", pname);
+    call_http(id_raw, "POST", path, "{}");
+  } else if (strcmp(name, "nflow_search_traces") == 0) {
+    char q[256] = {0};
+    int64_t k = 20;
+    (void)nflow_json_get_string(args, "query", q, sizeof(q));
+    (void)nflow_json_get_i64(args, "k", &k);
+    char path[384];
+    snprintf(path, sizeof(path), "/api/traces/search?q=%s&k=%lld", q, (long long)(k > 0 ? k : 20));
+    call_http(id_raw, "GET", path, NULL);
+  } else if (strcmp(name, "nflow_list_prompts") == 0) {
+    call_http(id_raw, "GET", "/api/prompts", NULL);
+  } else if (strcmp(name, "nflow_save_prompt") == 0) {
+    char pn[64] = {0}, ps[1024] = {0}, pu[1024] = {0};
+    char epn[128], eps[2048], epu[2048], body[4608];
+    (void)nflow_json_get_string(args, "name", pn, sizeof(pn));
+    (void)nflow_json_get_string(args, "system", ps, sizeof(ps));
+    (void)nflow_json_get_string(args, "user_template", pu, sizeof(pu));
+    nflow_json_escape(pn, epn, sizeof(epn));
+    nflow_json_escape(ps, eps, sizeof(eps));
+    nflow_json_escape(pu, epu, sizeof(epu));
+    snprintf(body, sizeof(body), "{\"name\":\"%s\",\"system\":\"%s\",\"user_template\":\"%s\"}", epn, eps, epu);
+    call_http(id_raw, "POST", "/api/prompts", body);
+  } else if (strcmp(name, "nflow_run_eval") == 0) {
+    char model[64] = "default", input[1024] = {0}, exp[256] = {0};
+    char ein[2048], eexp[512], body[3072];
+    (void)nflow_json_get_string(args, "model", model, sizeof(model));
+    (void)nflow_json_get_string(args, "input", input, sizeof(input));
+    (void)nflow_json_get_string(args, "expected_contains", exp, sizeof(exp));
+    nflow_json_escape(input, ein, sizeof(ein));
+    nflow_json_escape(exp, eexp, sizeof(eexp));
+    snprintf(body, sizeof(body), "{\"case_id\":\"mcp\",\"model\":\"%s\",\"input\":\"%s\",\"expected_contains\":\"%s\"}", model, ein, eexp);
+    call_http(id_raw, "POST", "/api/evals/run", body);
+  } else if (strcmp(name, "nflow_clear_cache") == 0) {
+    call_http(id_raw, "POST", "/api/cache/clear", "{}");
+  } else {
+    write_tool_result(id_raw, "Unknown tool", true);
+  }
+}
+
+int main(int argc, char **argv) {
+#ifdef _WIN32
+  WSADATA wsa;
+  (void)WSAStartup(MAKEWORD(2, 2), &wsa);
+#endif
+  const char *env_url = getenv("NFLOW_URL");
+  if (env_url && env_url[0] != '\0') {
+    (void)nflow_parse_http_url(env_url, g_host, sizeof(g_host), &g_port, NULL, 0);
+  }
+  const char *env_key = getenv("NFLOW_API_KEY");
+  if (env_key && env_key[0] != '\0') {
+    snprintf(g_api_key, sizeof(g_api_key), "%s", env_key);
+  }
+  for (int i = 1; i < argc; i++) {
+    if (strcmp(argv[i], "--url") == 0 && i + 1 < argc) {
+      (void)nflow_parse_http_url(argv[++i], g_host, sizeof(g_host), &g_port, NULL, 0);
+    } else if (strcmp(argv[i], "--api-key") == 0 && i + 1 < argc) {
+      snprintf(g_api_key, sizeof(g_api_key), "%s", argv[++i]);
+    } else if (strcmp(argv[i], "-h") == 0 || strcmp(argv[i], "--help") == 0) {
+      fprintf(stderr, "nflow-mcp v%s — MCP stdio server for nflow AI Gateway\nUsage: %s [--url http://127.0.0.1:8787] [--api-key <key>]\n", NFLOW_VERSION_STR, argv[0]);
+      return 0;
+    }
+  }
+
+  char line[65536];
+  while (fgets(line, sizeof(line), stdin) != NULL) {
+    char method[128] = {0};
+    if (!nflow_json_get_string(line, "method", method, sizeof(method))) {
+      continue;
+    }
+    char id_raw[64];
+    bool has_id = extract_id_raw(line, id_raw, sizeof(id_raw));
+    if (!has_id) {
+      continue; /* Notification (e.g. notifications/initialized) */
+    }
+    if (strcmp(method, "initialize") == 0) {
+      printf(
+          "{\"jsonrpc\":\"2.0\",\"id\":%s,\"result\":{\"protocolVersion\":\"2024-11-05\","
+          "\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":\"nflow-mcp\",\"version\":\"%s\"}}}\n",
+          id_raw,
+          NFLOW_VERSION_STR);
+      fflush(stdout);
+    } else if (strcmp(method, "ping") == 0) {
+      printf("{\"jsonrpc\":\"2.0\",\"id\":%s,\"result\":{}}\n", id_raw);
+      fflush(stdout);
+    } else if (strcmp(method, "tools/list") == 0) {
+      handle_tools_list(id_raw);
+    } else if (strcmp(method, "tools/call") == 0) {
+      handle_tools_call(id_raw, line);
+    } else {
+      printf("{\"jsonrpc\":\"2.0\",\"id\":%s,\"error\":{\"code\":-32601,\"message\":\"Method not found\"}}\n", id_raw);
+      fflush(stdout);
+    }
+  }
+#ifdef _WIN32
+  WSACleanup();
+#endif
+  return 0;
+}
