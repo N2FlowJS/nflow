@@ -15,7 +15,7 @@ find_package(Threads REQUIRED)
 
 set(NFLOW_COMMON_FLAGS "")
 if(MSVC)
-  list(APPEND NFLOW_COMMON_FLAGS /W4 /D_CRT_SECURE_NO_WARNINGS)
+  list(APPEND NFLOW_COMMON_FLAGS /W4 /D_CRT_SECURE_NO_WARNINGS /experimental:c11atomics)
 else()
   list(APPEND NFLOW_COMMON_FLAGS -Wall -Wextra -Wpedantic -Wshadow)
   if(NFLOW_ENABLE_SANITIZERS)
