@@ -31,6 +31,7 @@ fi
 if [[ "$SYSTEM_MODE" -eq 1 ]]; then
   sudo install -m 0755 "$BIN_SRC/nflowd" /usr/local/bin/nflowd
   [[ -x "$BIN_SRC/nflow-cli" ]] && sudo install -m 0755 "$BIN_SRC/nflow-cli" /usr/local/bin/nflow-cli
+  [[ -x "$BIN_SRC/nflow-mcp" ]] && sudo install -m 0755 "$BIN_SRC/nflow-mcp" /usr/local/bin/nflow-mcp
   sudo mkdir -p /etc/nflow
   if [[ ! -f /etc/nflow/providers.conf && -f "$ROOT_DIR/providers.conf.example" ]]; then
     sudo cp "$ROOT_DIR/providers.conf.example" /etc/nflow/providers.conf
@@ -45,6 +46,7 @@ else
   mkdir -p "$INSTALL_DIR" "$CONFIG_DIR"
   install -m 0755 "$BIN_SRC/nflowd" "$INSTALL_DIR/nflowd"
   [[ -x "$BIN_SRC/nflow-cli" ]] && install -m 0755 "$BIN_SRC/nflow-cli" "$INSTALL_DIR/nflow-cli"
+  [[ -x "$BIN_SRC/nflow-mcp" ]] && install -m 0755 "$BIN_SRC/nflow-mcp" "$INSTALL_DIR/nflow-mcp"
   if [[ ! -f "$CONFIG_DIR/providers.conf" && -f "$ROOT_DIR/providers.conf.example" ]]; then
     cp "$ROOT_DIR/providers.conf.example" "$CONFIG_DIR/providers.conf"
   fi

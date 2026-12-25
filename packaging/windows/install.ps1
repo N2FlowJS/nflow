@@ -22,6 +22,9 @@ Copy-Item -Force (Join-Path $SrcDir "nflowd.exe") (Join-Path $BinDir "nflowd.exe
 if (Test-Path (Join-Path $SrcDir "nflow-cli.exe")) {
   Copy-Item -Force (Join-Path $SrcDir "nflow-cli.exe") (Join-Path $BinDir "nflow-cli.exe")
 }
+if (Test-Path (Join-Path $SrcDir "nflow-mcp.exe")) {
+  Copy-Item -Force (Join-Path $SrcDir "nflow-mcp.exe") (Join-Path $BinDir "nflow-mcp.exe")
+}
 
 $CfgDst = Join-Path $InstallDir "providers.conf"
 $CfgSrc = Join-Path $SrcDir "providers.conf.example"

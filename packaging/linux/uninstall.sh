@@ -19,11 +19,11 @@ if [[ "$SYSTEM_MODE" -eq 1 ]]; then
     sudo rm -f /etc/systemd/system/nflowd.service
     sudo systemctl daemon-reload
   fi
-  sudo rm -f /usr/local/bin/nflowd /usr/local/bin/nflow-cli
+  sudo rm -f /usr/local/bin/nflowd /usr/local/bin/nflow-cli /usr/local/bin/nflow-mcp
   [[ "$PURGE" -eq 1 ]] && sudo rm -rf /etc/nflow
   echo "Uninstalled system nflowd."
 else
-  rm -f "$INSTALL_DIR/nflowd" "$INSTALL_DIR/nflow-cli"
+  rm -f "$INSTALL_DIR/nflowd" "$INSTALL_DIR/nflow-cli" "$INSTALL_DIR/nflow-mcp"
   [[ "$PURGE" -eq 1 ]] && rm -rf "$CONFIG_DIR"
   echo "Uninstalled user nflowd from $INSTALL_DIR."
 fi
