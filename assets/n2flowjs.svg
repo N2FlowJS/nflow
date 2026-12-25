@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="N2FlowJS Logo">
+  <defs>
+    <linearGradient id="nb-diag" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0b3c78" />
+      <stop offset="100%" stop-color="#2584eb" />
+    </linearGradient>
+  </defs>
+  <rect x="132" y="136" width="58" height="240" rx="29" fill="#0b3c78" />
+  <rect x="322" y="136" width="58" height="240" rx="29" fill="#0b3c78" />
+  <line x1="161" y1="165" x2="351" y2="347" stroke="url(#nb-diag)" stroke-width="58" stroke-linecap="round" />
+  <circle cx="351" cy="165" r="29" fill="#dc2626" />
+</svg>

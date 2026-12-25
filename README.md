@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/n2flowjs.svg" alt="N2FlowJS" width="96" height="96" />
+</p>
+
 # N2FLOW
 
 N2FLOW is an open-source flow editor and execution platform for building, testing,
