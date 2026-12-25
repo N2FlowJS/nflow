@@ -25,6 +25,9 @@ if (Test-Path (Join-Path $SrcDir "nflow-cli.exe")) {
 if (Test-Path (Join-Path $SrcDir "nflow-mcp.exe")) {
   Copy-Item -Force (Join-Path $SrcDir "nflow-mcp.exe") (Join-Path $BinDir "nflow-mcp.exe")
 }
+if (Test-Path (Join-Path $SrcDir "nflow-studio.exe")) {
+  Copy-Item -Force (Join-Path $SrcDir "nflow-studio.exe") (Join-Path $BinDir "nflow-studio.exe")
+}
 
 $CfgDst = Join-Path $InstallDir "providers.conf"
 $CfgSrc = Join-Path $SrcDir "providers.conf.example"
@@ -59,6 +62,6 @@ if ($AutoStart) {
   Write-Host "Registered auto-start task: nflowd"
 }
 
-Write-Host "Installed nflowd.exe and nflow-cli.exe to $BinDir"
+Write-Host "Installed nflowd.exe, nflow-cli.exe, nflow-mcp.exe to $BinDir"
 Write-Host "Config: $CfgDst"
 Write-Host "Dashboard URL after launch: http://127.0.0.1:8787"

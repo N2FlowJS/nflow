@@ -12,7 +12,7 @@ for arg in "$@"; do
     --system) SYSTEM_MODE=1 ;;
     -h|--help)
       echo "Usage: $0 [--system]"
-      echo "  default   Install nflowd & nflow-cli to ~/.local/bin"
+      echo "  default   Install nflowd, nflow-cli, nflow-mcp (and nflow-studio if present) to ~/.local/bin"
       echo "  --system  Install to /usr/local/bin and enable systemd nflowd.service (requires sudo)"
       exit 0
       ;;
@@ -32,6 +32,7 @@ if [[ "$SYSTEM_MODE" -eq 1 ]]; then
   sudo install -m 0755 "$BIN_SRC/nflowd" /usr/local/bin/nflowd
   [[ -x "$BIN_SRC/nflow-cli" ]] && sudo install -m 0755 "$BIN_SRC/nflow-cli" /usr/local/bin/nflow-cli
   [[ -x "$BIN_SRC/nflow-mcp" ]] && sudo install -m 0755 "$BIN_SRC/nflow-mcp" /usr/local/bin/nflow-mcp
+  [[ -x "$BIN_SRC/nflow-studio" ]] && sudo install -m 0755 "$BIN_SRC/nflow-studio" /usr/local/bin/nflow-studio
   sudo mkdir -p /etc/nflow
   if [[ ! -f /etc/nflow/providers.conf && -f "$ROOT_DIR/providers.conf.example" ]]; then
     sudo cp "$ROOT_DIR/providers.conf.example" /etc/nflow/providers.conf
@@ -47,10 +48,11 @@ else
   install -m 0755 "$BIN_SRC/nflowd" "$INSTALL_DIR/nflowd"
   [[ -x "$BIN_SRC/nflow-cli" ]] && install -m 0755 "$BIN_SRC/nflow-cli" "$INSTALL_DIR/nflow-cli"
   [[ -x "$BIN_SRC/nflow-mcp" ]] && install -m 0755 "$BIN_SRC/nflow-mcp" "$INSTALL_DIR/nflow-mcp"
+  [[ -x "$BIN_SRC/nflow-studio" ]] && install -m 0755 "$BIN_SRC/nflow-studio" "$INSTALL_DIR/nflow-studio"
   if [[ ! -f "$CONFIG_DIR/providers.conf" && -f "$ROOT_DIR/providers.conf.example" ]]; then
     cp "$ROOT_DIR/providers.conf.example" "$CONFIG_DIR/providers.conf"
   fi
-  echo "Installed nflowd and nflow-cli to $INSTALL_DIR"
+  echo "Installed nflowd, nflow-cli, nflow-mcp to $INSTALL_DIR"
   echo "Config template: $CONFIG_DIR/providers.conf"
   case ":$PATH:" in
     *":$INSTALL_DIR:"*) ;;

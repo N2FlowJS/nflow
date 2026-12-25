@@ -11,6 +11,7 @@ $BinDir = Join-Path $InstallDir "bin"
 Remove-Item (Join-Path $BinDir "nflowd.exe") -Force
 Remove-Item (Join-Path $BinDir "nflow-cli.exe") -Force
 Remove-Item (Join-Path $BinDir "nflow-mcp.exe") -Force
+Remove-Item (Join-Path $BinDir "nflow-studio.exe") -Force
 
 $ShortcutPath = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\nflow AI Gateway.lnk"
 Remove-Item $ShortcutPath -Force
