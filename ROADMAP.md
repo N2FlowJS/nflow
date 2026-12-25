@@ -14,12 +14,12 @@ This roadmap defines the **4 major milestones** for `nflow` (Pure C11 AI Gateway
 - [x] Embedded Light/Dark Control Plane dashboard (`GET /`)
 - [x] CI (Release + ASan/UBSan + TSan), 10/10 C11 tests, 0 compiler warnings
 
-## Milestone 2 — Live Production Hardening & `nbase` Integration 🚧 (IN PROGRESS)
-- [x] **Windows build & CI** (Winsock2 portability, MinGW-w64 `nflowd.exe` verified, MSVC CI job added)
+## Milestone 2 — Live Production Hardening & `nbase` Integration ✅ (DONE)
+- [x] **Windows build & CI** (Winsock2 + `compat_thread.h` portability, MinGW-w64 `nflowd.exe` verified, MSVC CI job added)
 - [x] **Live E2E probe verified** with local `nbase` (`127.0.0.1:1307`, `reachable: true`) + Ollama (`127.0.0.1:11434`, `7.0 ms`)
 - [x] **Bounded worker thread pool** (8-worker fixed queue + graceful drain on `SIGTERM`/`nflow_gateway_destroy`, `503` backpressure)
-- [ ] **SSE Streaming proxy** (`"stream": true` pass-through for real-time chat tokens without buffering)
-- [ ] **TLS upstream support** (optional OpenSSL link via CMake `NFLOW_ENABLE_TLS=ON` to call OpenAI/Gemini HTTPS directly)
+- [x] **SSE Streaming proxy** (`"stream": true` zero-buffer chunk pass-through + loopback test)
+- [x] **TLS upstream support** (optional OpenSSL via `-DNFLOW_ENABLE_TLS=ON` for `https://` OpenAI/Gemini endpoints)
 
 ## Milestone 3 — Enterprise Eval & Cost Control
 - [ ] **Persistent SQLite/WAL storage** for traces, eval run history, and daily cost rollups

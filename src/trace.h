@@ -3,7 +3,7 @@
 
 #include "nflow.h"
 
-#include <pthread.h>
+#include "compat_thread.h"
 
 typedef struct {
   nflow_trace_t items[NFLOW_MAX_TRACES];
@@ -20,7 +20,7 @@ typedef struct {
   uint64_t total_completion_tokens;
   double total_cost_usd;
   char log_path[256];
-  pthread_mutex_t mu;
+  nflow_mutex_t mu;
 } nflow_tracer_t;
 
 void nflow_tracer_init(nflow_tracer_t *t, const char *log_path);

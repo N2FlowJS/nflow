@@ -22,7 +22,7 @@ typedef int nflow_socklen_t;
 typedef socklen_t nflow_socklen_t;
 #endif
 #include <errno.h>
-#include <pthread.h>
+#include "compat_thread.h"
 #include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -34,7 +34,7 @@ typedef socklen_t nflow_socklen_t;
 
 struct nflow_gateway {
   nflow_config_t cfg;
-  pthread_mutex_t cfg_mu;
+  nflow_mutex_t cfg_mu;
   nflow_cache_t cache;
   nflow_tracer_t tracer;
   nflow_prompt_store_t prompts;
@@ -42,17 +42,17 @@ struct nflow_gateway {
   int listen_fd;
   int64_t started_ms;
   atomic_uint_fast64_t next_req_id;
-  pthread_mutex_t rl_mu;
+  nflow_mutex_t rl_mu;
   int64_t rl_window_sec;
   uint32_t rl_count;
   /* Bounded worker thread pool */
-  pthread_t workers[NFLOW_POOL_WORKERS];
+  nflow_thread_t workers[NFLOW_POOL_WORKERS];
   int q_fds[NFLOW_POOL_QUEUE];
   size_t q_head;
   size_t q_tail;
   size_t q_count;
-  pthread_mutex_t q_mu;
-  pthread_cond_t q_not_empty;
+  nflow_mutex_t q_mu;
+  nflow_cond_t q_not_empty;
   bool pool_stop;
   bool pool_started;
 };
@@ -66,10 +66,10 @@ nflow_status_t nflow_gateway_create(const nflow_config_t *cfg, nflow_gateway_t *
     return NFLOW_ERR_NOMEM;
   }
   gw->cfg = *cfg;
-  pthread_mutex_init(&gw->cfg_mu, NULL);
-  pthread_mutex_init(&gw->rl_mu, NULL);
-  pthread_mutex_init(&gw->q_mu, NULL);
-  pthread_cond_init(&gw->q_not_empty, NULL);
+  nflow_mutex_init(&gw->cfg_mu);
+  nflow_mutex_init(&gw->rl_mu);
+  nflow_mutex_init(&gw->q_mu);
+  nflow_cond_init(&gw->q_not_empty);
   nflow_cache_init(&gw->cache, cfg->cache_max_entries, cfg->cache_ttl_sec);
   nflow_tracer_init(&gw->tracer, cfg->trace_log_path);
   nflow_prompts_init(&gw->prompts);
@@ -90,22 +90,22 @@ void nflow_gateway_destroy(nflow_gateway_t *gw) {
   }
   nflow_gateway_stop(gw);
   if (gw->pool_started) {
-    pthread_mutex_lock(&gw->q_mu);
+    nflow_mutex_lock(&gw->q_mu);
     gw->pool_stop = true;
-    pthread_cond_broadcast(&gw->q_not_empty);
-    pthread_mutex_unlock(&gw->q_mu);
+    nflow_cond_broadcast(&gw->q_not_empty);
+    nflow_mutex_unlock(&gw->q_mu);
     for (size_t i = 0; i < NFLOW_POOL_WORKERS; i++) {
-      pthread_join(gw->workers[i], NULL);
+      nflow_thread_join(gw->workers[i]);
     }
     gw->pool_started = false;
   }
   nflow_cache_destroy(&gw->cache);
   nflow_tracer_destroy(&gw->tracer);
   nflow_prompts_destroy(&gw->prompts);
-  pthread_cond_destroy(&gw->q_not_empty);
-  pthread_mutex_destroy(&gw->q_mu);
-  pthread_mutex_destroy(&gw->rl_mu);
-  pthread_mutex_destroy(&gw->cfg_mu);
+  nflow_cond_destroy(&gw->q_not_empty);
+  nflow_mutex_destroy(&gw->q_mu);
+  nflow_mutex_destroy(&gw->rl_mu);
+  nflow_mutex_destroy(&gw->cfg_mu);
   free(gw);
 }
 
@@ -225,7 +225,7 @@ static void record_usage(const char *resp_body, const nflow_provider_t *p, nflow
 
 static void bump_provider_stat(nflow_gateway_t *gw, const char *name, bool is_err, uint32_t cb_cooldown_sec) {
   int64_t now = nflow_now_ms();
-  pthread_mutex_lock(&gw->cfg_mu);
+  nflow_mutex_lock(&gw->cfg_mu);
   for (size_t i = 0; i < gw->cfg.provider_count; i++) {
     nflow_provider_t *p = &gw->cfg.providers[i];
     if (strcmp(p->name, name) == 0) {
@@ -243,7 +243,7 @@ static void bump_provider_stat(nflow_gateway_t *gw, const char *name, bool is_er
       break;
     }
   }
-  pthread_mutex_unlock(&gw->cfg_mu);
+  nflow_mutex_unlock(&gw->cfg_mu);
 }
 
 static bool allow_rate_limit(nflow_gateway_t *gw, uint32_t rps) {
@@ -252,7 +252,7 @@ static bool allow_rate_limit(nflow_gateway_t *gw, uint32_t rps) {
   }
   int64_t sec = nflow_now_ms() / 1000LL;
   bool ok = true;
-  pthread_mutex_lock(&gw->rl_mu);
+  nflow_mutex_lock(&gw->rl_mu);
   if (sec != gw->rl_window_sec) {
     gw->rl_window_sec = sec;
     gw->rl_count = 0;
@@ -262,7 +262,7 @@ static bool allow_rate_limit(nflow_gateway_t *gw, uint32_t rps) {
   } else {
     gw->rl_count++;
   }
-  pthread_mutex_unlock(&gw->rl_mu);
+  nflow_mutex_unlock(&gw->rl_mu);
   return ok;
 }
 
@@ -278,11 +278,17 @@ static void handle_proxy_chat(
 
   bool req_cache = true;
   (void)nflow_json_get_bool(body, "cache", &req_cache);
+  bool req_stream = false;
+  (void)nflow_json_get_bool(body, "stream", &req_stream);
+  if (req_stream) {
+    req_cache = false;
+  }
+  bool is_chat = strcmp(endpoint, "/v1/chat/completions") == 0;
 
   nflow_config_t cfg_snap;
-  pthread_mutex_lock(&gw->cfg_mu);
+  nflow_mutex_lock(&gw->cfg_mu);
   cfg_snap = gw->cfg;
-  pthread_mutex_unlock(&gw->cfg_mu);
+  nflow_mutex_unlock(&gw->cfg_mu);
 
   const nflow_provider_t *primary = nflow_config_match_provider(&cfg_snap, model);
 
@@ -300,6 +306,44 @@ static void handle_proxy_chat(
     tr.latency_ms = (double)(nflow_now_ms() - t0);
     nflow_tracer_record(&gw->tracer, &tr);
     nflow_http_send_response(client_fd, 502, "Bad Gateway", "application/json", NULL, err, strlen(err));
+    return;
+  }
+
+  /* SSE streaming pass-through: forward upstream chunks with zero buffering. */
+  if (req_stream && is_chat) {
+    char up_path[192];
+    build_upstream_path(primary, "/chat/completions", up_path, sizeof(up_path));
+    uint64_t srid = atomic_fetch_add(&gw->next_req_id, 1);
+    char extra_s[224];
+    snprintf(
+        extra_s,
+        sizeof(extra_s),
+        "X-NFlow-Cache: BYPASS\r\nX-NFlow-Provider: %s\r\nX-Request-Id: req-%llu\r\n",
+        primary->name,
+        (unsigned long long)srid);
+    int scode = 0;
+    nflow_status_t sst = nflow_http_stream_proxy(
+        client_fd,
+        primary->host,
+        primary->port,
+        primary->use_tls,
+        "POST",
+        up_path,
+        primary->api_key,
+        body,
+        body_len,
+        cfg_snap.upstream_timeout_ms > 0 ? (int)cfg_snap.upstream_timeout_ms : 30000,
+        extra_s,
+        &scode);
+    tr.cache_status = NFLOW_CACHE_BYPASS;
+    tr.http_status = sst == NFLOW_OK ? scode : 502;
+    tr.latency_ms = (double)(nflow_now_ms() - t0);
+    bump_provider_stat(gw, primary->name, sst != NFLOW_OK || scode >= 500, cfg_snap.cb_cooldown_sec);
+    nflow_tracer_record(&gw->tracer, &tr);
+    if (sst != NFLOW_OK) {
+      const char *err = "{\"error\":{\"message\":\"Upstream stream unreachable\"}}";
+      nflow_http_send_response(client_fd, 502, "Bad Gateway", "application/json", NULL, err, strlen(err));
+    }
     return;
   }
 
@@ -323,7 +367,6 @@ static void handle_proxy_chat(
   /* Tier 2: semantic cache via nbase (only for chat completions) */
   float *embed_vec = NULL;
   size_t embed_dim = 0;
-  bool is_chat = strcmp(endpoint, "/v1/chat/completions") == 0;
   if (req_cache && is_chat && cfg_snap.enable_semantic_cache && tr.prompt_preview[0] != '\0') {
     embed_vec = (float *)malloc(sizeof(float) * NFLOW_MAX_EMBED_DIM);
     if (embed_vec) {
@@ -376,9 +419,10 @@ static void handle_proxy_chat(
     char up_path[192];
     build_upstream_path(cand, suffix, up_path, sizeof(up_path));
     nflow_http_response_free(&res);
-    st = nflow_http_request(
+    st = nflow_http_request_ex(
         cand->host,
         cand->port,
+        cand->use_tls,
         "POST",
         up_path,
         cand->api_key,
@@ -448,9 +492,9 @@ static void handle_proxy_chat(
 static void handle_stats(nflow_gateway_t *gw, int fd) {
   nflow_stats_t s;
   nflow_tracer_get_stats(&gw->tracer, nflow_cache_count(&gw->cache), &s);
-  pthread_mutex_lock(&gw->cfg_mu);
+  nflow_mutex_lock(&gw->cfg_mu);
   bool sem_on = gw->cfg.enable_semantic_cache;
-  pthread_mutex_unlock(&gw->cfg_mu);
+  nflow_mutex_unlock(&gw->cfg_mu);
   double hit_rate = s.total_requests > 0
                         ? (double)(s.cache_hits_exact + s.cache_hits_semantic) / (double)s.total_requests
                         : 0.0;
@@ -486,9 +530,9 @@ static void handle_stats(nflow_gateway_t *gw, int fd) {
 }
 
 static void handle_config_get(nflow_gateway_t *gw, int fd) {
-  pthread_mutex_lock(&gw->cfg_mu);
+  nflow_mutex_lock(&gw->cfg_mu);
   nflow_config_t c = gw->cfg;
-  pthread_mutex_unlock(&gw->cfg_mu);
+  nflow_mutex_unlock(&gw->cfg_mu);
   char buf[1024];
   int n = snprintf(
       buf,
@@ -513,7 +557,7 @@ static void handle_config_post(nflow_gateway_t *gw, int fd, const char *body) {
   bool b = false;
   double d = 0.0;
   int64_t iv = 0;
-  pthread_mutex_lock(&gw->cfg_mu);
+  nflow_mutex_lock(&gw->cfg_mu);
   if (nflow_json_get_bool(body, "enable_exact_cache", &b)) {
     gw->cfg.enable_exact_cache = b;
   }
@@ -528,16 +572,16 @@ static void handle_config_post(nflow_gateway_t *gw, int fd, const char *body) {
     gw->cache.ttl_sec = (uint32_t)iv;
   }
   (void)nflow_json_get_string(body, "embed_model", gw->cfg.embed_model, sizeof(gw->cfg.embed_model));
-  pthread_mutex_unlock(&gw->cfg_mu);
+  nflow_mutex_unlock(&gw->cfg_mu);
   handle_config_get(gw, fd);
 }
 
 static void handle_providers_get(nflow_gateway_t *gw, int fd) {
-  pthread_mutex_lock(&gw->cfg_mu);
+  nflow_mutex_lock(&gw->cfg_mu);
   size_t count = gw->cfg.provider_count;
   nflow_provider_t snap[NFLOW_MAX_PROVIDERS];
   memcpy(snap, gw->cfg.providers, sizeof(nflow_provider_t) * count);
-  pthread_mutex_unlock(&gw->cfg_mu);
+  nflow_mutex_unlock(&gw->cfg_mu);
 
   char buf[8192];
   size_t off = 0;
@@ -593,9 +637,10 @@ static void handle_providers_post(nflow_gateway_t *gw, int fd, const char *body)
   if (p.base_path[0] == '\0') {
     snprintf(p.base_path, sizeof(p.base_path), "/v1");
   }
-  pthread_mutex_lock(&gw->cfg_mu);
+  p.use_tls = (strncmp(url, "https://", 8) == 0);
+  nflow_mutex_lock(&gw->cfg_mu);
   nflow_status_t st = nflow_config_add_provider(&gw->cfg, &p);
-  pthread_mutex_unlock(&gw->cfg_mu);
+  nflow_mutex_unlock(&gw->cfg_mu);
   if (st != NFLOW_OK) {
     const char *err = "{\"error\":\"provider limit reached\"}";
     nflow_http_send_response(fd, 400, "Bad Request", "application/json", NULL, err, strlen(err));
@@ -607,11 +652,11 @@ static void handle_providers_post(nflow_gateway_t *gw, int fd, const char *body)
 }
 
 static void handle_v1_models(nflow_gateway_t *gw, int fd) {
-  pthread_mutex_lock(&gw->cfg_mu);
+  nflow_mutex_lock(&gw->cfg_mu);
   size_t count = gw->cfg.provider_count;
   nflow_provider_t snap[NFLOW_MAX_PROVIDERS];
   memcpy(snap, gw->cfg.providers, sizeof(nflow_provider_t) * count);
-  pthread_mutex_unlock(&gw->cfg_mu);
+  nflow_mutex_unlock(&gw->cfg_mu);
 
   char buf[4096];
   size_t off = 0;
@@ -756,10 +801,10 @@ static void handle_prompts_post(nflow_gateway_t *gw, int fd, const char *body) {
     nflow_http_send_response(fd, 400, "Bad Request", "application/json", NULL, err, strlen(err));
     return;
   }
-  pthread_mutex_lock(&gw->cfg_mu);
+  nflow_mutex_lock(&gw->cfg_mu);
   char pf[256];
   snprintf(pf, sizeof(pf), "%s", gw->cfg.prompts_file);
-  pthread_mutex_unlock(&gw->cfg_mu);
+  nflow_mutex_unlock(&gw->cfg_mu);
   if (pf[0] != '\0') {
     (void)nflow_prompts_save_file(&gw->prompts, pf);
   }
@@ -781,9 +826,9 @@ static void run_single_eval(nflow_gateway_t *gw, const char *case_json, nflow_ev
   (void)nflow_json_get_string(case_json, "expected_exact", tc.expected_exact, sizeof(tc.expected_exact));
   (void)nflow_json_get_double(case_json, "max_latency_ms", &tc.max_latency_ms);
 
-  pthread_mutex_lock(&gw->cfg_mu);
+  nflow_mutex_lock(&gw->cfg_mu);
   nflow_config_t cfg_snap = gw->cfg;
-  pthread_mutex_unlock(&gw->cfg_mu);
+  nflow_mutex_unlock(&gw->cfg_mu);
   const nflow_provider_t *prov = nflow_config_match_provider(&cfg_snap, tc.model);
 
   char esc_input[2048];
@@ -954,12 +999,12 @@ static void handle_dashboard(int fd) {
 }
 
 static void handle_nbase_status(nflow_gateway_t *gw, int fd) {
-  pthread_mutex_lock(&gw->cfg_mu);
+  nflow_mutex_lock(&gw->cfg_mu);
   char host[128];
   uint16_t port = gw->cfg.nbase_port;
   bool enabled = gw->cfg.enable_semantic_cache;
   snprintf(host, sizeof(host), "%s", gw->cfg.nbase_host);
-  pthread_mutex_unlock(&gw->cfg_mu);
+  nflow_mutex_unlock(&gw->cfg_mu);
 
   nflow_http_response_t res;
   nflow_status_t st = nflow_http_request(host, port, "GET", "/health", NULL, NULL, "application/json", NULL, 0, 1500, &res);
@@ -979,12 +1024,12 @@ static void handle_nbase_status(nflow_gateway_t *gw, int fd) {
 }
 
 static void handle_info(nflow_gateway_t *gw, int fd) {
-  pthread_mutex_lock(&gw->cfg_mu);
+  nflow_mutex_lock(&gw->cfg_mu);
   size_t pcnt = gw->cfg.provider_count;
   bool sem_on = gw->cfg.enable_semantic_cache;
   uint32_t rps = gw->cfg.rate_limit_rps;
   uint32_t cb = gw->cfg.cb_cooldown_sec;
-  pthread_mutex_unlock(&gw->cfg_mu);
+  nflow_mutex_unlock(&gw->cfg_mu);
   int64_t up = (nflow_now_ms() - gw->started_ms) / 1000LL;
   char buf[512];
   int n = snprintf(
@@ -1002,11 +1047,11 @@ static void handle_info(nflow_gateway_t *gw, int fd) {
 }
 
 static void handle_providers_health(nflow_gateway_t *gw, int fd) {
-  pthread_mutex_lock(&gw->cfg_mu);
+  nflow_mutex_lock(&gw->cfg_mu);
   size_t count = gw->cfg.provider_count;
   nflow_provider_t snap[NFLOW_MAX_PROVIDERS];
   memcpy(snap, gw->cfg.providers, sizeof(nflow_provider_t) * count);
-  pthread_mutex_unlock(&gw->cfg_mu);
+  nflow_mutex_unlock(&gw->cfg_mu);
 
   char buf[4096];
   size_t off = 0;
@@ -1040,9 +1085,9 @@ static void handle_providers_health(nflow_gateway_t *gw, int fd) {
 static void handle_providers_save(nflow_gateway_t *gw, int fd, const char *body) {
   char path[256] = "providers.conf";
   (void)nflow_json_get_string(body, "path", path, sizeof(path));
-  pthread_mutex_lock(&gw->cfg_mu);
+  nflow_mutex_lock(&gw->cfg_mu);
   nflow_status_t st = nflow_config_save_file(&gw->cfg, path);
-  pthread_mutex_unlock(&gw->cfg_mu);
+  nflow_mutex_unlock(&gw->cfg_mu);
   if (st == NFLOW_OK) {
     const char *ok = "{\"saved\":true}";
     nflow_http_send_response(fd, 200, "OK", "application/json", NULL, ok, strlen(ok));
@@ -1098,10 +1143,10 @@ static void handle_traces_export(nflow_gateway_t *gw, int fd) {
 
 static void handle_prompt_delete(nflow_gateway_t *gw, int fd, const char *name) {
   size_t removed = nflow_prompts_delete(&gw->prompts, name);
-  pthread_mutex_lock(&gw->cfg_mu);
+  nflow_mutex_lock(&gw->cfg_mu);
   char pf[256];
   snprintf(pf, sizeof(pf), "%s", gw->cfg.prompts_file);
-  pthread_mutex_unlock(&gw->cfg_mu);
+  nflow_mutex_unlock(&gw->cfg_mu);
   if (removed > 0 && pf[0] != '\0') {
     (void)nflow_prompts_save_file(&gw->prompts, pf);
   }
@@ -1116,9 +1161,9 @@ static void handle_prompt_delete(nflow_gateway_t *gw, int fd, const char *name) 
 }
 
 static void handle_providers_delete(nflow_gateway_t *gw, int fd, const char *name) {
-  pthread_mutex_lock(&gw->cfg_mu);
+  nflow_mutex_lock(&gw->cfg_mu);
   nflow_status_t st = nflow_config_remove_provider(&gw->cfg, name);
-  pthread_mutex_unlock(&gw->cfg_mu);
+  nflow_mutex_unlock(&gw->cfg_mu);
   if (st == NFLOW_OK) {
     const char *ok = "{\"deleted\":true}";
     nflow_http_send_response(fd, 200, "OK", "application/json", NULL, ok, strlen(ok));
@@ -1162,11 +1207,11 @@ static void handle_client(nflow_gateway_t *gw, int fd) {
   }
 
   /* Optional API key auth guard */
-  pthread_mutex_lock(&gw->cfg_mu);
+  nflow_mutex_lock(&gw->cfg_mu);
   char expected_key[256];
   uint32_t rps = gw->cfg.rate_limit_rps;
   snprintf(expected_key, sizeof(expected_key), "%s", gw->cfg.api_key);
-  pthread_mutex_unlock(&gw->cfg_mu);
+  nflow_mutex_unlock(&gw->cfg_mu);
   if (expected_key[0] != '\0' && requires_auth(method, path) && strcmp(auth_tok, expected_key) != 0) {
     const char *unauth = "{\"error\":\"unauthorized\"}";
     nflow_http_send_response(fd, 401, "Unauthorized", "application/json", NULL, unauth, strlen(unauth));
@@ -1259,18 +1304,18 @@ static void handle_client(nflow_gateway_t *gw, int fd) {
 static void *pool_worker(void *raw) {
   nflow_gateway_t *gw = (nflow_gateway_t *)raw;
   while (1) {
-    pthread_mutex_lock(&gw->q_mu);
+    nflow_mutex_lock(&gw->q_mu);
     while (gw->q_count == 0 && !gw->pool_stop) {
-      pthread_cond_wait(&gw->q_not_empty, &gw->q_mu);
+      nflow_cond_wait(&gw->q_not_empty, &gw->q_mu);
     }
     if (gw->q_count == 0 && gw->pool_stop) {
-      pthread_mutex_unlock(&gw->q_mu);
+      nflow_mutex_unlock(&gw->q_mu);
       break;
     }
     int cfd = gw->q_fds[gw->q_head];
     gw->q_head = (gw->q_head + 1) % NFLOW_POOL_QUEUE;
     gw->q_count--;
-    pthread_mutex_unlock(&gw->q_mu);
+    nflow_mutex_unlock(&gw->q_mu);
     handle_client(gw, cfd);
   }
   return NULL;
@@ -1307,7 +1352,7 @@ nflow_status_t nflow_gateway_serve(nflow_gateway_t *gw) {
   if (!gw->pool_started) {
     gw->pool_stop = false;
     for (size_t i = 0; i < NFLOW_POOL_WORKERS; i++) {
-      pthread_create(&gw->workers[i], NULL, pool_worker, gw);
+      nflow_thread_create(&gw->workers[i], pool_worker, gw);
     }
     gw->pool_started = true;
   }
@@ -1327,15 +1372,15 @@ nflow_status_t nflow_gateway_serve(nflow_gateway_t *gw) {
       }
       break;
     }
-    pthread_mutex_lock(&gw->q_mu);
+    nflow_mutex_lock(&gw->q_mu);
     if (gw->q_count < NFLOW_POOL_QUEUE) {
       gw->q_fds[gw->q_tail] = cfd;
       gw->q_tail = (gw->q_tail + 1) % NFLOW_POOL_QUEUE;
       gw->q_count++;
-      pthread_cond_signal(&gw->q_not_empty);
-      pthread_mutex_unlock(&gw->q_mu);
+      nflow_cond_signal(&gw->q_not_empty);
+      nflow_mutex_unlock(&gw->q_mu);
     } else {
-      pthread_mutex_unlock(&gw->q_mu);
+      nflow_mutex_unlock(&gw->q_mu);
       const char *busy = "{\"error\":{\"message\":\"server overloaded\"}}";
       nflow_http_send_response(cfd, 503, "Service Unavailable", "application/json", NULL, busy, strlen(busy));
       nflow_close_sock(cfd);

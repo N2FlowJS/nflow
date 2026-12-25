@@ -294,6 +294,7 @@ static void test_config_load_file(void);
 static void test_control_plane_and_fallback(void);
 static void test_auth_and_provider_delete(void);
 static void test_rate_limit_prompts_and_export(void);
+static void test_sse_streaming_proxy(void);
 
 int main(void) {
   printf("nflow v%s C11 test suite\n", NFLOW_VERSION_STR);
@@ -307,6 +308,7 @@ int main(void) {
   RUN_TEST(test_control_plane_and_fallback);
   RUN_TEST(test_auth_and_provider_delete);
   RUN_TEST(test_rate_limit_prompts_and_export);
+  RUN_TEST(test_sse_streaming_proxy);
   printf("Summary: %d passed, 0 failed\n", g_pass);
   return 0;
 }
@@ -557,4 +559,64 @@ static void test_rate_limit_prompts_and_export(void) {
   nflow_gateway_stop(gw);
   pthread_join(gt, NULL);
   nflow_gateway_destroy(gw);
+}
+
+static void *mock_sse_upstream_thread(void *raw) {
+  mock_upstream_t *m = (mock_upstream_t *)raw;
+  int cfd = accept(m->fd, NULL, NULL);
+  if (cfd >= 0) {
+    char method[16], path[128], *body = NULL;
+    size_t blen = 0;
+    if (nflow_http_read_request(cfd, method, sizeof(method), path, sizeof(path), &body, &blen)) {
+      m->hits++;
+      const char *sse =
+          "HTTP/1.1 200 OK\r\n"
+          "Content-Type: text/event-stream\r\n"
+          "Connection: close\r\n\r\n"
+          "data: {\"choices\":[{\"delta\":{\"content\":\"Hel\"}}]}\n\n"
+          "data: {\"choices\":[{\"delta\":{\"content\":\"lo\"}}]}\n\n"
+          "data: [DONE]\n\n";
+      (void)send(cfd, sse, strlen(sse), 0);
+    }
+    free(body);
+    close(cfd);
+  }
+  return NULL;
+}
+
+static void test_sse_streaming_proxy(void) {
+  uint16_t sse_port = 0;
+  mock_upstream_t m = {bind_ephemeral(&sse_port), sse_port, 0};
+  pthread_t st_th;
+  CHECK(pthread_create(&st_th, NULL, mock_sse_upstream_thread, &m) == 0);
+
+  nflow_config_t cfg;
+  nflow_config_init_default(&cfg);
+  cfg.listen_port = 18804;
+  cfg.providers[0].port = sse_port;
+  nflow_gateway_t *gw = NULL;
+  CHECK(nflow_gateway_create(&cfg, &gw) == NFLOW_OK);
+  gw_thread_ctx_t gctx = {gw};
+  pthread_t gt;
+  CHECK(pthread_create(&gt, NULL, gw_thread, &gctx) == 0);
+  struct timespec nap = {0, 50000000L};
+  nanosleep(&nap, NULL);
+
+  const char *req =
+      "{\"model\":\"qwen3:8b\",\"stream\":true,\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}]}";
+  nflow_http_response_t r;
+  CHECK(nflow_http_request(
+            "127.0.0.1", 18804, "POST", "/v1/chat/completions", NULL, NULL, "application/json", req, strlen(req), 2000, &r) == NFLOW_OK);
+  CHECK(r.status_code == 200);
+  CHECK(strstr(r.body, "\"Hel\"") != NULL);
+  CHECK(strstr(r.body, "\"lo\"") != NULL);
+  CHECK(strstr(r.body, "[DONE]") != NULL);
+  nflow_http_response_free(&r);
+
+  nflow_gateway_stop(gw);
+  pthread_join(gt, NULL);
+  nflow_gateway_destroy(gw);
+  pthread_join(st_th, NULL);
+  close(m.fd);
+  CHECK(m.hits == 1);
 }

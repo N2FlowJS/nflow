@@ -7,6 +7,7 @@ set(CMAKE_C_EXTENSIONS OFF)
 
 option(NFLOW_ENABLE_SANITIZERS "Enable ASan + UBSan" OFF)
 option(NFLOW_ENABLE_TSAN "Enable ThreadSanitizer" OFF)
+option(NFLOW_ENABLE_TLS "Enable OpenSSL TLS support for https:// upstreams" OFF)
 option(NFLOW_BUILD_TESTS "Build C11 unit & integration tests" ON)
 
 find_package(Threads REQUIRED)
@@ -43,6 +44,12 @@ if(WIN32)
   target_link_libraries(nflow_static PUBLIC ws2_32)
 else()
   target_link_libraries(nflow_static PUBLIC m)
+endif()
+
+if(NFLOW_ENABLE_TLS)
+  find_package(OpenSSL REQUIRED)
+  target_compile_definitions(nflow_static PUBLIC NFLOW_USE_TLS=1)
+  target_link_libraries(nflow_static PUBLIC OpenSSL::SSL OpenSSL::Crypto)
 endif()
 
 if(NFLOW_ENABLE_SANITIZERS AND NOT MSVC)

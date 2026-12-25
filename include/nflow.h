@@ -43,6 +43,7 @@ typedef struct {
   double cost_per_1k_prompt;
   double cost_per_1k_completion;
   bool is_default;
+  bool use_tls;
   uint64_t req_count;
   uint64_t err_count;
   uint32_t consec_errors;

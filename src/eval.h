@@ -3,12 +3,12 @@
 
 #include "nflow.h"
 
-#include <pthread.h>
+#include "compat_thread.h"
 
 typedef struct {
   nflow_prompt_t prompts[NFLOW_MAX_PROMPTS];
   size_t count;
-  pthread_mutex_t mu;
+  nflow_mutex_t mu;
 } nflow_prompt_store_t;
 
 void nflow_prompts_init(nflow_prompt_store_t *s);

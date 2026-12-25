@@ -14,7 +14,21 @@ typedef struct {
 
 void nflow_http_response_free(nflow_http_response_t *res);
 
-/* Performs a synchronous HTTP/1.1 request using plain POSIX/Winsock sockets. */
+/* Performs a synchronous HTTP/1.1 request using plain POSIX/Winsock sockets (or OpenSSL when NFLOW_USE_TLS=1). */
+nflow_status_t nflow_http_request_ex(
+    const char *host,
+    uint16_t port,
+    bool use_tls,
+    const char *method,
+    const char *path,
+    const char *bearer_token,
+    const char *api_key_header,
+    const char *content_type,
+    const char *body,
+    size_t body_len,
+    int timeout_ms,
+    nflow_http_response_t *out_res);
+
 nflow_status_t nflow_http_request(
     const char *host,
     uint16_t port,
@@ -27,6 +41,21 @@ nflow_status_t nflow_http_request(
     size_t body_len,
     int timeout_ms,
     nflow_http_response_t *out_res);
+
+/* Streams an upstream HTTP/1.1 (or TLS) SSE response directly to client_fd without buffering. */
+nflow_status_t nflow_http_stream_proxy(
+    int client_fd,
+    const char *host,
+    uint16_t port,
+    bool use_tls,
+    const char *method,
+    const char *path,
+    const char *bearer_token,
+    const char *body,
+    size_t body_len,
+    int timeout_ms,
+    const char *extra_headers,
+    int *out_status_code);
 
 /* Reads a single HTTP/1.1 request from a connected socket. Caller frees *out_body. */
 bool nflow_http_read_request_ex(

@@ -3,7 +3,7 @@
 
 #include "nflow.h"
 
-#include <pthread.h>
+#include "compat_thread.h"
 
 typedef struct {
   uint64_t key_hash;
@@ -20,7 +20,7 @@ typedef struct {
   nflow_cache_entry_t entries[NFLOW_MAX_CACHE_ENTRIES];
   size_t max_entries;
   uint32_t ttl_sec;
-  pthread_mutex_t mu;
+  nflow_mutex_t mu;
 } nflow_cache_t;
 
 void nflow_cache_init(nflow_cache_t *c, size_t max_entries, uint32_t ttl_sec);

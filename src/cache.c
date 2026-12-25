@@ -12,34 +12,34 @@ void nflow_cache_init(nflow_cache_t *c, size_t max_entries, uint32_t ttl_sec) {
                        ? max_entries
                        : NFLOW_MAX_CACHE_ENTRIES;
   c->ttl_sec = ttl_sec;
-  pthread_mutex_init(&c->mu, NULL);
+  nflow_mutex_init(&c->mu);
 }
 
 void nflow_cache_destroy(nflow_cache_t *c) {
   nflow_cache_clear(c);
-  pthread_mutex_destroy(&c->mu);
+  nflow_mutex_destroy(&c->mu);
 }
 
 void nflow_cache_clear(nflow_cache_t *c) {
-  pthread_mutex_lock(&c->mu);
+  nflow_mutex_lock(&c->mu);
   for (size_t i = 0; i < NFLOW_MAX_CACHE_ENTRIES; i++) {
     free(c->entries[i].response_body);
     c->entries[i].response_body = NULL;
     c->entries[i].response_len = 0;
     c->entries[i].used = false;
   }
-  pthread_mutex_unlock(&c->mu);
+  nflow_mutex_unlock(&c->mu);
 }
 
 size_t nflow_cache_count(nflow_cache_t *c) {
   size_t count = 0;
-  pthread_mutex_lock(&c->mu);
+  nflow_mutex_lock(&c->mu);
   for (size_t i = 0; i < c->max_entries; i++) {
     if (c->entries[i].used) {
       count++;
     }
   }
-  pthread_mutex_unlock(&c->mu);
+  nflow_mutex_unlock(&c->mu);
   return count;
 }
 
@@ -58,7 +58,7 @@ bool nflow_cache_get_exact(
     char **out_body,
     size_t *out_len) {
   bool hit = false;
-  pthread_mutex_lock(&c->mu);
+  nflow_mutex_lock(&c->mu);
   for (size_t i = 0; i < c->max_entries; i++) {
     nflow_cache_entry_t *e = &c->entries[i];
     if (!e->used) {
@@ -84,7 +84,7 @@ bool nflow_cache_get_exact(
       break;
     }
   }
-  pthread_mutex_unlock(&c->mu);
+  nflow_mutex_unlock(&c->mu);
   return hit;
 }
 
@@ -105,7 +105,7 @@ void nflow_cache_put_exact(
   memcpy(copy, body, body_len);
   copy[body_len] = '\0';
 
-  pthread_mutex_lock(&c->mu);
+  nflow_mutex_lock(&c->mu);
   size_t slot = 0;
   bool found_free = false;
   int64_t oldest = INT64_MAX;
@@ -138,7 +138,7 @@ void nflow_cache_put_exact(
   dst->expires_ms = (c->ttl_sec > 0) ? now_ms + (int64_t)c->ttl_sec * 1000LL : 0;
   dst->hits = 0;
   dst->used = true;
-  pthread_mutex_unlock(&c->mu);
+  nflow_mutex_unlock(&c->mu);
 }
 
 bool nflow_cache_semantic_get(

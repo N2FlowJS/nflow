@@ -9,6 +9,10 @@
 #ifdef _WIN32
 #include <winsock2.h>
 #include <ws2tcpip.h>
+#ifdef _MSC_VER
+#include <BaseTsd.h>
+typedef SSIZE_T ssize_t;
+#endif
 #define close_sock(s) closesocket(s)
 #else
 #include <arpa/inet.h>
@@ -17,6 +21,10 @@
 #include <sys/time.h>
 #include <unistd.h>
 #define close_sock(s) close(s)
+#endif
+#ifdef NFLOW_USE_TLS
+#include <openssl/err.h>
+#include <openssl/ssl.h>
 #endif
 
 void nflow_http_response_free(nflow_http_response_t *res) {
@@ -170,9 +178,99 @@ static char *decode_chunked(const char *src, size_t src_len, size_t *out_len) {
   return dst;
 }
 
-nflow_status_t nflow_http_request(
+typedef struct {
+  int fd;
+#ifdef NFLOW_USE_TLS
+  SSL_CTX *ctx;
+  SSL *ssl;
+#endif
+  bool use_tls;
+} nflow_conn_io_t;
+
+static bool io_open_tls(nflow_conn_io_t *io, int fd, const char *host, bool use_tls) {
+  memset(io, 0, sizeof(*io));
+  io->fd = fd;
+  io->use_tls = use_tls;
+  if (!use_tls) {
+    return true;
+  }
+#ifdef NFLOW_USE_TLS
+  io->ctx = SSL_CTX_new(TLS_client_method());
+  if (!io->ctx) {
+    return false;
+  }
+  (void)SSL_CTX_set_default_verify_paths(io->ctx);
+  SSL_CTX_set_verify(io->ctx, SSL_VERIFY_PEER, NULL);
+  io->ssl = SSL_new(io->ctx);
+  if (!io->ssl) {
+    SSL_CTX_free(io->ctx);
+    io->ctx = NULL;
+    return false;
+  }
+  (void)SSL_set_tlsext_host_name(io->ssl, host);
+  (void)SSL_set_fd(io->ssl, fd);
+  if (SSL_connect(io->ssl) != 1) {
+    SSL_free(io->ssl);
+    SSL_CTX_free(io->ctx);
+    io->ssl = NULL;
+    io->ctx = NULL;
+    return false;
+  }
+  return true;
+#else
+  (void)host;
+  return false;
+#endif
+}
+
+static bool io_send_all(nflow_conn_io_t *io, const char *data, size_t len) {
+#ifdef NFLOW_USE_TLS
+  if (io->use_tls && io->ssl) {
+    size_t sent = 0;
+    while (sent < len) {
+      int n = SSL_write(io->ssl, data + sent, (int)(len - sent));
+      if (n <= 0) {
+        return false;
+      }
+      sent += (size_t)n;
+    }
+    return true;
+  }
+#endif
+  return send_all(io->fd, data, len);
+}
+
+static ssize_t io_recv(nflow_conn_io_t *io, char *buf, size_t cap) {
+#ifdef NFLOW_USE_TLS
+  if (io->use_tls && io->ssl) {
+    return (ssize_t)SSL_read(io->ssl, buf, (int)cap);
+  }
+#endif
+  return recv(io->fd, buf, cap, 0);
+}
+
+static void io_close(nflow_conn_io_t *io) {
+#ifdef NFLOW_USE_TLS
+  if (io->ssl) {
+    SSL_shutdown(io->ssl);
+    SSL_free(io->ssl);
+    io->ssl = NULL;
+  }
+  if (io->ctx) {
+    SSL_CTX_free(io->ctx);
+    io->ctx = NULL;
+  }
+#endif
+  if (io->fd >= 0) {
+    close_sock(io->fd);
+    io->fd = -1;
+  }
+}
+
+nflow_status_t nflow_http_request_ex(
     const char *host,
     uint16_t port,
+    bool use_tls,
     const char *method,
     const char *path,
     const char *bearer_token,
@@ -189,6 +287,11 @@ nflow_status_t nflow_http_request(
 
   int fd = connect_tcp(host, port, timeout_ms);
   if (fd < 0) {
+    return NFLOW_ERR_UPSTREAM;
+  }
+  nflow_conn_io_t io;
+  if (!io_open_tls(&io, fd, host, use_tls)) {
+    close_sock(fd);
     return NFLOW_ERR_UPSTREAM;
   }
 
@@ -208,7 +311,7 @@ nflow_status_t nflow_http_request(
       content_type ? content_type : "application/json",
       body ? body_len : 0);
   if (hlen < 0 || (size_t)hlen >= sizeof(hdr)) {
-    close_sock(fd);
+    io_close(&io);
     return NFLOW_ERR_INVALID;
   }
   size_t off = (size_t)hlen;
@@ -225,14 +328,14 @@ nflow_status_t nflow_http_request(
     }
   }
   if (off + 2 >= sizeof(hdr)) {
-    close_sock(fd);
+    io_close(&io);
     return NFLOW_ERR_INVALID;
   }
   hdr[off++] = '\r';
   hdr[off++] = '\n';
 
-  if (!send_all(fd, hdr, off) || (body && body_len > 0 && !send_all(fd, body, body_len))) {
-    close_sock(fd);
+  if (!io_send_all(&io, hdr, off) || (body && body_len > 0 && !io_send_all(&io, body, body_len))) {
+    io_close(&io);
     return NFLOW_ERR_IO;
   }
 
@@ -240,7 +343,7 @@ nflow_status_t nflow_http_request(
   size_t len = 0;
   char *raw = (char *)malloc(cap);
   if (!raw) {
-    close_sock(fd);
+    io_close(&io);
     return NFLOW_ERR_NOMEM;
   }
   while (1) {
@@ -252,20 +355,20 @@ nflow_status_t nflow_http_request(
       char *tmp = (char *)realloc(raw, ncap);
       if (!tmp) {
         free(raw);
-        close_sock(fd);
+        io_close(&io);
         return NFLOW_ERR_NOMEM;
       }
       raw = tmp;
       cap = ncap;
     }
-    ssize_t n = recv(fd, raw + len, cap - len - 1, 0);
+    ssize_t n = io_recv(&io, raw + len, cap - len - 1);
     if (n <= 0) {
       break;
     }
     len += (size_t)n;
   }
   raw[len] = '\0';
-  close_sock(fd);
+  io_close(&io);
 
   char *sep = strstr(raw, "\r\n\r\n");
   if (!sep) {
@@ -291,6 +394,144 @@ nflow_status_t nflow_http_request(
   if (!out_res->body) {
     return NFLOW_ERR_NOMEM;
   }
+  return NFLOW_OK;
+}
+
+nflow_status_t nflow_http_request(
+    const char *host,
+    uint16_t port,
+    const char *method,
+    const char *path,
+    const char *bearer_token,
+    const char *api_key_header,
+    const char *content_type,
+    const char *body,
+    size_t body_len,
+    int timeout_ms,
+    nflow_http_response_t *out_res) {
+  return nflow_http_request_ex(
+      host, port, false, method, path, bearer_token, api_key_header, content_type, body, body_len, timeout_ms, out_res);
+}
+
+nflow_status_t nflow_http_stream_proxy(
+    int client_fd,
+    const char *host,
+    uint16_t port,
+    bool use_tls,
+    const char *method,
+    const char *path,
+    const char *bearer_token,
+    const char *body,
+    size_t body_len,
+    int timeout_ms,
+    const char *extra_headers,
+    int *out_status_code) {
+  if (out_status_code) {
+    *out_status_code = 0;
+  }
+  int fd = connect_tcp(host, port, timeout_ms);
+  if (fd < 0) {
+    return NFLOW_ERR_UPSTREAM;
+  }
+  nflow_conn_io_t io;
+  if (!io_open_tls(&io, fd, host, use_tls)) {
+    close_sock(fd);
+    return NFLOW_ERR_UPSTREAM;
+  }
+  char req_hdr[2048];
+  int hlen = snprintf(
+      req_hdr,
+      sizeof(req_hdr),
+      "%s %s HTTP/1.1\r\n"
+      "Host: %s:%u\r\n"
+      "Connection: close\r\n"
+      "Accept: text/event-stream\r\n"
+      "Content-Type: application/json\r\n"
+      "Content-Length: %zu\r\n",
+      method,
+      path,
+      host,
+      (unsigned int)port,
+      body ? body_len : 0);
+  if (hlen < 0 || (size_t)hlen >= sizeof(req_hdr)) {
+    io_close(&io);
+    return NFLOW_ERR_INVALID;
+  }
+  size_t off = (size_t)hlen;
+  if (bearer_token && bearer_token[0] != '\0') {
+    int n = snprintf(req_hdr + off, sizeof(req_hdr) - off, "Authorization: Bearer %s\r\n", bearer_token);
+    if (n > 0 && (size_t)n < sizeof(req_hdr) - off) {
+      off += (size_t)n;
+    }
+  }
+  if (off + 2 >= sizeof(req_hdr)) {
+    io_close(&io);
+    return NFLOW_ERR_INVALID;
+  }
+  req_hdr[off++] = '\r';
+  req_hdr[off++] = '\n';
+  if (!io_send_all(&io, req_hdr, off) || (body && body_len > 0 && !io_send_all(&io, body, body_len))) {
+    io_close(&io);
+    return NFLOW_ERR_IO;
+  }
+
+  /* Read upstream headers first, then forward chunks immediately with zero buffering. */
+  char hbuf[4096];
+  size_t hused = 0;
+  char *sep = NULL;
+  while (hused + 1 < sizeof(hbuf)) {
+    ssize_t n = io_recv(&io, hbuf + hused, sizeof(hbuf) - hused - 1);
+    if (n <= 0) {
+      io_close(&io);
+      return NFLOW_ERR_UPSTREAM;
+    }
+    hused += (size_t)n;
+    hbuf[hused] = '\0';
+    sep = strstr(hbuf, "\r\n\r\n");
+    if (sep) {
+      break;
+    }
+  }
+  if (!sep) {
+    io_close(&io);
+    return NFLOW_ERR_UPSTREAM;
+  }
+  int status = parse_status_code(hbuf);
+  if (out_status_code) {
+    *out_status_code = status;
+  }
+  char out_hdr[1024];
+  int ohlen = snprintf(
+      out_hdr,
+      sizeof(out_hdr),
+      "HTTP/1.1 %d %s\r\n"
+      "Content-Type: text/event-stream; charset=utf-8\r\n"
+      "Cache-Control: no-cache\r\n"
+      "Access-Control-Allow-Origin: *\r\n"
+      "Access-Control-Expose-Headers: X-NFlow-Cache, X-NFlow-Provider, X-Request-Id\r\n"
+      "%s"
+      "Connection: close\r\n\r\n",
+      status > 0 ? status : 200,
+      status == 200 ? "OK" : "Upstream",
+      extra_headers ? extra_headers : "");
+  if (ohlen > 0) {
+    (void)send_all(client_fd, out_hdr, (size_t)ohlen);
+  }
+  size_t after_off = (size_t)(sep + 4 - hbuf);
+  if (hused > after_off) {
+    (void)send_all(client_fd, hbuf + after_off, hused - after_off);
+  }
+  char chunk[4096];
+  while (1) {
+    ssize_t n = io_recv(&io, chunk, sizeof(chunk));
+    if (n <= 0) {
+      break;
+    }
+    if (!send_all(client_fd, chunk, (size_t)n)) {
+      break;
+    }
+  }
+  io_close(&io);
   return NFLOW_OK;
 }
 

@@ -225,6 +225,7 @@ nflow_status_t nflow_config_load_file(nflow_config_t *cfg, const char *path) {
             fields[2], prov.host, sizeof(prov.host), &prov.port, prov.base_path, sizeof(prov.base_path))) {
       continue;
     }
+    prov.use_tls = (strncmp(fields[2], "https://", 8) == 0);
     if (prov.base_path[0] == '\0') {
       snprintf(prov.base_path, sizeof(prov.base_path), "/v1");
     }
