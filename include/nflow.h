@@ -64,12 +64,15 @@ typedef struct {
   nflow_provider_t providers[NFLOW_MAX_PROVIDERS];
   size_t provider_count;
   char trace_log_path[256];
+  char storage_db_path[256];
   char prompts_file[256];
   char api_key[256];
   char embed_model[64];
   uint32_t upstream_timeout_ms;
   uint32_t rate_limit_rps;
   uint32_t cb_cooldown_sec;
+  double daily_budget_usd;
+  bool enable_pii_redact;
 } nflow_config_t;
 
 typedef struct {

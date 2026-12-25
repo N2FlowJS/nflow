@@ -3,6 +3,8 @@
 #include "eval.h"
 #include "http.h"
 #include "json.h"
+#include "redact.h"
+#include "storage.h"
 #include "trace.h"
 
 #include <arpa/inet.h>
@@ -295,6 +297,7 @@ static void test_control_plane_and_fallback(void);
 static void test_auth_and_provider_delete(void);
 static void test_rate_limit_prompts_and_export(void);
 static void test_sse_streaming_proxy(void);
+static void test_m3_redact_storage_and_compare(void);
 
 int main(void) {
   printf("nflow v%s C11 test suite\n", NFLOW_VERSION_STR);
@@ -309,6 +312,7 @@ int main(void) {
   RUN_TEST(test_auth_and_provider_delete);
   RUN_TEST(test_rate_limit_prompts_and_export);
   RUN_TEST(test_sse_streaming_proxy);
+  RUN_TEST(test_m3_redact_storage_and_compare);
   printf("Summary: %d passed, 0 failed\n", g_pass);
   return 0;
 }
@@ -619,4 +623,67 @@ static void test_sse_streaming_proxy(void) {
   pthread_join(st_th, NULL);
   close(m.fd);
   CHECK(m.hits == 1);
+}
+
+static void test_m3_redact_storage_and_compare(void) {
+  /* PII & secret redaction */
+  char out[256];
+  nflow_redact_pii(
+      "Contact alice@example.com with Bearer tok_12345 or sk-abcdef123456 phone 0901234567",
+      out,
+      sizeof(out));
+  CHECK(strstr(out, "alice@example.com") == NULL);
+  CHECK(strstr(out, "sk-abcdef123456") == NULL);
+  CHECK(strstr(out, "tok_12345") == NULL);
+  CHECK(strstr(out, "0901234567") == NULL);
+  CHECK(strstr(out, "[REDACTED_EMAIL]") != NULL);
+  CHECK(strstr(out, "[REDACTED_KEY]") != NULL);
+  CHECK(strstr(out, "[REDACTED_NUM]") != NULL);
+
+#ifdef NFLOW_USE_SQLITE
+  /* SQLite/WAL persistent trace storage roundtrip */
+  const char *dbp = "/tmp/test_nflow_m3.db";
+  remove(dbp);
+  nflow_storage_t *st = NULL;
+  CHECK(nflow_storage_open(dbp, &st) == NFLOW_OK);
+  CHECK(nflow_storage_is_enabled(st));
+  nflow_trace_t tr;
+  memset(&tr, 0, sizeof(tr));
+  tr.timestamp_ms = 123456;
+  snprintf(tr.model, sizeof(tr.model), "qwen3:8b");
+  tr.http_status = 200;
+  nflow_storage_save_trace(st, &tr);
+  CHECK(nflow_storage_trace_count(st) == 1);
+  nflow_storage_close(st);
+  remove(dbp);
+  remove("/tmp/test_nflow_m3.db-wal");
+  remove("/tmp/test_nflow_m3.db-shm");
+#endif
+
+  /* A/B eval compare endpoint smoke */
+  nflow_config_t cfg;
+  nflow_config_init_default(&cfg);
+  cfg.listen_port = 18805;
+  nflow_gateway_t *gw = NULL;
+  CHECK(nflow_gateway_create(&cfg, &gw) == NFLOW_OK);
+  gw_thread_ctx_t gctx = {gw};
+  nflow_thread_t gt;
+  CHECK(nflow_thread_create(&gt, gw_thread, &gctx) == 0);
+  struct timespec nap = {0, 50000000L};
+  nanosleep(&nap, NULL);
+
+  const char *cmp_body = "{\"model_a\":\"m1\",\"model_b\":\"m2\",\"input\":\"hi\",\"expected_contains\":\"ok\"}";
+  nflow_http_response_t r;
+  CHECK(nflow_http_request(
+            "127.0.0.1", 18805, "POST", "/api/evals/compare", NULL, NULL, "application/json", cmp_body, strlen(cmp_body), 2000, &r) == NFLOW_OK);
+  CHECK(r.status_code == 200 && strstr(r.body, "\"winner\":") != NULL);
+  nflow_http_response_free(&r);
+
+  CHECK(nflow_http_request("127.0.0.1", 18805, "GET", "/api/stats", NULL, NULL, "application/json", NULL, 0, 2000, &r) == NFLOW_OK);
+  CHECK(r.status_code == 200 && strstr(r.body, "\"pii_redact_enabled\":true") != NULL);
+  nflow_http_response_free(&r);
+
+  nflow_gateway_stop(gw);
+  nflow_thread_join(gt);
+  nflow_gateway_destroy(gw);
 }

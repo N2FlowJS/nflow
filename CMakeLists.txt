@@ -8,6 +8,7 @@ set(CMAKE_C_EXTENSIONS OFF)
 option(NFLOW_ENABLE_SANITIZERS "Enable ASan + UBSan" OFF)
 option(NFLOW_ENABLE_TSAN "Enable ThreadSanitizer" OFF)
 option(NFLOW_ENABLE_TLS "Enable OpenSSL TLS support for https:// upstreams" OFF)
+option(NFLOW_ENABLE_SQLITE "Enable optional SQLite/WAL persistent trace storage" OFF)
 option(NFLOW_BUILD_TESTS "Build C11 unit & integration tests" ON)
 
 find_package(Threads REQUIRED)
@@ -32,6 +33,8 @@ set(NFLOW_SOURCES
   src/cache.c
   src/trace.c
   src/eval.c
+  src/redact.c
+  src/storage.c
   src/gateway.c
 )
 
@@ -50,6 +53,12 @@ if(NFLOW_ENABLE_TLS)
   find_package(OpenSSL REQUIRED)
   target_compile_definitions(nflow_static PUBLIC NFLOW_USE_TLS=1)
   target_link_libraries(nflow_static PUBLIC OpenSSL::SSL OpenSSL::Crypto)
+endif()
+
+if(NFLOW_ENABLE_SQLITE)
+  find_package(SQLite3 REQUIRED)
+  target_compile_definitions(nflow_static PUBLIC NFLOW_USE_SQLITE=1)
+  target_link_libraries(nflow_static PUBLIC SQLite::SQLite3)
 endif()
 
 if(NFLOW_ENABLE_SANITIZERS AND NOT MSVC)

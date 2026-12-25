@@ -66,6 +66,8 @@ void nflow_config_init_default(nflow_config_t *cfg) {
   cfg->upstream_timeout_ms = 30000;
   cfg->rate_limit_rps = 0;
   cfg->cb_cooldown_sec = 30;
+  cfg->daily_budget_usd = 0.0;
+  cfg->enable_pii_redact = true;
   strncpy(cfg->embed_model, "qwen3-embedding:0.6b", sizeof(cfg->embed_model) - 1);
 
   nflow_provider_t ollama;
@@ -176,6 +178,14 @@ nflow_status_t nflow_config_load_env(nflow_config_t *cfg) {
   const char *pf = getenv("NFLOW_PROMPTS_FILE");
   if (pf && pf[0] != '\0') {
     snprintf(cfg->prompts_file, sizeof(cfg->prompts_file), "%s", pf);
+  }
+  const char *dbp = getenv("NFLOW_DB_PATH");
+  if (dbp && dbp[0] != '\0') {
+    snprintf(cfg->storage_db_path, sizeof(cfg->storage_db_path), "%s", dbp);
+  }
+  const char *bdg = getenv("NFLOW_DAILY_BUDGET_USD");
+  if (bdg && strtod(bdg, NULL) > 0.0) {
+    cfg->daily_budget_usd = strtod(bdg, NULL);
   }
   return NFLOW_OK;
 }

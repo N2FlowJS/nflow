@@ -21,11 +21,11 @@ This roadmap defines the **4 major milestones** for `nflow` (Pure C11 AI Gateway
 - [x] **SSE Streaming proxy** (`"stream": true` zero-buffer chunk pass-through + loopback test)
 - [x] **TLS upstream support** (optional OpenSSL via `-DNFLOW_ENABLE_TLS=ON` for `https://` OpenAI/Gemini endpoints)
 
-## Milestone 3 — Enterprise Eval & Cost Control
-- [ ] **Persistent SQLite/WAL storage** for traces, eval run history, and daily cost rollups
-- [ ] **Prompt A/B comparison & regression diff** (run same eval dataset across prompt v1 vs v2 and compare pass-rate & latency)
-- [ ] **Budget guardrails** (daily USD/token cap per API key/tenant, hard reject or downgrade to local Ollama model)
-- [ ] **Structured PII/secret redaction** before writing traces or caching responses
+## Milestone 3 — Enterprise Eval & Cost Control ✅ (DONE)
+- [x] **Persistent trace storage on `nbase` + optional SQLite/WAL** (`nflow_storage_save_trace_nbase` searchable in `nbase Studio`, plus `-DNFLOW_ENABLE_SQLITE=ON`)
+- [x] **Prompt/Model A/B comparison** (`POST /api/evals/compare` side-by-side `winner`, `delta_ms`, `passed`)
+- [x] **Budget guardrails** (`--daily-budget-usd` daily UTC spend cap returning `402 Payment Required` when exceeded)
+- [x] **Structured PII/secret redaction** (`nflow_redact_pii` masking emails, `sk-`/`AIza`/`ghp_` keys, `Bearer` tokens, phone/card numbers before tracing)
 
 ## Milestone 4 — Ecosystem, Packaging & Releases
 - [ ] **GitHub Release automation** (versioned Linux + Windows binaries + SHA256 checksums + systemd/Windows service installer)

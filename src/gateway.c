@@ -4,6 +4,8 @@
 #include "eval.h"
 #include "http.h"
 #include "json.h"
+#include "redact.h"
+#include "storage.h"
 #include "trace.h"
 
 #ifdef _WIN32
@@ -38,6 +40,7 @@ struct nflow_gateway {
   nflow_cache_t cache;
   nflow_tracer_t tracer;
   nflow_prompt_store_t prompts;
+  nflow_storage_t *storage;
   atomic_bool running;
   int listen_fd;
   int64_t started_ms;
@@ -45,6 +48,8 @@ struct nflow_gateway {
   nflow_mutex_t rl_mu;
   int64_t rl_window_sec;
   uint32_t rl_count;
+  int64_t spend_day_utc;
+  double daily_spend_usd;
   /* Bounded worker thread pool */
   nflow_thread_t workers[NFLOW_POOL_WORKERS];
   int q_fds[NFLOW_POOL_QUEUE];
@@ -76,6 +81,9 @@ nflow_status_t nflow_gateway_create(const nflow_config_t *cfg, nflow_gateway_t *
   if (cfg->prompts_file[0] != '\0') {
     (void)nflow_prompts_load_file(&gw->prompts, cfg->prompts_file);
   }
+  if (cfg->storage_db_path[0] != '\0') {
+    (void)nflow_storage_open(cfg->storage_db_path, &gw->storage);
+  }
   atomic_init(&gw->running, false);
   atomic_init(&gw->next_req_id, 1);
   gw->listen_fd = -1;
@@ -102,6 +110,7 @@ void nflow_gateway_destroy(nflow_gateway_t *gw) {
   nflow_cache_destroy(&gw->cache);
   nflow_tracer_destroy(&gw->tracer);
   nflow_prompts_destroy(&gw->prompts);
+  nflow_storage_close(gw->storage);
   nflow_cond_destroy(&gw->q_not_empty);
   nflow_mutex_destroy(&gw->q_mu);
   nflow_mutex_destroy(&gw->rl_mu);
@@ -299,6 +308,35 @@ static void handle_proxy_chat(
   snprintf(tr.model, sizeof(tr.model), "%s", model);
   snprintf(tr.provider, sizeof(tr.provider), "%s", primary ? primary->name : "none");
   (void)nflow_json_extract_last_content(body, tr.prompt_preview, sizeof(tr.prompt_preview));
+  if (cfg_snap.enable_pii_redact && tr.prompt_preview[0] != '\0') {
+    char redacted[sizeof(tr.prompt_preview)];
+    nflow_redact_pii(tr.prompt_preview, redacted, sizeof(redacted));
+    snprintf(tr.prompt_preview, sizeof(tr.prompt_preview), "%s", redacted);
+  }
+
+  /* Budget guardrail: reject paid requests with 402 when daily cap is reached. */
+  if (cfg_snap.daily_budget_usd > 0.0 && primary && primary->cost_per_1k_prompt > 0.0) {
+    int64_t day = nflow_now_ms() / 86400000LL;
+    bool over = false;
+    nflow_mutex_lock(&gw->rl_mu);
+    if (day != gw->spend_day_utc) {
+      gw->spend_day_utc = day;
+      gw->daily_spend_usd = 0.0;
+    }
+    if (gw->daily_spend_usd >= cfg_snap.daily_budget_usd) {
+      over = true;
+    }
+    nflow_mutex_unlock(&gw->rl_mu);
+    if (over) {
+      const char *berr = "{\"error\":{\"message\":\"daily budget exceeded\"}}";
+      tr.http_status = 402;
+      tr.latency_ms = (double)(nflow_now_ms() - t0);
+      nflow_tracer_record(&gw->tracer, &tr);
+      nflow_storage_save_trace(gw->storage, &tr);
+      nflow_http_send_response(client_fd, 402, "Payment Required", "application/json", NULL, berr, strlen(berr));
+      return;
+    }
+  }
 
   if (!primary) {
     const char *err = "{\"error\":{\"message\":\"No upstream provider configured\"}}";
@@ -467,7 +505,22 @@ static void handle_proxy_chat(
     }
   }
   free(embed_vec);
+  if (tr.est_cost_usd > 0.0) {
+    int64_t day = nflow_now_ms() / 86400000LL;
+    nflow_mutex_lock(&gw->rl_mu);
+    if (day != gw->spend_day_utc) {
+      gw->spend_day_utc = day;
+      gw->daily_spend_usd = 0.0;
+    }
+    gw->daily_spend_usd += tr.est_cost_usd;
+    nflow_mutex_unlock(&gw->rl_mu);
+  }
   nflow_tracer_record(&gw->tracer, &tr);
+  nflow_storage_save_trace(gw->storage, &tr);
+  if (cfg_snap.enable_semantic_cache) {
+    uint64_t tid = atomic_fetch_add(&gw->next_req_id, 1);
+    nflow_storage_save_trace_nbase(&cfg_snap, tid, &tr);
+  }
 
   char extra[224];
   uint64_t rid = atomic_fetch_add(&gw->next_req_id, 1);
@@ -494,12 +547,18 @@ static void handle_stats(nflow_gateway_t *gw, int fd) {
   nflow_tracer_get_stats(&gw->tracer, nflow_cache_count(&gw->cache), &s);
   nflow_mutex_lock(&gw->cfg_mu);
   bool sem_on = gw->cfg.enable_semantic_cache;
+  double budget = gw->cfg.daily_budget_usd;
+  bool pii_on = gw->cfg.enable_pii_redact;
   nflow_mutex_unlock(&gw->cfg_mu);
+  nflow_mutex_lock(&gw->rl_mu);
+  double daily_spend = gw->daily_spend_usd;
+  nflow_mutex_unlock(&gw->rl_mu);
+  bool sql_on = nflow_storage_is_enabled(gw->storage);
   double hit_rate = s.total_requests > 0
                         ? (double)(s.cache_hits_exact + s.cache_hits_semantic) / (double)s.total_requests
                         : 0.0;
   int64_t uptime_sec = (nflow_now_ms() - gw->started_ms) / 1000LL;
-  char buf[1280];
+  char buf[1536];
   int n = snprintf(
       buf,
       sizeof(buf),
@@ -507,8 +566,10 @@ static void handle_stats(nflow_gateway_t *gw, int fd) {
       "\"cache_hits_semantic\":%llu,\"cache_misses\":%llu,\"cache_hit_rate\":%.4f,"
       "\"upstream_errors\":%llu,\"rate_limited\":%llu,"
       "\"total_prompt_tokens\":%llu,\"total_completion_tokens\":%llu,"
-      "\"total_cost_usd\":%.6f,\"avg_latency_ms\":%.3f,\"p95_latency_ms\":%.3f,"
-      "\"cache_entries\":%zu,\"trace_count\":%zu,\"semantic_cache_enabled\":%s}",
+      "\"total_cost_usd\":%.6f,\"daily_spend_usd\":%.6f,\"daily_budget_usd\":%.6f,"
+      "\"avg_latency_ms\":%.3f,\"p95_latency_ms\":%.3f,"
+      "\"cache_entries\":%zu,\"trace_count\":%zu,\"semantic_cache_enabled\":%s,"
+      "\"pii_redact_enabled\":%s,\"sqlite_enabled\":%s}",
       NFLOW_VERSION_STR,
       (long long)(uptime_sec > 0 ? uptime_sec : 0),
       (unsigned long long)s.total_requests,
@@ -521,11 +582,15 @@ static void handle_stats(nflow_gateway_t *gw, int fd) {
       (unsigned long long)s.total_prompt_tokens,
       (unsigned long long)s.total_completion_tokens,
       s.total_cost_usd,
+      daily_spend,
+      budget,
       s.avg_latency_ms,
       s.p95_latency_ms,
       s.cache_entries,
       s.trace_count,
-      sem_on ? "true" : "false");
+      sem_on ? "true" : "false",
+      pii_on ? "true" : "false",
+      sql_on ? "true" : "false");
   nflow_http_send_response(fd, 200, "OK", "application/json", NULL, buf, (size_t)n);
 }
 
@@ -868,6 +933,51 @@ static void run_single_eval(nflow_gateway_t *gw, const char *case_json, nflow_ev
   }
   nflow_eval_grade(&tc, st == NFLOW_OK ? up.status_code : 502, lat, NFLOW_CACHE_BYPASS, content, er);
   nflow_http_response_free(&up);
+}
+
+static void handle_eval_compare(nflow_gateway_t *gw, int fd, const char *body) {
+  char model_a[64] = "default";
+  char model_b[64] = "default";
+  char input[1024] = {0};
+  char exp[256] = {0};
+  (void)nflow_json_get_string(body, "model_a", model_a, sizeof(model_a));
+  (void)nflow_json_get_string(body, "model_b", model_b, sizeof(model_b));
+  (void)nflow_json_get_string(body, "input", input, sizeof(input));
+  (void)nflow_json_get_string(body, "expected_contains", exp, sizeof(exp));
+
+  char esc_in[1280], esc_exp[320];
+  nflow_json_escape(input, esc_in, sizeof(esc_in));
+  nflow_json_escape(exp, esc_exp, sizeof(esc_exp));
+  char ca[2048], cb[2048];
+  snprintf(ca, sizeof(ca), "{\"case_id\":\"A\",\"model\":\"%s\",\"input\":\"%s\",\"expected_contains\":\"%s\"}", model_a, esc_in, esc_exp);
+  snprintf(cb, sizeof(cb), "{\"case_id\":\"B\",\"model\":\"%s\",\"input\":\"%s\",\"expected_contains\":\"%s\"}", model_b, esc_in, esc_exp);
+
+  nflow_eval_result_t ea, eb;
+  run_single_eval(gw, ca, &ea);
+  run_single_eval(gw, cb, &eb);
+  const char *winner = "tie";
+  if (ea.passed && !eb.passed) winner = "A";
+  else if (!ea.passed && eb.passed) winner = "B";
+  else if (ea.passed == eb.passed) {
+    if (ea.latency_ms + 0.5 < eb.latency_ms) winner = "A";
+    else if (eb.latency_ms + 0.5 < ea.latency_ms) winner = "B";
+  }
+  char resp[1024];
+  int n = snprintf(
+      resp,
+      sizeof(resp),
+      "{\"winner\":\"%s\",\"delta_ms\":%.3f,"
+      "\"a\":{\"model\":\"%s\",\"passed\":%s,\"latency_ms\":%.3f},"
+      "\"b\":{\"model\":\"%s\",\"passed\":%s,\"latency_ms\":%.3f}}",
+      winner,
+      eb.latency_ms - ea.latency_ms,
+      model_a,
+      ea.passed ? "true" : "false",
+      ea.latency_ms,
+      model_b,
+      eb.passed ? "true" : "false",
+      eb.latency_ms);
+  nflow_http_send_response(fd, 200, "OK", "application/json", NULL, resp, (size_t)n);
 }
 
 static void handle_eval_run(nflow_gateway_t *gw, int fd, const char *body) {
@@ -1280,6 +1390,8 @@ static void handle_client(nflow_gateway_t *gw, int fd) {
     handle_prompts_post(gw, fd, body ? body : "");
   } else if (strcmp(method, "POST") == 0 && strcmp(path, "/api/evals/run") == 0) {
     handle_eval_run(gw, fd, body ? body : "");
+  } else if (strcmp(method, "POST") == 0 && strcmp(path, "/api/evals/compare") == 0) {
+    handle_eval_compare(gw, fd, body ? body : "");
   } else if (strcmp(method, "POST") == 0 && strcmp(path, "/api/evals/batch") == 0) {
     handle_eval_batch(gw, fd, body ? body : "");
   } else if (strcmp(method, "POST") == 0 && strcmp(path, "/api/cache/clear") == 0) {

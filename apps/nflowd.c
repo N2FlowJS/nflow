@@ -33,6 +33,9 @@ static void print_usage(const char *prog) {
       "  --cache-ttl <sec>           Exact cache TTL in seconds (default: 3600)\n"
       "  --cache-max <n>             Max exact cache entries (default: 256)\n"
       "  --prompts-file <path>       Load/persist prompt registry to TSV file\n"
+      "  --db-path <path>            SQLite WAL trace DB (when built with NFLOW_ENABLE_SQLITE)\n"
+      "  --daily-budget-usd <f>      Daily spend cap in USD (0 = unlimited)\n"
+      "  --no-pii-redact             Disable PII/secret redaction in traces\n"
       "  --rate-limit <rps>          Max requests/sec on /v1/* (0 = unlimited)\n"
       "  --timeout-ms <ms>           Upstream HTTP timeout (default: 30000)\n"
       "  --cb-cooldown <sec>         Circuit breaker cooldown (default: 30)\n"
@@ -88,6 +91,12 @@ int main(int argc, char **argv) {
       cfg.cache_max_entries = (uint32_t)atoi(argv[++i]);
     } else if (strcmp(argv[i], "--prompts-file") == 0 && i + 1 < argc) {
       snprintf(cfg.prompts_file, sizeof(cfg.prompts_file), "%s", argv[++i]);
+    } else if (strcmp(argv[i], "--db-path") == 0 && i + 1 < argc) {
+      snprintf(cfg.storage_db_path, sizeof(cfg.storage_db_path), "%s", argv[++i]);
+    } else if (strcmp(argv[i], "--daily-budget-usd") == 0 && i + 1 < argc) {
+      cfg.daily_budget_usd = strtod(argv[++i], NULL);
+    } else if (strcmp(argv[i], "--no-pii-redact") == 0) {
+      cfg.enable_pii_redact = false;
     } else if (strcmp(argv[i], "--rate-limit") == 0 && i + 1 < argc) {
       cfg.rate_limit_rps = (uint32_t)atoi(argv[++i]);
     } else if (strcmp(argv[i], "--timeout-ms") == 0 && i + 1 < argc) {
