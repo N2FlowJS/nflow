@@ -34,3 +34,14 @@ jobs:
         run: cmake --build build -j
       - name: Test
         run: ctest --test-dir build -V --output-on-failure
+
+  windows-build:
+    name: Windows MSVC (nflowd.exe)
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: cmake -S . -B build -DNFLOW_BUILD_TESTS=OFF
+      - name: Build
+        run: cmake --build build --config Release -j

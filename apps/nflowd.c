@@ -1,6 +1,9 @@
 #include "nflow.h"
 #include "http.h"
 
+#ifdef _WIN32
+#include <winsock2.h>
+#endif
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -42,6 +45,10 @@ static void print_usage(const char *prog) {
 }
 
 int main(int argc, char **argv) {
+#ifdef _WIN32
+  WSADATA wsa;
+  (void)WSAStartup(MAKEWORD(2, 2), &wsa);
+#endif
   nflow_config_t cfg;
   nflow_config_init_default(&cfg);
   (void)nflow_config_load_env(&cfg);
@@ -124,5 +131,8 @@ int main(int argc, char **argv) {
   st = nflow_gateway_serve(g_gw);
   nflow_gateway_destroy(g_gw);
   g_gw = NULL;
+#ifdef _WIN32
+  WSACleanup();
+#endif
   return st == NFLOW_OK ? 0 : 1;
 }

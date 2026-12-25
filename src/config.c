@@ -4,7 +4,11 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef _WIN32
+#include <windows.h>
+#else
 #include <time.h>
+#endif
 
 const char *nflow_cache_status_str(nflow_cache_status_t st) {
   switch (st) {
@@ -21,9 +25,18 @@ const char *nflow_cache_status_str(nflow_cache_status_t st) {
 }
 
 int64_t nflow_now_ms(void) {
+#ifdef _WIN32
+  FILETIME ft;
+  GetSystemTimeAsFileTime(&ft);
+  ULARGE_INTEGER ui;
+  ui.LowPart = ft.dwLowDateTime;
+  ui.HighPart = ft.dwHighDateTime;
+  return (int64_t)((ui.QuadPart - 116444736000000000ULL) / 10000ULL);
+#else
   struct timespec ts;
   clock_gettime(CLOCK_REALTIME, &ts);
   return (int64_t)ts.tv_sec * 1000LL + (int64_t)(ts.tv_nsec / 1000000L);
+#endif
 }
 
 uint64_t nflow_fnv1a64(const void *data, size_t len) {

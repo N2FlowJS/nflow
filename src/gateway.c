@@ -6,18 +6,31 @@
 #include "json.h"
 #include "trace.h"
 
+#ifdef _WIN32
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#define nflow_close_sock(s) closesocket(s)
+#define nflow_shutdown_sock(s) shutdown(s, SD_BOTH)
+typedef int nflow_socklen_t;
+#else
 #include <arpa/inet.h>
-#include <errno.h>
 #include <netinet/in.h>
+#include <sys/socket.h>
+#include <unistd.h>
+#define nflow_close_sock(s) close(s)
+#define nflow_shutdown_sock(s) shutdown(s, SHUT_RDWR)
+typedef socklen_t nflow_socklen_t;
+#endif
+#include <errno.h>
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/socket.h>
-#include <unistd.h>
 
 #define NFLOW_MAX_EMBED_DIM 2048
+#define NFLOW_POOL_WORKERS 8
+#define NFLOW_POOL_QUEUE 128
 
 struct nflow_gateway {
   nflow_config_t cfg;
@@ -32,6 +45,16 @@ struct nflow_gateway {
   pthread_mutex_t rl_mu;
   int64_t rl_window_sec;
   uint32_t rl_count;
+  /* Bounded worker thread pool */
+  pthread_t workers[NFLOW_POOL_WORKERS];
+  int q_fds[NFLOW_POOL_QUEUE];
+  size_t q_head;
+  size_t q_tail;
+  size_t q_count;
+  pthread_mutex_t q_mu;
+  pthread_cond_t q_not_empty;
+  bool pool_stop;
+  bool pool_started;
 };
 
 nflow_status_t nflow_gateway_create(const nflow_config_t *cfg, nflow_gateway_t **out_gw) {
@@ -45,6 +68,8 @@ nflow_status_t nflow_gateway_create(const nflow_config_t *cfg, nflow_gateway_t *
   gw->cfg = *cfg;
   pthread_mutex_init(&gw->cfg_mu, NULL);
   pthread_mutex_init(&gw->rl_mu, NULL);
+  pthread_mutex_init(&gw->q_mu, NULL);
+  pthread_cond_init(&gw->q_not_empty, NULL);
   nflow_cache_init(&gw->cache, cfg->cache_max_entries, cfg->cache_ttl_sec);
   nflow_tracer_init(&gw->tracer, cfg->trace_log_path);
   nflow_prompts_init(&gw->prompts);
@@ -64,9 +89,21 @@ void nflow_gateway_destroy(nflow_gateway_t *gw) {
     return;
   }
   nflow_gateway_stop(gw);
+  if (gw->pool_started) {
+    pthread_mutex_lock(&gw->q_mu);
+    gw->pool_stop = true;
+    pthread_cond_broadcast(&gw->q_not_empty);
+    pthread_mutex_unlock(&gw->q_mu);
+    for (size_t i = 0; i < NFLOW_POOL_WORKERS; i++) {
+      pthread_join(gw->workers[i], NULL);
+    }
+    gw->pool_started = false;
+  }
   nflow_cache_destroy(&gw->cache);
   nflow_tracer_destroy(&gw->tracer);
   nflow_prompts_destroy(&gw->prompts);
+  pthread_cond_destroy(&gw->q_not_empty);
+  pthread_mutex_destroy(&gw->q_mu);
   pthread_mutex_destroy(&gw->rl_mu);
   pthread_mutex_destroy(&gw->cfg_mu);
   free(gw);
@@ -78,8 +115,8 @@ void nflow_gateway_stop(nflow_gateway_t *gw) {
   }
   atomic_store(&gw->running, false);
   if (gw->listen_fd >= 0) {
-    shutdown(gw->listen_fd, SHUT_RDWR);
-    close(gw->listen_fd);
+    nflow_shutdown_sock(gw->listen_fd);
+    nflow_close_sock(gw->listen_fd);
     gw->listen_fd = -1;
   }
 }
@@ -1112,7 +1149,7 @@ static void handle_client(nflow_gateway_t *gw, int fd) {
 
   if (!nflow_http_read_request_ex(
           fd, method, sizeof(method), raw_path, sizeof(raw_path), auth_tok, sizeof(auth_tok), &body, &body_len)) {
-    close(fd);
+    nflow_close_sock(fd);
     return;
   }
   strip_query(raw_path, path, sizeof(path));
@@ -1120,7 +1157,7 @@ static void handle_client(nflow_gateway_t *gw, int fd) {
   if (strcmp(method, "OPTIONS") == 0) {
     nflow_http_send_response(fd, 204, "No Content", "text/plain", NULL, "", 0);
     free(body);
-    close(fd);
+    nflow_close_sock(fd);
     return;
   }
 
@@ -1134,7 +1171,7 @@ static void handle_client(nflow_gateway_t *gw, int fd) {
     const char *unauth = "{\"error\":\"unauthorized\"}";
     nflow_http_send_response(fd, 401, "Unauthorized", "application/json", NULL, unauth, strlen(unauth));
     free(body);
-    close(fd);
+    nflow_close_sock(fd);
     return;
   }
 
@@ -1145,7 +1182,7 @@ static void handle_client(nflow_gateway_t *gw, int fd) {
     nflow_http_send_response(
         fd, 429, "Too Many Requests", "application/json", "Retry-After: 1\r\n", rl_err, strlen(rl_err));
     free(body);
-    close(fd);
+    nflow_close_sock(fd);
     return;
   }
 
@@ -1216,18 +1253,26 @@ static void handle_client(nflow_gateway_t *gw, int fd) {
   }
 
   free(body);
-  close(fd);
+  nflow_close_sock(fd);
 }
 
-typedef struct {
-  nflow_gateway_t *gw;
-  int fd;
-} nflow_conn_t;
-
-static void *conn_worker(void *raw) {
-  nflow_conn_t *c = (nflow_conn_t *)raw;
-  handle_client(c->gw, c->fd);
-  free(c);
+static void *pool_worker(void *raw) {
+  nflow_gateway_t *gw = (nflow_gateway_t *)raw;
+  while (1) {
+    pthread_mutex_lock(&gw->q_mu);
+    while (gw->q_count == 0 && !gw->pool_stop) {
+      pthread_cond_wait(&gw->q_not_empty, &gw->q_mu);
+    }
+    if (gw->q_count == 0 && gw->pool_stop) {
+      pthread_mutex_unlock(&gw->q_mu);
+      break;
+    }
+    int cfd = gw->q_fds[gw->q_head];
+    gw->q_head = (gw->q_head + 1) % NFLOW_POOL_QUEUE;
+    gw->q_count--;
+    pthread_mutex_unlock(&gw->q_mu);
+    handle_client(gw, cfd);
+  }
   return NULL;
 }
 
@@ -1235,12 +1280,12 @@ nflow_status_t nflow_gateway_serve(nflow_gateway_t *gw) {
   if (!gw) {
     return NFLOW_ERR_INVALID;
   }
-  int fd = socket(AF_INET, SOCK_STREAM, 0);
+  int fd = (int)socket(AF_INET, SOCK_STREAM, 0);
   if (fd < 0) {
     return NFLOW_ERR_IO;
   }
   int opt = 1;
-  setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &opt, sizeof(opt));
+  setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, (const char *)&opt, sizeof(opt));
 
   struct sockaddr_in addr;
   memset(&addr, 0, sizeof(addr));
@@ -1251,20 +1296,28 @@ nflow_status_t nflow_gateway_serve(nflow_gateway_t *gw) {
   }
 
   if (bind(fd, (struct sockaddr *)&addr, sizeof(addr)) < 0) {
-    close(fd);
+    nflow_close_sock(fd);
     return NFLOW_ERR_IO;
   }
   if (listen(fd, 64) < 0) {
-    close(fd);
+    nflow_close_sock(fd);
     return NFLOW_ERR_IO;
+  }
+
+  if (!gw->pool_started) {
+    gw->pool_stop = false;
+    for (size_t i = 0; i < NFLOW_POOL_WORKERS; i++) {
+      pthread_create(&gw->workers[i], NULL, pool_worker, gw);
+    }
+    gw->pool_started = true;
   }
 
   gw->listen_fd = fd;
   atomic_store(&gw->running, true);
   while (atomic_load(&gw->running)) {
     struct sockaddr_in cli;
-    socklen_t clen = sizeof(cli);
-    int cfd = accept(fd, (struct sockaddr *)&cli, &clen);
+    nflow_socklen_t clen = sizeof(cli);
+    int cfd = (int)accept(fd, (struct sockaddr *)&cli, &clen);
     if (cfd < 0) {
       if (!atomic_load(&gw->running)) {
         break;
@@ -1274,19 +1327,18 @@ nflow_status_t nflow_gateway_serve(nflow_gateway_t *gw) {
       }
       break;
     }
-    nflow_conn_t *conn = (nflow_conn_t *)malloc(sizeof(*conn));
-    if (!conn) {
-      close(cfd);
-      continue;
-    }
-    conn->gw = gw;
-    conn->fd = cfd;
-    pthread_t th;
-    if (pthread_create(&th, NULL, conn_worker, conn) == 0) {
-      pthread_detach(th);
+    pthread_mutex_lock(&gw->q_mu);
+    if (gw->q_count < NFLOW_POOL_QUEUE) {
+      gw->q_fds[gw->q_tail] = cfd;
+      gw->q_tail = (gw->q_tail + 1) % NFLOW_POOL_QUEUE;
+      gw->q_count++;
+      pthread_cond_signal(&gw->q_not_empty);
+      pthread_mutex_unlock(&gw->q_mu);
     } else {
-      handle_client(gw, cfd);
-      free(conn);
+      pthread_mutex_unlock(&gw->q_mu);
+      const char *busy = "{\"error\":{\"message\":\"server overloaded\"}}";
+      nflow_http_send_response(cfd, 503, "Service Unavailable", "application/json", NULL, busy, strlen(busy));
+      nflow_close_sock(cfd);
     }
   }
   return NFLOW_OK;
