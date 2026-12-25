@@ -157,6 +157,9 @@ int main(int argc, char **argv) {
       (void)nflow_parse_http_url(argv[++i], g_host, sizeof(g_host), &g_port, NULL, 0);
     } else if (strcmp(argv[i], "--api-key") == 0 && i + 1 < argc) {
       snprintf(g_api_key, sizeof(g_api_key), "%s", argv[++i]);
+    } else if (strcmp(argv[i], "-v") == 0 || strcmp(argv[i], "--version") == 0) {
+      printf("nflow-mcp %s\n", NFLOW_VERSION_STR);
+      return 0;
     } else if (strcmp(argv[i], "-h") == 0 || strcmp(argv[i], "--help") == 0) {
       fprintf(stderr, "nflow-mcp v%s — MCP stdio server for nflow AI Gateway\nUsage: %s [--url http://127.0.0.1:8787] [--api-key <key>]\n", NFLOW_VERSION_STR, argv[0]);
       return 0;
