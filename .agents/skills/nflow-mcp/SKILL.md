@@ -42,6 +42,7 @@ Environment variables: `NFLOW_URL` (default `http://127.0.0.1:8787`), `NFLOW_API
 | `nflow_search_traces` | `query` (string) | `k` (int, default `20`) | BM25 full-text search across redacted traces stored in `nbase`. |
 | `nflow_list_prompts` | — | — | List versioned prompts in the registry. |
 | `nflow_save_prompt` | `name`, `system` | `user_template` | Save a new incremented prompt version (persisted if `--prompts-file` is set). |
+| `nflow_delete_prompt` | `name` (string) | — | Delete all versions of a named prompt (`DELETE /api/prompts/<name>`). |
 | `nflow_run_eval` | `input` | `model`, `expected_contains` | Run a single eval assertion against the gateway/upstream. |
 | `nflow_compare_models` | `model_a`, `model_b`, `input` | `expected_contains` | Side-by-side A/B eval comparison (`winner`, `delta_ms`). |
 | `nflow_clear_cache` | — | — | Clear the in-memory exact response cache (does not delete `nbase` semantic entries). |

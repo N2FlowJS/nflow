@@ -59,6 +59,7 @@ static void handle_tools_list(const char *id_raw) {
       "{\"name\":\"nflow_search_traces\",\"description\":\"BM25 search persisted traces stored in nbase\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"query\":{\"type\":\"string\"},\"k\":{\"type\":\"integer\"}},\"required\":[\"query\"]}},"
       "{\"name\":\"nflow_list_prompts\",\"description\":\"List versioned prompts in the nflow registry\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}},"
       "{\"name\":\"nflow_save_prompt\",\"description\":\"Save a new prompt version\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"},\"system\":{\"type\":\"string\"},\"user_template\":{\"type\":\"string\"}},\"required\":[\"name\",\"system\"]}},"
+      "{\"name\":\"nflow_delete_prompt\",\"description\":\"Delete all versions of a named prompt\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"}},\"required\":[\"name\"]}},"
       "{\"name\":\"nflow_run_eval\",\"description\":\"Run an automated eval assertion against a model\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"model\":{\"type\":\"string\"},\"input\":{\"type\":\"string\"},\"expected_contains\":{\"type\":\"string\"}},\"required\":[\"input\"]}},"
       "{\"name\":\"nflow_compare_models\",\"description\":\"Compare two models A vs B on the same eval input\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"model_a\":{\"type\":\"string\"},\"model_b\":{\"type\":\"string\"},\"input\":{\"type\":\"string\"},\"expected_contains\":{\"type\":\"string\"}},\"required\":[\"model_a\",\"model_b\",\"input\"]}},"
       "{\"name\":\"nflow_clear_cache\",\"description\":\"Clear the exact in-memory response cache\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}}"
@@ -123,6 +124,11 @@ static void handle_tools_call(const char *id_raw, const char *line) {
     nflow_json_escape(pu, epu, sizeof(epu));
     snprintf(body, sizeof(body), "{\"name\":\"%s\",\"system\":\"%s\",\"user_template\":\"%s\"}", epn, eps, epu);
     call_http(id_raw, "POST", "/api/prompts", body);
+  } else if (strcmp(name, "nflow_delete_prompt") == 0) {
+    char pn[64] = {0}, path[160];
+    (void)nflow_json_get_string(args, "name", pn, sizeof(pn));
+    snprintf(path, sizeof(path), "/api/prompts/%s", pn);
+    call_http(id_raw, "DELETE", path, NULL);
   } else if (strcmp(name, "nflow_run_eval") == 0) {
     char model[64] = "default", input[1024] = {0}, exp[256] = {0};
     char ein[2048], eexp[512], body[3072];
