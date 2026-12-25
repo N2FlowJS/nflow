@@ -104,6 +104,10 @@ if(NFLOW_BUILD_TESTS)
   target_compile_options(test_nflow PRIVATE ${NFLOW_COMMON_FLAGS})
   target_link_libraries(test_nflow PRIVATE nflow_static)
   add_test(NAME nflow_suite COMMAND test_nflow)
+  add_test(
+    NAME nflow_mcp_smoke
+    COMMAND ${CMAKE_COMMAND} -DPROG=$<TARGET_FILE:nflow-mcp> -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_nflow_mcp.cmake
+  )
 endif()
 
 install(TARGETS nflowd nflow-cli nflow-mcp nflow_static
