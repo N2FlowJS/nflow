@@ -177,3 +177,51 @@ void nflow_storage_save_trace_nbase(const nflow_config_t *cfg, uint64_t trace_id
       &res);
   nflow_http_response_free(&res);
 }
+
+nflow_status_t nflow_storage_search_traces_nbase(
+    const nflow_config_t *cfg,
+    const char *query,
+    uint32_t k,
+    char **out_json,
+    size_t *out_len) {
+  if (!cfg || !query || query[0] == '\0' || !out_json || !out_len) {
+    return NFLOW_ERR_INVALID;
+  }
+  *out_json = NULL;
+  *out_len = 0;
+  if (cfg->nbase_host[0] == '\0' || cfg->nbase_port == 0) {
+    return NFLOW_ERR_UPSTREAM;
+  }
+  char esc_q[512];
+  nflow_json_escape(query, esc_q, sizeof(esc_q));
+  char body[768];
+  int n = snprintf(
+      body,
+      sizeof(body),
+      "{\"query\":\"%s\",\"k\":%u,\"include_meta\":true,\"include_text\":true}",
+      esc_q,
+      (unsigned int)(k > 0 && k <= 100 ? k : 20));
+  if (n <= 0 || (size_t)n >= sizeof(body)) {
+    return NFLOW_ERR_INVALID;
+  }
+  nflow_http_response_t res;
+  nflow_status_t st = nflow_http_request(
+      cfg->nbase_host,
+      cfg->nbase_port,
+      "POST",
+      "/api/search/text",
+      NULL,
+      cfg->nbase_api_key,
+      "application/json",
+      body,
+      (size_t)n,
+      3000,
+      &res);
+  if (st != NFLOW_OK || res.status_code != 200 || !res.body) {
+    nflow_http_response_free(&res);
+    return NFLOW_ERR_UPSTREAM;
+  }
+  *out_json = res.body;
+  *out_len = res.body_len;
+  return NFLOW_OK;
+}

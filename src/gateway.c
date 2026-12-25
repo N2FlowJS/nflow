@@ -1207,6 +1207,33 @@ static void handle_providers_save(nflow_gateway_t *gw, int fd, const char *body)
   }
 }
 
+static void handle_traces_search(nflow_gateway_t *gw, int fd, const char *raw_path) {
+  char q[256];
+  char k_str[16];
+  query_param(raw_path, "q", q, sizeof(q));
+  query_param(raw_path, "k", k_str, sizeof(k_str));
+  if (q[0] == '\0') {
+    const char *err = "{\"error\":\"missing query parameter q\"}";
+    nflow_http_send_response(fd, 400, "Bad Request", "application/json", NULL, err, strlen(err));
+    return;
+  }
+  uint32_t k = k_str[0] != '\0' ? (uint32_t)atoi(k_str) : 20U;
+  nflow_mutex_lock(&gw->cfg_mu);
+  nflow_config_t cfg_snap = gw->cfg;
+  nflow_mutex_unlock(&gw->cfg_mu);
+
+  char *json = NULL;
+  size_t jlen = 0;
+  nflow_status_t st = nflow_storage_search_traces_nbase(&cfg_snap, q, k, &json, &jlen);
+  if (st != NFLOW_OK || !json) {
+    const char *err = "{\"error\":\"nbase trace search unavailable\"}";
+    nflow_http_send_response(fd, 502, "Bad Gateway", "application/json", NULL, err, strlen(err));
+    return;
+  }
+  nflow_http_send_response(fd, 200, "OK", "application/json", NULL, json, jlen);
+  free(json);
+}
+
 static void handle_traces_export(nflow_gateway_t *gw, int fd) {
   nflow_trace_t items[200];
   size_t n = nflow_tracer_recent_filtered(&gw->tracer, NULL, NULL, items, 200);
@@ -1368,6 +1395,8 @@ static void handle_client(nflow_gateway_t *gw, int fd) {
     handle_providers_delete(gw, fd, path + 15);
   } else if (strcmp(method, "GET") == 0 && strcmp(path, "/v1/models") == 0) {
     handle_v1_models(gw, fd);
+  } else if (strcmp(method, "GET") == 0 && strcmp(path, "/api/traces/search") == 0) {
+    handle_traces_search(gw, fd, raw_path);
   } else if (strcmp(method, "GET") == 0 && strcmp(path, "/api/traces/export") == 0) {
     handle_traces_export(gw, fd);
   } else if (strcmp(method, "GET") == 0 && strcmp(path, "/api/traces") == 0) {

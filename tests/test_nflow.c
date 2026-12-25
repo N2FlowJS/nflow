@@ -298,6 +298,7 @@ static void test_auth_and_provider_delete(void);
 static void test_rate_limit_prompts_and_export(void);
 static void test_sse_streaming_proxy(void);
 static void test_m3_redact_storage_and_compare(void);
+static void test_nbase_trace_search(void);
 
 int main(void) {
   printf("nflow v%s C11 test suite\n", NFLOW_VERSION_STR);
@@ -313,6 +314,7 @@ int main(void) {
   RUN_TEST(test_rate_limit_prompts_and_export);
   RUN_TEST(test_sse_streaming_proxy);
   RUN_TEST(test_m3_redact_storage_and_compare);
+  RUN_TEST(test_nbase_trace_search);
   printf("Summary: %d passed, 0 failed\n", g_pass);
   return 0;
 }
@@ -686,4 +688,62 @@ static void test_m3_redact_storage_and_compare(void) {
   nflow_gateway_stop(gw);
   nflow_thread_join(gt);
   nflow_gateway_destroy(gw);
+}
+
+static void *mock_nbase_search_thread(void *raw) {
+  mock_upstream_t *m = (mock_upstream_t *)raw;
+  int cfd = accept(m->fd, NULL, NULL);
+  if (cfd >= 0) {
+    char method[16], path[128], *body = NULL;
+    size_t blen = 0;
+    if (nflow_http_read_request(cfd, method, sizeof(method), path, sizeof(path), &body, &blen)) {
+      if (strcmp(path, "/api/search/text") == 0 && body && strstr(body, "qwen3") != NULL) {
+        m->hits++;
+        const char *resp = "{\"results\":[{\"id\":1,\"score\":4.2,\"meta\":{\"kind\":\"nflow_trace\",\"model\":\"qwen3:8b\"}}]}";
+        nflow_http_send_response(cfd, 200, "OK", "application/json", NULL, resp, strlen(resp));
+      } else {
+        const char *err = "{\"error\":\"bad path\"}";
+        nflow_http_send_response(cfd, 400, "Bad Request", "application/json", NULL, err, strlen(err));
+      }
+    }
+    free(body);
+    close(cfd);
+  }
+  return NULL;
+}
+
+static void test_nbase_trace_search(void) {
+  uint16_t nb_port = 0;
+  mock_upstream_t nb = {bind_ephemeral(&nb_port), nb_port, 0};
+  nflow_thread_t nt;
+  CHECK(nflow_thread_create(&nt, mock_nbase_search_thread, &nb) == 0);
+
+  nflow_config_t cfg;
+  nflow_config_init_default(&cfg);
+  cfg.listen_port = 18806;
+  snprintf(cfg.nbase_host, sizeof(cfg.nbase_host), "127.0.0.1");
+  cfg.nbase_port = nb_port;
+  nflow_gateway_t *gw = NULL;
+  CHECK(nflow_gateway_create(&cfg, &gw) == NFLOW_OK);
+  gw_thread_ctx_t gctx = {gw};
+  nflow_thread_t gt;
+  CHECK(nflow_thread_create(&gt, gw_thread, &gctx) == 0);
+  struct timespec nap = {0, 50000000L};
+  nanosleep(&nap, NULL);
+
+  nflow_http_response_t r;
+  CHECK(nflow_http_request("127.0.0.1", 18806, "GET", "/api/traces/search", NULL, NULL, "application/json", NULL, 0, 2000, &r) == NFLOW_OK);
+  CHECK(r.status_code == 400);
+  nflow_http_response_free(&r);
+
+  CHECK(nflow_http_request("127.0.0.1", 18806, "GET", "/api/traces/search?q=qwen3&k=5", NULL, NULL, "application/json", NULL, 0, 2000, &r) == NFLOW_OK);
+  CHECK(r.status_code == 200 && strstr(r.body, "nflow_trace") != NULL);
+  nflow_http_response_free(&r);
+
+  nflow_gateway_stop(gw);
+  nflow_thread_join(gt);
+  nflow_gateway_destroy(gw);
+  nflow_thread_join(nt);
+  close(nb.fd);
+  CHECK(nb.hits == 1);
 }
