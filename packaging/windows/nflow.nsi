@@ -32,9 +32,11 @@ VIAddVersionKey "FileDescription" "nflow Setup (Pure C11 AI Gateway, Semantic Ca
 VIAddVersionKey "FileVersion" "${VERSION}.0"
 VIAddVersionKey "ProductVersion" "${VERSION}"
 
+!define MUI_ICON "${STAGEDIR}\share\nflow\nflow.ico"
+!define MUI_UNICON "${STAGEDIR}\share\nflow\nflow.ico"
 !define MUI_ABORTWARNING
 !define MUI_WELCOMEPAGE_TITLE "Welcome to nflow ${VERSION} Setup"
-!define MUI_WELCOMEPAGE_TEXT "This wizard will install nflow (nflowd.exe, nflow-cli.exe, nflow-mcp.exe), generate mcp.json, and add nflow to your User PATH.$\r$\n$\r$\nClick Next to continue."
+!define MUI_WELCOMEPAGE_TEXT "This wizard will install nflow (nflowd.exe, nflow-studio.exe, nflow-cli.exe, nflow-mcp.exe), generate mcp.json, and add nflow to your User PATH.$\r$\n$\r$\nClick Next to continue."
 !define MUI_FINISHPAGE_RUN "cmd.exe"
 !define MUI_FINISHPAGE_RUN_PARAMETERS "/c start $\"$\" $\"http://127.0.0.1:8787$\""
 !define MUI_FINISHPAGE_RUN_TEXT "Open nflow Control Plane in browser (http://127.0.0.1:8787)"
@@ -86,6 +88,7 @@ Section "nflow (Gateway, CLI & MCP Server)" SecMain
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\nflow" "DisplayVersion" "${VERSION}"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\nflow" "Publisher" "N2FlowJS"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\nflow" "InstallLocation" "$INSTDIR"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\nflow" "DisplayIcon" "$INSTDIR\share\nflow\nflow.ico"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\nflow" "UninstallString" "$\"$INSTDIR\uninstall.exe$\""
   WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\nflow" "NoModify" 1
   WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\nflow" "NoRepair" 1
@@ -96,11 +99,13 @@ Section "nflow (Gateway, CLI & MCP Server)" SecMain
 
   WriteUninstaller "$INSTDIR\uninstall.exe"
 
-  ; Start Menu shortcuts
+  ; Start Menu & Desktop shortcuts
   CreateDirectory "$SMPROGRAMS\nflow"
-  CreateShortcut "$SMPROGRAMS\nflow\Start nflow Gateway.lnk" "$INSTDIR\bin\nflowd.exe" '--port 8787 --nbase-url http://127.0.0.1:1307'
-  CreateShortcut "$SMPROGRAMS\nflow\nflow Control Plane (Web).lnk" "http://127.0.0.1:8787"
+  CreateShortcut "$SMPROGRAMS\nflow\nflow Studio (Desktop).lnk" "$INSTDIR\bin\nflow-studio.exe" "" "$INSTDIR\share\nflow\nflow.ico" 0
+  CreateShortcut "$SMPROGRAMS\nflow\Start nflow Gateway.lnk" "$INSTDIR\bin\nflowd.exe" '--port 8787 --nbase-url http://127.0.0.1:1307' "$INSTDIR\share\nflow\nflow.ico" 0
+  CreateShortcut "$SMPROGRAMS\nflow\nflow Control Plane (Web).lnk" "http://127.0.0.1:8787" "" "$INSTDIR\share\nflow\nflow.ico" 0
   CreateShortcut "$SMPROGRAMS\nflow\Uninstall nflow.lnk" "$INSTDIR\uninstall.exe"
+  CreateShortcut "$DESKTOP\nflow Studio.lnk" "$INSTDIR\bin\nflow-studio.exe" "" "$INSTDIR\share\nflow\nflow.ico" 0
 
   ; Add $INSTDIR\bin to User PATH
   ReadRegStr $0 HKCU "Environment" "Path"
@@ -121,6 +126,8 @@ Section "Uninstall"
   nsExec::ExecToLog 'taskkill /IM nflowd.exe /F'
   DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "nflow"
 
+  Delete "$DESKTOP\nflow Studio.lnk"
+  Delete "$SMPROGRAMS\nflow\nflow Studio (Desktop).lnk"
   Delete "$SMPROGRAMS\nflow\Start nflow Gateway.lnk"
   Delete "$SMPROGRAMS\nflow\nflow Control Plane (Web).lnk"
   Delete "$SMPROGRAMS\nflow\Uninstall nflow.lnk"

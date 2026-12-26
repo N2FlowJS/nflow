@@ -222,6 +222,22 @@ inline int run_studio(int argc, char **argv) {
   s.window = gtk_window_new(GTK_WINDOW_TOPLEVEL);
   gtk_window_set_title(GTK_WINDOW(s.window), "nflow Studio — Service Admin (v" NFLOW_VERSION_STR ")");
   gtk_window_set_default_size(GTK_WINDOW(s.window), 980, 680);
+  {
+    const char *home = std::getenv("HOME");
+    std::string local_icon = home ? (std::string(home) + "/.local/share/icons/hicolor/256x256/apps/nflow-studio.png") : "";
+    const char *candidates[] = {
+        local_icon.c_str(),
+        "assets/n2flowjs.png",
+        "/usr/share/icons/hicolor/256x256/apps/nflow.png",
+        "/usr/local/share/icons/hicolor/256x256/apps/nflow.png",
+        nullptr};
+    for (int i = 0; candidates[i]; i++) {
+      if (candidates[i][0] != '\0' && access(candidates[i], R_OK) == 0) {
+        gtk_window_set_icon_from_file(GTK_WINDOW(s.window), candidates[i], nullptr);
+        break;
+      }
+    }
+  }
   g_signal_connect(s.window, "destroy", G_CALLBACK(gtk_main_quit), nullptr);
 
   s.root_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);

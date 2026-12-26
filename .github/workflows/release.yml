@@ -49,7 +49,7 @@ jobs:
       - name: Configure & Build
         shell: pwsh
         run: |
-          cmake -S . -B build -DNFLOW_BUILD_TESTS=OFF
+          cmake -S . -B build -DNFLOW_BUILD_TESTS=OFF -DNFLOW_BUILD_STUDIO=ON
           cmake --build build --config Release -j
       - name: Stage & Verify Windows binaries
         shell: pwsh
@@ -58,6 +58,8 @@ jobs:
           cmake --install build --config Release --prefix "$(pwd)\win64-stage"
           & win64-stage\bin\nflow-cli.exe --version
           & win64-stage\bin\nflow-mcp.exe --version
+          if (-not (Test-Path "win64-stage\bin\nflow-studio.exe")) { throw "Missing nflow-studio.exe" }
+          if (-not (Test-Path "win64-stage\share\nflow\nflow.ico")) { throw "Missing nflow.ico" }
       - name: Package Windows ZIP and Setup EXE Installer
         shell: pwsh
         run: |
