@@ -737,6 +737,9 @@ static void handle_providers_post(nflow_gateway_t *gw, int fd, const char *body)
   p.use_tls = (strncmp(url, "https://", 8) == 0);
   nflow_mutex_lock(&gw->cfg_mu);
   nflow_status_t st = nflow_config_add_provider(&gw->cfg, &p);
+  if (st == NFLOW_OK && gw->cfg.providers_file[0] != '\0') {
+    (void)nflow_config_save_file(&gw->cfg, gw->cfg.providers_file);
+  }
   nflow_mutex_unlock(&gw->cfg_mu);
   if (st != NFLOW_OK) {
     const char *err = "{\"error\":\"provider limit reached\"}";
@@ -1404,9 +1407,16 @@ static void handle_providers_health(nflow_gateway_t *gw, int fd) {
 }
 
 static void handle_providers_save(nflow_gateway_t *gw, int fd, const char *body) {
-  char path[256] = "providers.conf";
+  char path[256] = {0};
   (void)nflow_json_get_string(body, "path", path, sizeof(path));
   nflow_mutex_lock(&gw->cfg_mu);
+  if (path[0] == '\0') {
+    snprintf(
+        path,
+        sizeof(path),
+        "%s",
+        gw->cfg.providers_file[0] != '\0' ? gw->cfg.providers_file : "providers.conf");
+  }
   nflow_status_t st = nflow_config_save_file(&gw->cfg, path);
   nflow_mutex_unlock(&gw->cfg_mu);
   if (st == NFLOW_OK) {
@@ -1566,6 +1576,9 @@ static void handle_provider_reset_circuit(nflow_gateway_t *gw, int fd, const cha
 static void handle_providers_delete(nflow_gateway_t *gw, int fd, const char *name) {
   nflow_mutex_lock(&gw->cfg_mu);
   nflow_status_t st = nflow_config_remove_provider(&gw->cfg, name);
+  if (st == NFLOW_OK && gw->cfg.providers_file[0] != '\0') {
+    (void)nflow_config_save_file(&gw->cfg, gw->cfg.providers_file);
+  }
   nflow_mutex_unlock(&gw->cfg_mu);
   if (st == NFLOW_OK) {
     const char *ok = "{\"deleted\":true}";

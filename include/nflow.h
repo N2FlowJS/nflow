@@ -68,6 +68,7 @@ typedef struct {
   char trace_log_path[256];
   char storage_db_path[256];
   char prompts_file[256];
+  char providers_file[256];
   char api_key[256];
   char embed_model[64];
   uint32_t upstream_timeout_ms;

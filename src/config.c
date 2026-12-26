@@ -258,6 +258,7 @@ nflow_status_t nflow_config_load_file(nflow_config_t *cfg, const char *path) {
     (void)nflow_config_add_provider(cfg, &prov);
   }
   fclose(fp);
+  snprintf(cfg->providers_file, sizeof(cfg->providers_file), "%s", path);
   return NFLOW_OK;
 }
 
@@ -274,9 +275,10 @@ nflow_status_t nflow_config_save_file(const nflow_config_t *cfg, const char *pat
     const nflow_provider_t *p = &cfg->providers[i];
     fprintf(
         fp,
-        "%s|%s|http://%s:%u%s|%s|%.6f|%.6f|%d\n",
+        "%s|%s|%s://%s:%u%s|%s|%.6f|%.6f|%d\n",
         p->name,
         p->model_prefix,
+        p->use_tls ? "https" : "http",
         p->host,
         (unsigned int)p->port,
         p->base_path,
