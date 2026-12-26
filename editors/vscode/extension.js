@@ -1,12 +1,28 @@
 "use strict";
 
+const fs = require("fs");
+const path = require("path");
 const vscode = require("vscode");
+
+function resolveMcpCommand(rawCmd) {
+  if (rawCmd && rawCmd !== "nflow-mcp") return rawCmd;
+  if (process.platform === "win32") {
+    const candidates = [
+      process.env.ProgramFiles ? path.join(process.env.ProgramFiles, "nflow", "bin", "nflow-mcp.exe") : "",
+      process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, "nflow", "bin", "nflow-mcp.exe") : "",
+    ].filter(Boolean);
+    for (const c of candidates) {
+      if (fs.existsSync(c)) return c;
+    }
+  }
+  return rawCmd || "nflow-mcp";
+}
 
 function getConfig() {
   const cfg = vscode.workspace.getConfiguration("nflow");
   const url = String(cfg.get("url", "http://127.0.0.1:8787")).replace(/\/+$/, "");
   const apiKey = String(cfg.get("apiKey", "")).trim();
-  const mcpCommand = String(cfg.get("mcpCommand", "nflow-mcp")).trim() || "nflow-mcp";
+  const mcpCommand = resolveMcpCommand(String(cfg.get("mcpCommand", "nflow-mcp")).trim() || "nflow-mcp");
   return { url, apiKey, mcpCommand };
 }
 
