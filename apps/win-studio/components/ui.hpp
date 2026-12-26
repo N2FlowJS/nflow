@@ -200,7 +200,7 @@ inline void draw_owner_button(const DRAWITEMSTRUCT *dis, bool is_primary, const 
   SetBkMode(hdc, TRANSPARENT);
   SetTextColor(hdc, is_primary ? t.white : t.text);
   HGDIOBJ old_font = SelectObject(hdc, is_primary ? t.font_bold : t.font_ui);
-  DrawTextA(hdc, txt, -1, &rc, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+  DrawTextA(hdc, txt, -1, &rc, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
   SelectObject(hdc, old_font);
 }
 

@@ -421,16 +421,37 @@ static inline bool nflow_updater_install(const nflow_update_info_t *info, char *
   }
 
 #ifdef _WIN32
-  /* Launch verified installer interactively (visible wizard, no silent "/S"). */
-  HINSTANCE hres = ShellExecuteA(NULL, "open", asset_path, NULL, NULL, SW_SHOWNORMAL);
-  if ((intptr_t)hres <= 32) {
+  /* Launch verified installer interactively (visible wizard, no silent "/S").
+   * Prefer CreateProcessA (works reliably from worker threads without COM). */
+  STARTUPINFOA si;
+  PROCESS_INFORMATION pi;
+  memset(&si, 0, sizeof(si));
+  memset(&pi, 0, sizeof(pi));
+  si.cb = sizeof(si);
+  si.dwFlags = STARTF_USESHOWWINDOW;
+  si.wShowWindow = SW_SHOWNORMAL;
+  char cmd_line[540];
+  snprintf(cmd_line, sizeof(cmd_line), "\"%s\"", asset_path);
+  BOOL started = CreateProcessA(asset_path, cmd_line, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi);
+  if (started) {
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
     if (err_buf && err_cap) {
-      snprintf(err_buf, err_cap, "Saved: %s (open manually)", asset_path);
+      snprintf(err_buf, err_cap, "Verified & launched: %s", info->asset_name);
+    }
+    return true;
+  }
+  DWORD cp_err = GetLastError();
+  HINSTANCE hres = ShellExecuteA(NULL, "open", asset_path, NULL, NULL, SW_SHOWNORMAL);
+  if ((intptr_t)hres > 32) {
+    if (err_buf && err_cap) {
+      snprintf(err_buf, err_cap, "Verified & launched: %s", info->asset_name);
     }
     return true;
   }
   if (err_buf && err_cap) {
-    snprintf(err_buf, err_cap, "Verified & launched: %s", info->asset_name);
+    snprintf(err_buf, err_cap, "Saved: %s (launch err %lu/%ld)",
+             info->asset_name, (unsigned long)cp_err, (long)(intptr_t)hres);
   }
   return true;
 #else
