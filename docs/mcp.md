@@ -104,7 +104,7 @@ Windows absolute path example:
 | `NFLOW_API_KEY` / `--api-key` | *(empty)* | Optional Bearer / `X-API-Key` |
 | `-v` / `--version` | — | Print `nflow-mcp <version>` |
 
-## Available Tools (15)
+## Available Tools (16)
 
 | Tool | Required Args | Optional Args | Purpose |
 | --- | --- | --- | --- |
@@ -117,6 +117,7 @@ Windows absolute path example:
 | `nflow_list_traces` | — | `limit` | List recent in-memory traces (`GET /api/traces?limit=`, works when `nbase` is offline). |
 | `nflow_search_traces` | `query` | `k` | BM25 full-text trace search via `nbase`. |
 | `nflow_list_prompts` | — | — | List versioned prompts in the registry. |
+| `nflow_get_prompt` | `name` | — | Fetch version history for a named prompt (`GET /api/prompts/<name>`). |
 | `nflow_save_prompt` | `name`, `system` | `user_template` | Save a new incremented prompt version. |
 | `nflow_delete_prompt` | `name` | — | Delete all versions of a named prompt. |
 | `nflow_run_eval` | `input` | `model`, `expected_contains` | Run a single eval assertion against a model. |

@@ -40,6 +40,7 @@ OUT="$(printf '%s\n' \
   '{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"nflow_list_prompts","arguments":{}}}' \
   '{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"nflow_save_prompt","arguments":{"name":"ci_prompt","system":"Be concise","user_template":"Hi"}}}' \
   '{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"nflow_list_prompts","arguments":{}}}' \
+  '{"jsonrpc":"2.0","id":13,"method":"tools/call","params":{"name":"nflow_get_prompt","arguments":{"name":"ci_prompt"}}}' \
   '{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"nflow_delete_prompt","arguments":{"name":"ci_prompt"}}}' \
   '{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"nflow_list_traces","arguments":{"limit":5}}}' \
   '{"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"nflow_clear_traces","arguments":{}}}' \
@@ -49,9 +50,9 @@ OUT="$(printf '%s\n' \
 
 ERR_COUNT="$(printf '%s\n' "$OUT" | grep -c '"isError":true' || true)"
 OK_COUNT="$(printf '%s\n' "$OUT" | grep -c '"isError":false' || true)"
-if [[ "$ERR_COUNT" -ne 0 || "$OK_COUNT" -ne 12 ]]; then
-  echo "Expected 12 successful MCP calls, got ok=$OK_COUNT err=$ERR_COUNT" >&2
+if [[ "$ERR_COUNT" -ne 0 || "$OK_COUNT" -ne 13 ]]; then
+  echo "Expected 13 successful MCP calls, got ok=$OK_COUNT err=$ERR_COUNT" >&2
   echo "$OUT" >&2
   exit 1
 fi
-echo "nflow-mcp live integration test passed (12/12 calls)"
+echo "nflow-mcp live integration test passed (13/13 calls)"
