@@ -41,6 +41,8 @@ enum {
   ID_BTN_APPLY_URL = 108,
   ID_LIST_ITEMS = 109,
   ID_BTN_COPY_MCP = 110,
+  ID_BTN_RESET_CB = 111,
+  ID_BTN_CLEAR_TRACES = 112,
   ID_TIMER_STATS = 301
 };
 
@@ -81,6 +83,8 @@ struct State {
   HWND btn_clear_cache = nullptr;
   HWND btn_apply_url = nullptr;
   HWND btn_copy_mcp = nullptr;
+  HWND btn_reset_cb = nullptr;
+  HWND btn_clear_traces = nullptr;
   HWND lbl_url = nullptr;
   HWND edit_url = nullptr;
   HWND list_items = nullptr;
@@ -350,15 +354,27 @@ inline void layout_controls(HWND hwnd, int w, int h) {
     const int list_w = cw / 3;
     const int detail_x = 22 + list_w + 14;
     const int detail_w = cw - list_w - 14;
+    const bool has_action = (s->active_tab == 1 || s->active_tab == 2);
+    const int list_h = (card_h - 28) - (has_action ? 36 : 0);
     if (s->list_items) {
       ShowWindow(s->list_items, SW_SHOW);
-      MoveWindow(s->list_items, 36, card_y + 14, list_w - 28 > 80 ? list_w - 28 : 80, card_h - 28 > 80 ? card_h - 28 : 80, TRUE);
+      MoveWindow(s->list_items, 36, card_y + 14, list_w - 28 > 80 ? list_w - 28 : 80, list_h > 60 ? list_h : 60, TRUE);
+    }
+    if (s->btn_reset_cb) {
+      ShowWindow(s->btn_reset_cb, s->active_tab == 1 ? SW_SHOW : SW_HIDE);
+      MoveWindow(s->btn_reset_cb, 36, card_y + card_h - 42, list_w - 28 > 80 ? list_w - 28 : 80, 28, TRUE);
+    }
+    if (s->btn_clear_traces) {
+      ShowWindow(s->btn_clear_traces, s->active_tab == 2 ? SW_SHOW : SW_HIDE);
+      MoveWindow(s->btn_clear_traces, 36, card_y + card_h - 42, list_w - 28 > 80 ? list_w - 28 : 80, 28, TRUE);
     }
     if (s->edit_out) {
       MoveWindow(s->edit_out, detail_x + 14, card_y + 14, detail_w - 28 > 100 ? detail_w - 28 : 100, card_h - 28 > 80 ? card_h - 28 : 80, TRUE);
     }
   } else {
     if (s->list_items) ShowWindow(s->list_items, SW_HIDE);
+    if (s->btn_reset_cb) ShowWindow(s->btn_reset_cb, SW_HIDE);
+    if (s->btn_clear_traces) ShowWindow(s->btn_clear_traces, SW_HIDE);
     const int edit_top = is_cfg ? (card_y + 52) : (card_y + 14);
     const int edit_h = (card_y + card_h - 14) - edit_top;
     if (s->edit_out) {
@@ -531,6 +547,8 @@ inline LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
       SendMessageW(s->edit_url, WM_SETFONT, (WPARAM)s->theme.font_ui, TRUE);
       s->btn_apply_url = ui::make_button(hwnd, hinst, ID_BTN_APPLY_URL, "Apply", 0, 0, 72, 28, s->theme.font_bold, BS_OWNERDRAW);
       s->btn_copy_mcp = ui::make_button(hwnd, hinst, ID_BTN_COPY_MCP, "Copy MCP", 0, 0, 110, 28, s->theme.font_ui, BS_OWNERDRAW);
+      s->btn_reset_cb = ui::make_button(hwnd, hinst, ID_BTN_RESET_CB, "Reset Circuit Breaker", 0, 0, 160, 28, s->theme.font_bold, BS_OWNERDRAW);
+      s->btn_clear_traces = ui::make_button(hwnd, hinst, ID_BTN_CLEAR_TRACES, "Clear Traces", 0, 0, 160, 28, s->theme.font_ui, BS_OWNERDRAW);
 
       s->list_items = CreateWindowExW(0, L"LISTBOX", L"",
                                       WS_CHILD | WS_VSCROLL | LBS_NOTIFY | LBS_NOINTEGRALHEIGHT,
@@ -585,6 +603,29 @@ inline LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
       } else if (id >= ID_TAB_0 && id <= ID_TAB_4) {
         switch_tab(id - ID_TAB_0);
       } else if (id == ID_BTN_REFRESH || id == ID_BTN_APPLY_URL) {
+        g_state->refresh();
+      } else if (id == ID_BTN_RESET_CB) {
+        int sel = static_cast<int>(SendMessageW(g_state->list_items, LB_GETCURSEL, 0, 0));
+        if (sel >= 0 && static_cast<size_t>(sel) < g_state->current_items.size()) {
+          std::string pname = State::extract_str(g_state->current_items[static_cast<size_t>(sel)].detail, "name");
+          if (!pname.empty()) {
+            std::string path = "/api/providers/" + pname + "/reset-circuit";
+            nflow_http_response_t res;
+            std::memset(&res, 0, sizeof(res));
+            (void)nflow_http_request(g_state->host.c_str(), g_state->port, "POST", path.c_str(),
+                                     nullptr, nullptr, "application/json", "{}", 2, 3000, &res);
+            nflow_http_response_free(&res);
+            g_state->status_msg = "Reset circuit breaker for " + pname;
+            g_state->refresh();
+          }
+        }
+      } else if (id == ID_BTN_CLEAR_TRACES) {
+        nflow_http_response_t res;
+        std::memset(&res, 0, sizeof(res));
+        (void)nflow_http_request(g_state->host.c_str(), g_state->port, "POST", "/api/traces/clear",
+                                 nullptr, nullptr, "application/json", "{}", 2, 3000, &res);
+        nflow_http_response_free(&res);
+        g_state->status_msg = "Cleared gateway traces.";
         g_state->refresh();
       } else if (id == ID_BTN_COPY_MCP) {
         ui::copy_to_clipboard(hwnd, g_state->mcp_snippet().c_str());
