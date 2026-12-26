@@ -1,14 +1,16 @@
 ; NSIS installer script for nflow (Windows x86_64)
 ; Build:
-;   makensis /DVERSION=2.2.12 /DSTAGEDIR=win64-stage /DOUTFILE=nflow-v2.2.12-windows-x64-setup.exe packaging\windows\nflow.nsi
+;   makensis /DVERSION=2.2.13 /DSTAGEDIR=win64-stage /DOUTFILE=nflow-v2.2.13-windows-x64-setup.exe packaging\windows\nflow.nsi
 
 !include "MUI2.nsh"
 !include "LogicLib.nsh"
 !include "FileFunc.nsh"
+!include "StrFunc.nsh"
 !include "WinMessages.nsh"
+${StrStr}
 
 !ifndef VERSION
-  !define VERSION "2.2.12"
+  !define VERSION "2.2.13"
 !endif
 !ifndef STAGEDIR
   !define STAGEDIR "win64-stage"
@@ -132,13 +134,21 @@ Section "nflow (Gateway Service, Studio, CLI & MCP)" SecMain
   CreateShortcut "$SMPROGRAMS\nflow\Uninstall nflow.lnk" "$INSTDIR\uninstall.exe"
   CreateShortcut "$DESKTOP\nflow Studio.lnk" "$INSTDIR\bin\nflow-studio.exe" "" "$INSTDIR\share\nflow\nflow.ico" 0
 
-  ; Add $INSTDIR\bin to User PATH
+  ; Add $INSTDIR\bin to System PATH (HKLM) without duplicates
+  ReadRegStr $0 HKLM "SYSTEM\CurrentControlSet\Control\Session Manager\Environment" "Path"
+  ${StrStr} $2 "$0" "$INSTDIR\bin"
+  ${If} $0 == ""
+    WriteRegExpandStr HKLM "SYSTEM\CurrentControlSet\Control\Session Manager\Environment" "Path" "$INSTDIR\bin"
+  ${ElseIf} $2 == ""
+    WriteRegExpandStr HKLM "SYSTEM\CurrentControlSet\Control\Session Manager\Environment" "Path" "$0;$INSTDIR\bin"
+  ${EndIf}
+  ; Also ensure User PATH (HKCU) contains $INSTDIR\bin without duplicates
   ReadRegStr $0 HKCU "Environment" "Path"
+  ${StrStr} $2 "$0" "$INSTDIR\bin"
   ${If} $0 == ""
     WriteRegExpandStr HKCU "Environment" "Path" "$INSTDIR\bin"
-  ${Else}
-    StrCpy $1 "$0;$INSTDIR\bin"
-    WriteRegExpandStr HKCU "Environment" "Path" "$1"
+  ${ElseIf} $2 == ""
+    WriteRegExpandStr HKCU "Environment" "Path" "$0;$INSTDIR\bin"
   ${EndIf}
   SendMessage ${HWND_BROADCAST} ${WM_SETTINGCHANGE} 0 "STR:Environment" /TIMEOUT=5000
 
