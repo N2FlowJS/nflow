@@ -44,6 +44,8 @@ export default function App() {
   const [evalInput, setEvalInput] = useState("Say hello in one word");
   const [evalModel, setEvalModel] = useState("default");
   const [evalOut, setEvalOut] = useState<string>("");
+  const [mcpAgent, setMcpAgent] = useState<"vscode" | "antigravity" | "claude" | "codex" | "opencode">("vscode");
+  const [mcpWin, setMcpWin] = useState(false);
   const [status, setStatus] = useState("Connecting...");
 
   useEffect(() => {
@@ -457,21 +459,66 @@ export default function App() {
             </div>
 
             <div className="space-y-3 rounded border border-l-4 border-slate-200 border-l-[#0b3c78] bg-white p-4">
-              <h2 className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-slate-600">
-                <Layers className="h-3.5 w-3.5" /> MCP Config (Cursor / Claude Code / Antigravity)
-              </h2>
-              <pre className="overflow-auto rounded bg-slate-50 p-3 font-mono text-xs">{`{
-  "mcpServers": {
-    "nflow": {
-      "command": "nflow-mcp",
-      "args": ["--url", "http://127.0.0.1:8787"]
-    },
-    "nbase": {
-      "command": "nbase-mcp",
-      "args": ["--url", "http://127.0.0.1:1307"]
-    }
-  }
-}`}</pre>
+              {(() => {
+                const gwUrl = (baseUrl || "http://127.0.0.1:8787").replace(/\/+$/, "");
+                const nfCmd = mcpWin ? "C:\\\\Program Files\\\\nflow\\\\bin\\\\nflow-mcp.exe" : "nflow-mcp";
+                const nbCmd = mcpWin ? "C:\\\\Users\\\\<user>\\\\AppData\\\\Local\\\\nbase\\\\bin\\\\nbase-mcp.exe" : "nbase-mcp";
+                const fileHint =
+                  mcpAgent === "vscode" ? ".mcp.json"
+                  : mcpAgent === "antigravity" ? "~/.gemini/antigravity/mcp_config.json"
+                  : mcpAgent === "codex" ? "~/.codex/config.toml"
+                  : mcpAgent === "opencode" ? "~/.config/opencode/opencode.jsonc"
+                  : "~/.claude.json | .cursor/mcp.json";
+                const snippet =
+                  mcpAgent === "vscode"
+                    ? `{\n  "servers": {\n    "nflow": {\n      "type": "stdio",\n      "command": "${nfCmd}",\n      "args": ["--url", "${gwUrl}"],\n      "env": {}\n    },\n    "nbase": {\n      "type": "stdio",\n      "command": "${nbCmd}",\n      "args": ["--url", "http://127.0.0.1:1307"],\n      "env": {}\n    }\n  }\n}`
+                    : mcpAgent === "codex"
+                    ? `[mcp_servers.nflow]\ncommand = "${nfCmd}"\nargs = ["--url", "${gwUrl}"]\n\n[mcp_servers.nbase]\ncommand = "${nbCmd}"\nargs = ["--url", "http://127.0.0.1:1307"]`
+                    : mcpAgent === "opencode"
+                    ? `{\n  "mcp": {\n    "nflow": { "type": "local", "command": ["${nfCmd}", "--url", "${gwUrl}"] },\n    "nbase": { "type": "local", "command": ["${nbCmd}", "--url", "http://127.0.0.1:1307"] }\n  }\n}`
+                    : `{\n  "mcpServers": {\n    "nflow": {\n      "command": "${nfCmd}",\n      "args": ["--url", "${gwUrl}"]\n    },\n    "nbase": {\n      "command": "${nbCmd}",\n      "args": ["--url", "http://127.0.0.1:1307"]\n    }\n  }\n}`;
+                return (
+                  <>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h2 className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-slate-600">
+                        <Layers className="h-3.5 w-3.5" /> Agent Memory & MCP Setup
+                      </h2>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          onClick={() => setMcpWin((w) => !w)}
+                          className="rounded border border-slate-300 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700"
+                        >
+                          {mcpWin ? "Windows Path" : "Linux / PATH"}
+                        </button>
+                        <button
+                          onClick={() => {
+                            void navigator.clipboard?.writeText(snippet);
+                            setStatus(`Copied ${mcpAgent} Agent Memory config!`);
+                          }}
+                          className="rounded bg-[#0b3c78] px-2.5 py-1 text-[11px] font-bold text-white"
+                        >
+                          Copy
+                        </button>
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {(["vscode", "antigravity", "claude", "codex", "opencode"] as const).map((id) => (
+                        <button
+                          key={id}
+                          onClick={() => setMcpAgent(id)}
+                          className={`rounded border px-2 py-1 text-[11px] font-semibold ${
+                            mcpAgent === id ? "border-[#0b3c78] bg-[#0b3c78] text-white" : "border-slate-200 bg-white text-slate-700"
+                          }`}
+                        >
+                          {id === "vscode" ? "VS Code Copilot" : id === "antigravity" ? "Antigravity" : id === "claude" ? "Claude/Cursor" : id === "codex" ? "Codex" : "OpenCode"}
+                        </button>
+                      ))}
+                    </div>
+                    <p className="font-mono text-[11px] text-slate-500">File: {fileHint}</p>
+                    <pre className="overflow-auto rounded bg-slate-50 p-3 font-mono text-xs">{snippet}</pre>
+                  </>
+                );
+              })()}
             </div>
           </div>
         )}
