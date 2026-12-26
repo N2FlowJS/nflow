@@ -387,16 +387,11 @@ static inline bool nflow_updater_install(const nflow_update_info_t *info, char *
   }
 
 #ifdef _WIN32
-  if (nflow_upd_ends_with(info->asset_name, ".exe")) {
-    HINSTANCE hres = ShellExecuteA(NULL, "open", asset_path, "/S", NULL, SW_SHOWNORMAL);
-    if ((intptr_t)hres <= 32) {
-      if (err_buf && err_cap) snprintf(err_buf, err_cap, "failed to launch Windows installer");
-      return false;
-    }
-    return true;
+  /* Do NOT silently execute downloaded .exe with "/S" from %TEMP% (AV dropper heuristic). */
+  if (err_buf && err_cap) {
+    snprintf(err_buf, err_cap, "verified %s saved to %s; run installer manually", info->asset_name, asset_path);
   }
-  if (err_buf && err_cap) snprintf(err_buf, err_cap, "verified archive downloaded (%s); extract manually", info->asset_name);
-  return false;
+  return true;
 #else
   char cmd[1024];
   bool is_root = (geteuid() == 0);
