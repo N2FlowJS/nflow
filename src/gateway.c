@@ -24,7 +24,6 @@ typedef int nflow_socklen_t;
 #define nflow_shutdown_sock(s) shutdown(s, SHUT_RDWR)
 typedef socklen_t nflow_socklen_t;
 #endif
-#include "agent_mcp_installer.h"
 #include <errno.h>
 #include "compat_thread.h"
 #include <stdatomic.h>
@@ -1634,48 +1633,6 @@ static void handle_client(nflow_gateway_t *gw, int fd) {
     handle_check_update(fd);
   } else if (strcmp(method, "POST") == 0 && strcmp(path, "/api/admin/update") == 0) {
     handle_install_update(fd);
-  } else if (strcmp(method, "POST") == 0 && strcmp(path, "/api/admin/mcp/install") == 0) {
-    char agent_buf[32] = "vscode";
-    char url_buf[512] = "";
-    char path_buf[1024] = "";
-    if (body && body_len > 0) {
-      (void)nflow_json_get_string(body, "agent", agent_buf, sizeof(agent_buf));
-      (void)nflow_json_get_string(body, "url", url_buf, sizeof(url_buf));
-      (void)nflow_json_get_string(body, "path", path_buf, sizeof(path_buf));
-    }
-    if (url_buf[0] == '\0') {
-      snprintf(url_buf, sizeof(url_buf), "http://127.0.0.1:%u", (unsigned int)gw->cfg.listen_port);
-    }
-    if (strcmp(agent_buf, "all") == 0) {
-      static const char *const k_all[] = {"vscode", "antigravity", "claude", "cursor", "codex", "opencode"};
-      char out[8192];
-      size_t off = 0;
-      nflow_buf_append(out, sizeof(out), &off, "{\"success\":true,\"results\":[");
-      for (size_t i = 0; i < sizeof(k_all) / sizeof(k_all[0]); i++) {
-        nflow_mcp_install_result_t r;
-        bool ok = nflow_mcp_install_for_agent(k_all[i], url_buf, NULL, &r);
-        char esc_p[1200], esc_m[1400];
-        nflow_json_escape(r.path, esc_p, sizeof(esc_p));
-        nflow_json_escape(r.message, esc_m, sizeof(esc_m));
-        nflow_buf_append(out, sizeof(out), &off,
-                         "%s{\"agent\":\"%s\",\"ok\":%s,\"path\":\"%s\",\"message\":\"%s\"}",
-                         i > 0 ? "," : "", r.agent, ok ? "true" : "false", esc_p, esc_m);
-      }
-      nflow_buf_append(out, sizeof(out), &off, "]}");
-      nflow_http_send_response(fd, 200, "OK", "application/json", NULL, out, off);
-    } else {
-      nflow_mcp_install_result_t r;
-      bool ok = nflow_mcp_install_for_agent(agent_buf, url_buf, path_buf[0] ? path_buf : NULL, &r);
-      char esc_p[1200], esc_m[1400];
-      nflow_json_escape(r.path, esc_p, sizeof(esc_p));
-      nflow_json_escape(r.message, esc_m, sizeof(esc_m));
-      char out[3072];
-      int n = snprintf(out, sizeof(out),
-                       "{\"success\":%s,\"agent\":\"%s\",\"path\":\"%s\",\"message\":\"%s\"}",
-                       ok ? "true" : "false", r.agent, esc_p, esc_m);
-      nflow_http_send_response(fd, ok ? 200 : 400, ok ? "OK" : "Bad Request",
-                               "application/json", NULL, out, n > 0 ? (size_t)n : 0);
-    }
   } else if (strcmp(method, "GET") == 0 && strcmp(path, "/api/nbase/status") == 0) {
     handle_nbase_status(gw, fd);
   } else if (strcmp(method, "GET") == 0 && strcmp(path, "/api/stats") == 0) {

@@ -11,7 +11,6 @@
 
 #include "components/ui.hpp"
 #include "state.hpp"
-#include "../../src/agent_mcp_installer.h"
 
 namespace linux_studio {
 
@@ -205,15 +204,15 @@ inline void on_clear_traces(GtkButton *, gpointer data) {
 
 inline void on_copy_mcp_cfg(GtkButton *, gpointer data) {
   State *s = static_cast<State *>(data);
-  static const char *const k_all[] = {"vscode", "antigravity", "claude", "cursor", "codex", "opencode"};
-  int ok_count = 0;
-  for (const char *a : k_all) {
-    nflow_mcp_install_result_t r;
-    if (nflow_mcp_install_for_agent(a, s->url.c_str(), nullptr, &r)) ok_count++;
+  std::string snippet =
+      "{\n  \"mcpServers\": {\n    \"nflow\": {\n      \"command\": \"nflow-mcp\",\n      \"args\": [\"--url\", \"" +
+      s->url + "\"]\n    }\n  }\n}\n";
+  GtkClipboard *cb = gtk_clipboard_get(GDK_SELECTION_CLIPBOARD);
+  if (cb) {
+    gtk_clipboard_set_text(cb, snippet.c_str(), -1);
+    gtk_clipboard_store(cb);
   }
-  char msg[128];
-  std::snprintf(msg, sizeof(msg), "Installed nflow MCP into %d/6 coding agents (.bak saved).", ok_count);
-  s->set_status(msg);
+  s->set_status("Copied nflow mcp.json snippet to clipboard.");
 }
 
 inline gboolean on_auto_refresh(gpointer data) {
@@ -475,7 +474,7 @@ inline int run_studio(int argc, char **argv) {
   GtkWidget *ap_btn = gtk_button_new_with_label("Apply Config");
   ui::add_class(ap_btn, "nb-btn-primary");
   g_signal_connect(ap_btn, "clicked", G_CALLBACK(on_apply_cfg), &s);
-  GtkWidget *mcp_btn = gtk_button_new_with_label("Apply MCP (All Agents)");
+  GtkWidget *mcp_btn = gtk_button_new_with_label("Copy MCP Config");
   g_signal_connect(mcp_btn, "clicked", G_CALLBACK(on_copy_mcp_cfg), &s);
   gtk_box_pack_start(GTK_BOX(cf_btns), ap_btn, TRUE, TRUE, 0);
   gtk_box_pack_start(GTK_BOX(cf_btns), mcp_btn, FALSE, FALSE, 0);
