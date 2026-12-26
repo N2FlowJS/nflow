@@ -62,6 +62,25 @@ if ($AutoStart) {
   Write-Host "Registered auto-start task: nflowd"
 }
 
+$McpExe = Join-Path $BinDir "nflow-mcp.exe"
+$McpJsonPath = Join-Path $InstallDir "mcp.json"
+if ((Test-Path $McpExe) -and (-not (Test-Path $McpJsonPath))) {
+  $McpExeEsc = $McpExe.Replace("\", "\\")
+  $McpJson = @"
+{
+  "mcpServers": {
+    "nflow": {
+      "command": "$McpExeEsc",
+      "args": ["--url", "http://127.0.0.1:8787"]
+    }
+  }
+}
+"@
+  Set-Content -Path $McpJsonPath -Value $McpJson -Encoding UTF8
+  Write-Host "MCP config generated: $McpJsonPath"
+}
+
 Write-Host "Installed nflowd.exe, nflow-cli.exe, nflow-mcp.exe to $BinDir"
 Write-Host "Config: $CfgDst"
+Write-Host "Verify: nflow-cli --version && nflow-mcp --version"
 Write-Host "Dashboard URL after launch: http://127.0.0.1:8787"

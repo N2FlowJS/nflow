@@ -37,6 +37,19 @@ if [[ "$SYSTEM_MODE" -eq 1 ]]; then
   if [[ ! -f /etc/nflow/providers.conf && -f "$ROOT_DIR/providers.conf.example" ]]; then
     sudo cp "$ROOT_DIR/providers.conf.example" /etc/nflow/providers.conf
   fi
+  if [[ -x /usr/local/bin/nflow-mcp && ! -f /etc/nflow/mcp.json ]]; then
+    sudo tee /etc/nflow/mcp.json >/dev/null <<'EOF'
+{
+  "mcpServers": {
+    "nflow": {
+      "command": "/usr/local/bin/nflow-mcp",
+      "args": ["--url", "http://127.0.0.1:8787"]
+    }
+  }
+}
+EOF
+    echo "MCP config generated: /etc/nflow/mcp.json"
+  fi
   if [[ -f "$ROOT_DIR/nflowd.service" ]]; then
     sudo install -m 0644 "$ROOT_DIR/nflowd.service" /etc/systemd/system/nflowd.service
     sudo systemctl daemon-reload
@@ -51,6 +64,19 @@ else
   [[ -x "$BIN_SRC/nflow-studio" ]] && install -m 0755 "$BIN_SRC/nflow-studio" "$INSTALL_DIR/nflow-studio"
   if [[ ! -f "$CONFIG_DIR/providers.conf" && -f "$ROOT_DIR/providers.conf.example" ]]; then
     cp "$ROOT_DIR/providers.conf.example" "$CONFIG_DIR/providers.conf"
+  fi
+  if [[ -x "$INSTALL_DIR/nflow-mcp" && ! -f "$CONFIG_DIR/mcp.json" ]]; then
+    cat > "$CONFIG_DIR/mcp.json" <<EOF
+{
+  "mcpServers": {
+    "nflow": {
+      "command": "$INSTALL_DIR/nflow-mcp",
+      "args": ["--url", "http://127.0.0.1:8787"]
+    }
+  }
+}
+EOF
+    echo "MCP config generated: $CONFIG_DIR/mcp.json"
   fi
   echo "Installed nflowd, nflow-cli, nflow-mcp to $INSTALL_DIR"
   echo "Config template: $CONFIG_DIR/providers.conf"
