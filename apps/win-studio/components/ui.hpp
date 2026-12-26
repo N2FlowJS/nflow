@@ -37,26 +37,40 @@ struct Theme {
   HBRUSH br_bg = nullptr;
   HBRUSH br_white = nullptr;
   HBRUSH br_navy = nullptr;
-  HANDLE hfont_reg = nullptr;
-  HANDLE hfont_bold = nullptr;
+  bool font_loaded_reg = false;
+  bool font_loaded_bold = false;
 
-  static HANDLE load_embedded_font(int res_id) {
-    HMODULE mod = GetModuleHandleA(nullptr);
-    HRSRC res = FindResourceA(mod, MAKEINTRESOURCEA(res_id), RT_RCDATA);
-    if (!res) return nullptr;
-    HGLOBAL mem = LoadResource(mod, res);
-    if (!mem) return nullptr;
-    DWORD sz = SizeofResource(mod, res);
-    void *data = LockResource(mem);
-    if (!data || sz == 0) return nullptr;
-    DWORD count = 0;
-    return AddFontMemResourceEx(data, sz, nullptr, &count);
+  static bool load_disk_font(const char *filename) {
+    char exe_path[512] = {0};
+    DWORD elen = GetModuleFileNameA(nullptr, exe_path, static_cast<DWORD>(sizeof(exe_path) - 1));
+    char cand[512];
+    if (elen > 0) {
+      char *slash = std::strrchr(exe_path, '\\');
+      if (slash) {
+        *slash = '\0';
+        std::snprintf(cand, sizeof(cand), "%s\\..\\share\\nflow\\studio\\fonts\\%s", exe_path, filename);
+        if (AddFontResourceExA(cand, FR_PRIVATE, nullptr) > 0) return true;
+        std::snprintf(cand, sizeof(cand), "%s\\studio\\fonts\\%s", exe_path, filename);
+        if (AddFontResourceExA(cand, FR_PRIVATE, nullptr) > 0) return true;
+      }
+    }
+    const char *local_app = std::getenv("LOCALAPPDATA");
+    if (local_app && local_app[0] != '\0') {
+      std::snprintf(cand, sizeof(cand), "%s\\nflow\\share\\nflow\\studio\\fonts\\%s", local_app, filename);
+      if (AddFontResourceExA(cand, FR_PRIVATE, nullptr) > 0) return true;
+    }
+    std::snprintf(cand, sizeof(cand), "..\\share\\nflow\\studio\\fonts\\%s", filename);
+    if (AddFontResourceExA(cand, FR_PRIVATE, nullptr) > 0) return true;
+    std::snprintf(cand, sizeof(cand), "share\\nflow\\studio\\fonts\\%s", filename);
+    if (AddFontResourceExA(cand, FR_PRIVATE, nullptr) > 0) return true;
+    std::snprintf(cand, sizeof(cand), "studio\\fonts\\%s", filename);
+    return AddFontResourceExA(cand, FR_PRIVATE, nullptr) > 0;
   }
 
   void init() {
-    hfont_reg = load_embedded_font(201);
-    hfont_bold = load_embedded_font(202);
-    const wchar_t *ui_face = (hfont_reg || hfont_bold) ? L"Prompt" : L"Segoe UI";
+    font_loaded_reg = load_disk_font("Prompt-Regular.ttf");
+    font_loaded_bold = load_disk_font("Prompt-Bold.ttf");
+    const wchar_t *ui_face = (font_loaded_reg || font_loaded_bold) ? L"Prompt" : L"Segoe UI";
     font_ui = CreateFontW(-13, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
                           OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
                           DEFAULT_PITCH | FF_SWISS, ui_face);
@@ -111,11 +125,11 @@ struct Theme {
     if (br_bg) DeleteObject(br_bg);
     if (br_white) DeleteObject(br_white);
     if (br_navy) DeleteObject(br_navy);
-    if (hfont_reg) RemoveFontMemResourceEx(hfont_reg);
-    if (hfont_bold) RemoveFontMemResourceEx(hfont_bold);
+    if (font_loaded_reg || font_loaded_bold) {
+      font_loaded_reg = font_loaded_bold = false;
+    }
     font_ui = font_bold = font_title = font_mono = nullptr;
     br_bg = br_white = br_navy = nullptr;
-    hfont_reg = hfont_bold = nullptr;
   }
 };
 
