@@ -195,6 +195,34 @@ inline void on_clear_cache(GtkButton *, gpointer data) {
   s->set_status("Cleared exact cache.");
 }
 
+inline void on_clear_traces(GtkButton *, gpointer data) {
+  State *s = static_cast<State *>(data);
+  s->http_call("POST", "/api/traces/clear", "{}");
+  refresh_traces(*s);
+  s->set_status("Cleared gateway traces.");
+}
+
+inline void on_copy_mcp_cfg(GtkButton *, gpointer data) {
+  State *s = static_cast<State *>(data);
+  std::string snippet =
+      "{\n  \"mcpServers\": {\n    \"nflow\": {\n      \"command\": \"nflow-mcp\",\n      \"args\": [\"--url\", \"" +
+      s->url + "\"]\n    }\n  }\n}\n";
+  GtkClipboard *cb = gtk_clipboard_get(GDK_SELECTION_CLIPBOARD);
+  if (cb) {
+    gtk_clipboard_set_text(cb, snippet.c_str(), -1);
+    gtk_clipboard_store(cb);
+  }
+  s->set_status("Copied nflow mcp.json snippet to clipboard.");
+}
+
+inline gboolean on_auto_refresh(gpointer data) {
+  State *s = static_cast<State *>(data);
+  if (s && s->window && gtk_widget_get_visible(s->window)) {
+    refresh_overview(*s);
+  }
+  return G_SOURCE_CONTINUE;
+}
+
 inline void on_save_prompt(GtkButton *, gpointer data) {
   State *s = static_cast<State *>(data);
   const char *n = gtk_entry_get_text(GTK_ENTRY(s->prompt_name));
@@ -276,17 +304,40 @@ inline int run_studio(int argc, char **argv) {
   s.root_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
   gtk_container_add(GTK_CONTAINER(s.window), s.root_box);
 
+  /* Top N2FlowJS tricolor stripe (matches nbase Studio) */
+  GtkWidget *stripe = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
+  GtkWidget *s_navy = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
+  GtkWidget *s_red = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
+  ui::add_class(s_navy, "nb-stripe-navy");
+  ui::add_class(s_red, "nb-stripe-red");
+  gtk_widget_set_size_request(s_navy, -1, 4);
+  gtk_widget_set_size_request(s_red, -1, 4);
+  gtk_box_pack_start(GTK_BOX(stripe), s_navy, TRUE, TRUE, 0);
+  gtk_box_pack_start(GTK_BOX(stripe), s_red, FALSE, FALSE, 0);
+  gtk_widget_set_size_request(s_red, 240, 4);
+  gtk_box_pack_start(GTK_BOX(s.root_box), stripe, FALSE, FALSE, 0);
+
   /* Header (matching nbase Service Admin style) */
   GtkWidget *hdr = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 12);
   ui::add_class(hdr, "nb-header");
-  GtkWidget *title = gtk_label_new("nflow Studio  v" NFLOW_VERSION_STR);
-  ui::add_class(title, "nb-brand-title");
-  gtk_box_pack_start(GTK_BOX(hdr), title, FALSE, FALSE, 0);
+  GtkWidget *title_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 1);
+  GtkWidget *title = gtk_label_new("nflow Studio");
+  gtk_widget_set_halign(title, GTK_ALIGN_START);
+  ui::add_class(title, "nb-title");
+  GtkWidget *sub = gtk_label_new(("v" NFLOW_VERSION_STR "  |  C11 AI Gateway  |  " + s.url).c_str());
+  gtk_widget_set_halign(sub, GTK_ALIGN_START);
+  ui::add_class(sub, "nb-sub");
+  gtk_box_pack_start(GTK_BOX(title_box), title, FALSE, FALSE, 0);
+  gtk_box_pack_start(GTK_BOX(title_box), sub, FALSE, FALSE, 0);
+  gtk_box_pack_start(GTK_BOX(hdr), title_box, FALSE, FALSE, 0);
+
   s.conn_badge = gtk_label_new("CHECKING...");
-  ui::add_class(s.conn_badge, "nb-status-pill");
-  gtk_box_pack_start(GTK_BOX(hdr), s.conn_badge, FALSE, FALSE, 0);
+  gtk_widget_set_valign(s.conn_badge, GTK_ALIGN_CENTER);
+  ui::add_class(s.conn_badge, "nb-badge");
+  gtk_box_pack_start(GTK_BOX(hdr), s.conn_badge, FALSE, FALSE, 6);
 
   GtkWidget *open_btn = gtk_button_new_with_label("Open Web UI");
+  ui::add_class(open_btn, "nb-btn-primary");
   g_signal_connect(open_btn, "clicked", G_CALLBACK(on_open_web), &s);
   gtk_box_pack_end(GTK_BOX(hdr), open_btn, FALSE, FALSE, 0);
 
@@ -364,9 +415,13 @@ inline int run_studio(int argc, char **argv) {
   s.trace_query = gtk_entry_new();
   gtk_entry_set_placeholder_text(GTK_ENTRY(s.trace_query), "Search persisted traces on nbase (BM25)...");
   GtkWidget *qbtn = gtk_button_new_with_label("Search nbase");
+  ui::add_class(qbtn, "nb-btn-primary");
   g_signal_connect(qbtn, "clicked", G_CALLBACK(on_search_traces_nbase), &s);
+  GtkWidget *tr_clr = gtk_button_new_with_label("Clear Traces");
+  g_signal_connect(tr_clr, "clicked", G_CALLBACK(on_clear_traces), &s);
   gtk_box_pack_start(GTK_BOX(qrow), s.trace_query, TRUE, TRUE, 0);
   gtk_box_pack_start(GTK_BOX(qrow), qbtn, FALSE, FALSE, 0);
+  gtk_box_pack_start(GTK_BOX(qrow), tr_clr, FALSE, FALSE, 0);
   gtk_box_pack_start(GTK_BOX(t_tr), qrow, FALSE, FALSE, 0);
   GtkWidget *tr_sw = make_readonly_text_view(360);
   s.trace_view = gtk_bin_get_child(GTK_BIN(tr_sw));
@@ -415,26 +470,34 @@ inline int run_studio(int argc, char **argv) {
   gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(s.cfg_semantic), TRUE);
   s.cfg_thresh = gtk_scale_new_with_range(GTK_ORIENTATION_HORIZONTAL, 0.5, 0.99, 0.01);
   gtk_range_set_value(GTK_RANGE(s.cfg_thresh), 0.92);
+  GtkWidget *cf_btns = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
   GtkWidget *ap_btn = gtk_button_new_with_label("Apply Config");
+  ui::add_class(ap_btn, "nb-btn-primary");
   g_signal_connect(ap_btn, "clicked", G_CALLBACK(on_apply_cfg), &s);
+  GtkWidget *mcp_btn = gtk_button_new_with_label("Copy MCP Config");
+  g_signal_connect(mcp_btn, "clicked", G_CALLBACK(on_copy_mcp_cfg), &s);
+  gtk_box_pack_start(GTK_BOX(cf_btns), ap_btn, TRUE, TRUE, 0);
+  gtk_box_pack_start(GTK_BOX(cf_btns), mcp_btn, FALSE, FALSE, 0);
   gtk_box_pack_start(GTK_BOX(t_cf), gtk_label_new("nflowd Gateway URL:"), FALSE, FALSE, 0);
   gtk_box_pack_start(GTK_BOX(t_cf), s.cfg_url, FALSE, FALSE, 0);
   gtk_box_pack_start(GTK_BOX(t_cf), s.cfg_exact, FALSE, FALSE, 0);
   gtk_box_pack_start(GTK_BOX(t_cf), s.cfg_semantic, FALSE, FALSE, 0);
   gtk_box_pack_start(GTK_BOX(t_cf), gtk_label_new("Semantic Similarity Threshold:"), FALSE, FALSE, 0);
   gtk_box_pack_start(GTK_BOX(t_cf), s.cfg_thresh, FALSE, FALSE, 0);
-  gtk_box_pack_start(GTK_BOX(t_cf), ap_btn, FALSE, FALSE, 0);
+  gtk_box_pack_start(GTK_BOX(t_cf), cf_btns, FALSE, FALSE, 0);
   gtk_notebook_append_page(GTK_NOTEBOOK(s.notebook), t_cf, gtk_label_new("Configuration"));
 
-  /* Status bar */
+  /* Footer status bar (matches nbase Studio) */
+  GtkWidget *ftr = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+  ui::add_class(ftr, "nb-footer");
   s.status_label = gtk_label_new("Ready.");
   gtk_widget_set_halign(s.status_label, GTK_ALIGN_START);
-  gtk_widget_set_margin_start(s.status_label, 14);
-  gtk_widget_set_margin_bottom(s.status_label, 8);
-  gtk_box_pack_end(GTK_BOX(s.root_box), s.status_label, FALSE, FALSE, 0);
+  gtk_box_pack_start(GTK_BOX(ftr), s.status_label, TRUE, TRUE, 0);
+  gtk_box_pack_end(GTK_BOX(s.root_box), ftr, FALSE, FALSE, 0);
 
   gtk_widget_show_all(s.window);
   refresh_all(s);
+  g_timeout_add_seconds(10, on_auto_refresh, &s);
   gtk_main();
   return 0;
 }

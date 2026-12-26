@@ -22,6 +22,9 @@ inline void register_bundled_fonts() {
 
   std::vector<std::string> dirs = {
       "assets/fonts",
+      "studio/fonts",
+      "/usr/share/nflow/fonts",
+      "/usr/local/share/nflow/fonts",
       "/usr/share/nbase/fonts",
       "/usr/local/share/nbase/fonts",
   };
@@ -34,6 +37,7 @@ inline void register_bundled_fonts() {
     if (slash != std::string::npos) {
       std::string exedir = exepath.substr(0, slash);
       dirs.push_back(exedir + "/fonts");
+      dirs.push_back(exedir + "/../share/nflow/fonts");
       dirs.push_back(exedir + "/../share/nbase/fonts");
       dirs.push_back(exedir + "/../../assets/fonts");
     }
