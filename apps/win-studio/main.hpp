@@ -53,6 +53,11 @@ enum {
   ID_BTN_UPD_CHECK = 113,
   ID_BTN_UPD_DOWNLOAD = 114,
   ID_EDIT_UPD_TAG = 115,
+  ID_EDIT_PROV_NAME = 116,
+  ID_EDIT_PROV_PREFIX = 117,
+  ID_EDIT_PROV_URL = 118,
+  ID_EDIT_PROV_KEY = 119,
+  ID_BTN_ADD_PROV = 120,
   ID_TIMER_STATS = 301
 };
 
@@ -110,6 +115,11 @@ struct State {
   HWND lbl_upd_status = nullptr;
   HWND lbl_url = nullptr;
   HWND edit_url = nullptr;
+  HWND edit_prov_name = nullptr;
+  HWND edit_prov_prefix = nullptr;
+  HWND edit_prov_url = nullptr;
+  HWND edit_prov_key = nullptr;
+  HWND btn_add_prov = nullptr;
   HWND list_items = nullptr;
   HWND edit_out = nullptr;
   ui::Theme theme;
@@ -440,6 +450,7 @@ inline void layout_controls(HWND hwnd, int w, int h) {
   if (s->btn_refresh) MoveWindow(s->btn_refresh, w - 206, 76, 80, 30, TRUE);
 
   const bool is_ov = (s->active_tab == 0);
+  const bool is_prov = (s->active_tab == 1);
   const bool is_list_tab = (s->active_tab == 1 || s->active_tab == 2 || s->active_tab == 3);
   const bool is_cfg = (s->active_tab == 4);
 
@@ -459,7 +470,36 @@ inline void layout_controls(HWND hwnd, int w, int h) {
     MoveWindow(s->lbl_upd_status, 200, upd_y + 50, cw - 196 > 120 ? cw - 196 : 120, 22, TRUE);
   }
 
-  const int card_y = is_ov ? (upd_y + upd_h + 12) : 178;
+  // Inline Add Provider bar on Providers tab (y=178, h=46)
+  const int p_name_w = 104, p_pref_w = 64, p_key_w = 128, p_btn_w = 108, p_gap = 8;
+  int p_url_w = cw - 28 - p_name_w - p_pref_w - p_key_w - p_btn_w - p_gap * 4;
+  if (p_url_w < 120) p_url_w = 120;
+  int px = 36;
+  if (s->edit_prov_name) {
+    ShowWindow(s->edit_prov_name, is_prov ? SW_SHOW : SW_HIDE);
+    MoveWindow(s->edit_prov_name, px, 188, p_name_w, 26, TRUE);
+  }
+  px += p_name_w + p_gap;
+  if (s->edit_prov_prefix) {
+    ShowWindow(s->edit_prov_prefix, is_prov ? SW_SHOW : SW_HIDE);
+    MoveWindow(s->edit_prov_prefix, px, 188, p_pref_w, 26, TRUE);
+  }
+  px += p_pref_w + p_gap;
+  if (s->edit_prov_url) {
+    ShowWindow(s->edit_prov_url, is_prov ? SW_SHOW : SW_HIDE);
+    MoveWindow(s->edit_prov_url, px, 188, p_url_w, 26, TRUE);
+  }
+  px += p_url_w + p_gap;
+  if (s->edit_prov_key) {
+    ShowWindow(s->edit_prov_key, is_prov ? SW_SHOW : SW_HIDE);
+    MoveWindow(s->edit_prov_key, px, 188, p_key_w, 26, TRUE);
+  }
+  if (s->btn_add_prov) {
+    ShowWindow(s->btn_add_prov, is_prov ? SW_SHOW : SW_HIDE);
+    MoveWindow(s->btn_add_prov, 22 + cw - 14 - p_btn_w, 187, p_btn_w, 28, TRUE);
+  }
+
+  const int card_y = is_ov ? (upd_y + upd_h + 12) : (is_prov ? 236 : 178);
   const int card_h = (h - 40) - card_y;
 
   // Config bar
@@ -626,11 +666,15 @@ inline void paint_main(HWND hwnd) {
               DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
     ui::draw_card(hdc, 22, 368, cw, (cli.bottom - 40) - 368, s.theme);
   } else if (s.active_tab == 1 || s.active_tab == 2 || s.active_tab == 3) {
+    const int list_y = (s.active_tab == 1) ? 236 : 178;
+    if (s.active_tab == 1) {
+      ui::draw_card(hdc, 22, 178, cw, 46, s.theme);
+    }
     const int list_w = (s.active_tab == 1) ? ((cw * 54) / 100) : ((cw * 40) / 100);
     const int detail_x = 22 + list_w + 14;
     const int detail_w = cw - list_w - 14;
-    ui::draw_card(hdc, 22, 178, list_w, (cli.bottom - 40) - 178, s.theme);
-    ui::draw_card(hdc, detail_x, 178, detail_w, (cli.bottom - 40) - 178, s.theme);
+    ui::draw_card(hdc, 22, list_y, list_w, (cli.bottom - 40) - list_y, s.theme);
+    ui::draw_card(hdc, detail_x, list_y, detail_w, (cli.bottom - 40) - list_y, s.theme);
   } else {
     ui::draw_card(hdc, 22, 178, cw, (cli.bottom - 40) - 178, s.theme);
   }
@@ -688,6 +732,29 @@ inline LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
       s->btn_copy_mcp = ui::make_button(hwnd, hinst, ID_BTN_COPY_MCP, "Copy MCP", 0, 0, 110, 28, s->theme.font_ui, BS_OWNERDRAW);
       s->btn_reset_cb = ui::make_button(hwnd, hinst, ID_BTN_RESET_CB, "Reset Circuit Breaker", 0, 0, 160, 28, s->theme.font_bold, BS_OWNERDRAW);
       s->btn_clear_traces = ui::make_button(hwnd, hinst, ID_BTN_CLEAR_TRACES, "Clear Traces", 0, 0, 160, 28, s->theme.font_ui, BS_OWNERDRAW);
+
+      s->edit_prov_name = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"",
+                                          WS_CHILD | ES_AUTOHSCROLL, 0, 0, 104, 26,
+                                          hwnd, (HMENU)ID_EDIT_PROV_NAME, hinst, nullptr);
+      SendMessageW(s->edit_prov_name, WM_SETFONT, (WPARAM)s->theme.font_mono, TRUE);
+      SendMessageW(s->edit_prov_name, 0x1501 /*EM_SETCUEBANNER*/, TRUE, reinterpret_cast<LPARAM>(L"name"));
+      s->edit_prov_prefix = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"*",
+                                            WS_CHILD | ES_AUTOHSCROLL, 0, 0, 64, 26,
+                                            hwnd, (HMENU)ID_EDIT_PROV_PREFIX, hinst, nullptr);
+      SendMessageW(s->edit_prov_prefix, WM_SETFONT, (WPARAM)s->theme.font_mono, TRUE);
+      SendMessageW(s->edit_prov_prefix, 0x1501 /*EM_SETCUEBANNER*/, TRUE, reinterpret_cast<LPARAM>(L"prefix"));
+      s->edit_prov_url = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"http://127.0.0.1:11434/v1",
+                                         WS_CHILD | ES_AUTOHSCROLL, 0, 0, 260, 26,
+                                         hwnd, (HMENU)ID_EDIT_PROV_URL, hinst, nullptr);
+      SendMessageW(s->edit_prov_url, WM_SETFONT, (WPARAM)s->theme.font_mono, TRUE);
+      SendMessageW(s->edit_prov_url, 0x1501 /*EM_SETCUEBANNER*/, TRUE, reinterpret_cast<LPARAM>(L"http(s)://.../v1"));
+      s->edit_prov_key = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"",
+                                         WS_CHILD | ES_AUTOHSCROLL, 0, 0, 128, 26,
+                                         hwnd, (HMENU)ID_EDIT_PROV_KEY, hinst, nullptr);
+      SendMessageW(s->edit_prov_key, WM_SETFONT, (WPARAM)s->theme.font_mono, TRUE);
+      SendMessageW(s->edit_prov_key, 0x1501 /*EM_SETCUEBANNER*/, TRUE, reinterpret_cast<LPARAM>(L"api_key (opt)"));
+      s->btn_add_prov = ui::make_button(hwnd, hinst, ID_BTN_ADD_PROV, "Add Provider", 0, 0, 108, 28,
+                                        s->theme.font_bold, BS_OWNERDRAW);
 
       s->btn_upd_check = ui::make_button(hwnd, hinst, ID_BTN_UPD_CHECK, "Check & Update", 0, 0, 130, 26, s->theme.font_bold, BS_OWNERDRAW);
       s->edit_upd_tag = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"latest",
@@ -861,6 +928,7 @@ inline LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
           (dis->CtlID == ID_BTN_OPEN_WEB ||
            dis->CtlID == ID_BTN_APPLY_URL ||
            dis->CtlID == ID_BTN_UPD_CHECK ||
+           dis->CtlID == ID_BTN_ADD_PROV ||
            (is_tab && static_cast<int>(dis->CtlID - ID_TAB_0) == g_state->active_tab));
       ui::draw_owner_button(dis, is_primary, g_state->theme);
       return TRUE;
@@ -913,6 +981,43 @@ inline LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         switch_tab(id - ID_TAB_0);
       } else if (id == ID_BTN_REFRESH || id == ID_BTN_APPLY_URL) {
         g_state->refresh();
+      } else if (id == ID_BTN_ADD_PROV) {
+        char pname[64] = {0}, pprefix[64] = {0}, purl[256] = {0}, pkey[256] = {0};
+        if (g_state->edit_prov_name) GetWindowTextA(g_state->edit_prov_name, pname, sizeof(pname) - 1);
+        if (g_state->edit_prov_prefix) GetWindowTextA(g_state->edit_prov_prefix, pprefix, sizeof(pprefix) - 1);
+        if (g_state->edit_prov_url) GetWindowTextA(g_state->edit_prov_url, purl, sizeof(purl) - 1);
+        if (g_state->edit_prov_key) GetWindowTextA(g_state->edit_prov_key, pkey, sizeof(pkey) - 1);
+        if (!pname[0] || !purl[0]) {
+          g_state->status_msg = "Provider name and URL are required.";
+          InvalidateRect(hwnd, nullptr, FALSE);
+          return 0;
+        }
+        char ename[128] = {0}, epref[128] = {0}, eurl[512] = {0}, ekey[512] = {0};
+        nflow_json_escape(pname, ename, sizeof(ename));
+        nflow_json_escape(pprefix[0] ? pprefix : "*", epref, sizeof(epref));
+        nflow_json_escape(purl, eurl, sizeof(eurl));
+        nflow_json_escape(pkey, ekey, sizeof(ekey));
+        char body[1408];
+        int blen = std::snprintf(
+            body, sizeof(body),
+            "{\"name\":\"%s\",\"model_prefix\":\"%s\",\"url\":\"%s\",\"api_key\":\"%s\"}",
+            ename, epref, eurl, ekey);
+        nflow_http_response_t res;
+        std::memset(&res, 0, sizeof(res));
+        nflow_status_t st = nflow_http_request(g_state->host.c_str(), g_state->port, "POST", "/api/providers",
+                                               nullptr, nullptr, "application/json", body, static_cast<size_t>(blen),
+                                               3000, &res);
+        bool ok = (st == NFLOW_OK && (res.status_code == 200 || res.status_code == 201));
+        nflow_http_response_free(&res);
+        if (ok) {
+          if (g_state->edit_prov_name) SetWindowTextA(g_state->edit_prov_name, "");
+          if (g_state->edit_prov_key) SetWindowTextA(g_state->edit_prov_key, "");
+          g_state->status_msg = std::string("Added provider '") + pname + "'.";
+          g_state->refresh();
+        } else {
+          g_state->status_msg = std::string("Failed to add provider '") + pname + "' (check URL / limit).";
+          InvalidateRect(hwnd, nullptr, FALSE);
+        }
       } else if (id == ID_BTN_RESET_CB) {
         int sel = static_cast<int>(SendMessageW(g_state->list_items, LB_GETCURSEL, 0, 0));
         if (sel >= 0 && static_cast<size_t>(sel) < g_state->current_items.size()) {
