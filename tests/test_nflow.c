@@ -445,6 +445,14 @@ static void test_control_plane_and_fallback(void) {
   CHECK(rd.status_code == 200 && (strstr(rd.body, "nflow Studio") != NULL || strstr(rd.body, "C11 AI Gateway") != NULL));
   nflow_http_response_free(&rd);
 
+  /* POST /api/memory/recall (graceful 502 JSON when nbase is offline) */
+  const char *mr_body = "{\"query\":\"pure C11\",\"k\":3}";
+  nflow_http_response_t rmem;
+  CHECK(nflow_http_request("127.0.0.1", 18801, "POST", "/api/memory/recall", NULL, NULL,
+                           "application/json", mr_body, strlen(mr_body), 2000, &rmem) == NFLOW_OK);
+  CHECK(rmem.status_code == 502 && rmem.body && strstr(rmem.body, "nbase unreachable") != NULL);
+  nflow_http_response_free(&rmem);
+
   nflow_gateway_stop(gw);
   pthread_join(gt, NULL);
   nflow_gateway_destroy(gw);
