@@ -14,6 +14,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <vector>
 
 #include "components/ui.hpp"
 #include "nflow.h"
@@ -38,7 +39,14 @@ enum {
   ID_EDIT_OUT = 106,
   ID_BTN_CHECK_UPDATE = 107,
   ID_BTN_APPLY_URL = 108,
+  ID_LIST_ITEMS = 109,
+  ID_BTN_COPY_MCP = 110,
   ID_TIMER_STATS = 301
+};
+
+struct ListItem {
+  std::string label;
+  std::string detail;
 };
 
 struct State {
@@ -62,6 +70,8 @@ struct State {
   std::string kpi_tokens = "—";
   std::string kpi_providers = "—";
 
+  std::vector<ListItem> current_items;
+
   HWND hwnd = nullptr;
   HWND tab_btns[5] = {};
   HWND btn_open_web = nullptr;
@@ -70,8 +80,10 @@ struct State {
   HWND btn_refresh = nullptr;
   HWND btn_clear_cache = nullptr;
   HWND btn_apply_url = nullptr;
+  HWND btn_copy_mcp = nullptr;
   HWND lbl_url = nullptr;
   HWND edit_url = nullptr;
+  HWND list_items = nullptr;
   HWND edit_out = nullptr;
   ui::Theme theme;
 
@@ -99,6 +111,12 @@ struct State {
     return end > pos ? json.substr(pos, end - pos) : "—";
   }
 
+  static std::string extract_str(const std::string &json, const char *key) {
+    char buf[256] = {0};
+    if (nflow_json_get_string(json.c_str(), key, buf, sizeof(buf))) return std::string(buf);
+    return "";
+  }
+
   static std::string normalize_crlf(const std::string &s) {
     std::string out;
     out.reserve(s.size() + 64);
@@ -107,6 +125,93 @@ struct State {
       out.push_back(s[i]);
     }
     return out;
+  }
+
+  static std::vector<std::string> split_json_objects(const std::string &json) {
+    std::vector<std::string> out;
+    size_t arr = json.find('[');
+    if (arr == std::string::npos) return out;
+    int depth = 0;
+    bool in_str = false;
+    bool esc = false;
+    size_t start = 0;
+    for (size_t i = arr + 1; i < json.size(); i++) {
+      char c = json[i];
+      if (in_str) {
+        if (esc) { esc = false; }
+        else if (c == '\\') { esc = true; }
+        else if (c == '"') { in_str = false; }
+        continue;
+      }
+      if (c == '"') { in_str = true; continue; }
+      if (c == '{') {
+        if (depth == 0) start = i;
+        depth++;
+      } else if (c == '}') {
+        depth--;
+        if (depth == 0) out.push_back(json.substr(start, i - start + 1));
+      } else if (c == ']' && depth == 0) {
+        break;
+      }
+    }
+    return out;
+  }
+
+  void set_detail_text(const std::string &utf8) {
+    if (!edit_out) return;
+    std::string crlf = normalize_crlf(utf8);
+    int needed = MultiByteToWideChar(CP_UTF8, 0, crlf.c_str(), -1, nullptr, 0);
+    if (needed > 0) {
+      std::wstring wtext(static_cast<size_t>(needed), L'\0');
+      MultiByteToWideChar(CP_UTF8, 0, crlf.c_str(), -1, wtext.data(), needed);
+      SetWindowTextW(edit_out, wtext.c_str());
+    }
+  }
+
+  void populate_list() {
+    current_items.clear();
+    if (!list_items) return;
+    SendMessageW(list_items, LB_RESETCONTENT, 0, 0);
+    if (!online) return;
+
+    if (active_tab == 1) {
+      for (const auto &obj : split_json_objects(raw_providers)) {
+        std::string name = extract_str(obj, "name");
+        std::string state = extract_str(obj, "circuit_state");
+        if (state.empty()) state = extract_str(obj, "state");
+        std::string lbl = (name.empty() ? "provider" : name) + (state.empty() ? "" : ("  [" + state + "]"));
+        current_items.push_back({lbl, obj});
+      }
+    } else if (active_tab == 2) {
+      int idx = 1;
+      for (const auto &obj : split_json_objects(raw_traces)) {
+        std::string model = extract_str(obj, "model");
+        std::string status = extract_num_str(obj, "status");
+        std::string lat = extract_num_str(obj, "latency_ms");
+        std::string lbl = "#" + std::to_string(idx++) + "  " + (model.empty() ? "trace" : model) +
+                          "  (" + status + ", " + lat + "ms)";
+        current_items.push_back({lbl, obj});
+      }
+    } else if (active_tab == 3) {
+      for (const auto &obj : split_json_objects(raw_prompts)) {
+        std::string name = extract_str(obj, "name");
+        std::string ver = extract_num_str(obj, "version");
+        std::string lbl = (name.empty() ? "prompt" : name) + (ver == "—" ? "" : ("  v" + ver));
+        current_items.push_back({lbl, obj});
+      }
+    }
+
+    for (const auto &it : current_items) {
+      int wlen = MultiByteToWideChar(CP_UTF8, 0, it.label.c_str(), -1, nullptr, 0);
+      if (wlen > 0) {
+        std::wstring wl(static_cast<size_t>(wlen), L'\0');
+        MultiByteToWideChar(CP_UTF8, 0, it.label.c_str(), -1, wl.data(), wlen);
+        SendMessageW(list_items, LB_ADDSTRING, 0, reinterpret_cast<LPARAM>(wl.c_str()));
+      }
+    }
+    if (!current_items.empty()) {
+      SendMessageW(list_items, LB_SETCURSEL, 0, 0);
+    }
   }
 
   void sync_url_from_edit() {
@@ -124,43 +229,47 @@ struct State {
     }
   }
 
+  std::string mcp_snippet() const {
+    return "{\r\n"
+           "  \"servers\": {\r\n"
+           "    \"nflow\": {\r\n"
+           "      \"type\": \"stdio\",\r\n"
+           "      \"command\": \"nflow-mcp.exe\",\r\n"
+           "      \"args\": [\"--url\", \"" + url + "\"]\r\n"
+           "    }\r\n"
+           "  }\r\n"
+           "}\r\n";
+  }
+
   void render_active_tab() {
-    if (!edit_out) return;
-    std::string text;
+    const bool is_list_tab = (active_tab == 1 || active_tab == 2 || active_tab == 3);
+    if (is_list_tab) populate_list();
+
     if (!online) {
-      text = "Cannot reach nflowd at " + url +
-             "\r\n\r\nStart the gateway with:\r\n  nflowd.exe --port " +
-             std::to_string(port) + " --nbase-url http://127.0.0.1:1307\r\n";
-    } else if (active_tab == 0) {
-      text = "[Readiness]\r\n" + normalize_crlf(raw_health) +
-             "\r\n\r\n[Gateway Stats]\r\n" + normalize_crlf(raw_stats);
-    } else if (active_tab == 1) {
-      text = "[Providers & Circuit Breakers]\r\n" +
-             (raw_providers.empty() ? std::string("(no providers returned)") : normalize_crlf(raw_providers));
-    } else if (active_tab == 2) {
-      text = "[Recent Traces]\r\n" +
-             (raw_traces.empty() ? std::string("(no traces recorded)") : normalize_crlf(raw_traces));
-    } else if (active_tab == 3) {
-      text = "[Prompts & Evals]\r\n" +
-             (raw_prompts.empty() ? std::string("(no prompts loaded)") : normalize_crlf(raw_prompts));
-    } else {
-      text = "[Active Configuration]\r\n" +
-             (raw_config.empty() ? std::string("(config unavailable)") : normalize_crlf(raw_config)) +
-             "\r\n\r\n[MCP Agent Config (%LOCALAPPDATA%\\nflow\\mcp.json)]\r\n"
-             "{\r\n"
-             "  \"mcpServers\": {\r\n"
-             "    \"nflow\": {\r\n"
-             "      \"command\": \"nflow-mcp.exe\",\r\n"
-             "      \"args\": [\"--url\", \"" + url + "\"]\r\n"
-             "    }\r\n"
-             "  }\r\n"
-             "}\r\n";
+      set_detail_text("Cannot reach nflowd at " + url +
+                      "\r\n\r\nEnsure Windows Service 'nflowd' (nflow AI Gateway) is running in services.msc,\r\n"
+                      "or start manually with:\r\n  nflowd.exe --port " +
+                      std::to_string(port) + " --nbase-url http://127.0.0.1:1307\r\n");
+      return;
     }
-    int needed = MultiByteToWideChar(CP_UTF8, 0, text.c_str(), -1, nullptr, 0);
-    if (needed > 0) {
-      std::wstring wtext(static_cast<size_t>(needed), L'\0');
-      MultiByteToWideChar(CP_UTF8, 0, text.c_str(), -1, wtext.data(), needed);
-      SetWindowTextW(edit_out, wtext.c_str());
+
+    if (active_tab == 0) {
+      set_detail_text("[Readiness — GET /api/health/full]\r\n" + raw_health +
+                      "\r\n\r\n[Gateway Stats — GET /api/stats]\r\n" + raw_stats);
+    } else if (is_list_tab) {
+      if (!current_items.empty()) {
+        int sel = static_cast<int>(SendMessageW(list_items, LB_GETCURSEL, 0, 0));
+        if (sel < 0 || static_cast<size_t>(sel) >= current_items.size()) sel = 0;
+        set_detail_text(current_items[static_cast<size_t>(sel)].detail);
+      } else {
+        set_detail_text(active_tab == 1 ? "(no providers configured)"
+                        : active_tab == 2 ? "(no traces recorded yet)"
+                                          : "(no prompts loaded)");
+      }
+    } else {
+      set_detail_text("[Active Configuration — GET /api/config]\r\n" +
+                      (raw_config.empty() ? std::string("(config unavailable)") : raw_config) +
+                      "\r\n\r\n[VS Code / GitHub Copilot .mcp.json]\r\n" + mcp_snippet());
     }
   }
 
@@ -171,26 +280,21 @@ struct State {
     online = !raw_stats.empty();
     if (online) {
       raw_providers = http_get("/api/providers");
-      raw_traces = http_get("/api/traces?limit=25");
+      raw_traces = http_get("/api/traces?limit=40");
       raw_prompts = http_get("/api/prompts");
       raw_config = http_get("/api/config");
 
-      kpi_requests = extract_num_str(raw_stats, "requests_total");
-      if (kpi_requests == "—") kpi_requests = extract_num_str(raw_stats, "total_requests");
+      kpi_requests = extract_num_str(raw_stats, "total_requests");
+      if (kpi_requests == "—") kpi_requests = extract_num_str(raw_stats, "requests_total");
       kpi_cache_hit = extract_num_str(raw_stats, "cache_hit_rate");
       if (kpi_cache_hit != "—") kpi_cache_hit += "%";
       kpi_tokens = extract_num_str(raw_stats, "tokens_saved");
       if (kpi_tokens == "—") kpi_tokens = extract_num_str(raw_stats, "prompt_tokens");
-      size_t pcount = 0, pos = 0;
-      while ((pos = raw_providers.find("\"name\":", pos)) != std::string::npos) {
-        pcount++;
-        pos += 7;
-      }
-      kpi_providers = std::to_string(pcount);
+      kpi_providers = std::to_string(split_json_objects(raw_providers).size());
       status_msg = "Connected to " + url + "  |  Auto-refresh every 10s";
     } else {
       kpi_requests = kpi_cache_hit = kpi_tokens = kpi_providers = "—";
-      status_msg = "Gateway offline at " + url + "  |  Start nflowd.exe and click Refresh";
+      status_msg = "Gateway offline at " + url + "  |  Check Windows Service 'nflowd'";
     }
     render_active_tab();
     if (hwnd) InvalidateRect(hwnd, nullptr, TRUE);
@@ -204,41 +308,62 @@ inline void layout_controls(HWND hwnd, int w, int h) {
   State *s = g_state;
   const int cw = w - 44;
 
-  // Header action buttons (right side of 64px header)
+  // Header buttons
   if (s->btn_theme) MoveWindow(s->btn_theme, w - 84, 21, 64, 30, TRUE);
   if (s->btn_update) MoveWindow(s->btn_update, w - 182, 21, 90, 30, TRUE);
   if (s->btn_open_web) MoveWindow(s->btn_open_web, w - 294, 21, 104, 30, TRUE);
 
-  // Tab bar buttons (y = 76)
+  // Tab bar buttons
   for (int i = 0; i < 5; i++) {
     if (s->tab_btns[i]) MoveWindow(s->tab_btns[i], 22 + i * 116, 76, 110, 30, TRUE);
   }
-
-  // Right toolbar actions in tab bar row
   if (s->btn_clear_cache) MoveWindow(s->btn_clear_cache, w - 118, 76, 96, 30, TRUE);
   if (s->btn_refresh) MoveWindow(s->btn_refresh, w - 208, 76, 82, 30, TRUE);
 
-  // URL bar & main content editor inside card
   const bool is_ov = (s->active_tab == 0);
+  const bool is_list_tab = (s->active_tab == 1 || s->active_tab == 2 || s->active_tab == 3);
+  const bool is_cfg = (s->active_tab == 4);
+
   const int card_y = is_ov ? 270 : 178;
   const int card_h = (h - 40) - card_y;
-  const int show_url = (s->active_tab == 4) ? SW_SHOW : SW_HIDE;
+
+  // Config bar
   if (s->lbl_url) {
-    ShowWindow(s->lbl_url, show_url);
+    ShowWindow(s->lbl_url, is_cfg ? SW_SHOW : SW_HIDE);
     MoveWindow(s->lbl_url, 40, card_y + 18, 92, 22, TRUE);
   }
   if (s->edit_url) {
-    ShowWindow(s->edit_url, show_url);
-    MoveWindow(s->edit_url, 134, card_y + 15, cw - 230 > 160 ? cw - 230 : 160, 26, TRUE);
+    ShowWindow(s->edit_url, is_cfg ? SW_SHOW : SW_HIDE);
+    MoveWindow(s->edit_url, 134, card_y + 15, cw - 348 > 140 ? cw - 348 : 140, 26, TRUE);
   }
   if (s->btn_apply_url) {
-    ShowWindow(s->btn_apply_url, show_url);
-    MoveWindow(s->btn_apply_url, 22 + cw - 88, card_y + 14, 72, 28, TRUE);
+    ShowWindow(s->btn_apply_url, is_cfg ? SW_SHOW : SW_HIDE);
+    MoveWindow(s->btn_apply_url, 22 + cw - 206, card_y + 14, 72, 28, TRUE);
   }
-  const int edit_top = (s->active_tab == 4) ? (card_y + 52) : (card_y + 14);
-  const int edit_h = (card_y + card_h - 14) - edit_top;
-  if (s->edit_out) {
-    MoveWindow(s->edit_out, 36, edit_top, cw - 28 > 100 ? cw - 28 : 100, edit_h > 80 ? edit_h : 80, TRUE);
+  if (s->btn_copy_mcp) {
+    ShowWindow(s->btn_copy_mcp, is_cfg ? SW_SHOW : SW_HIDE);
+    MoveWindow(s->btn_copy_mcp, 22 + cw - 126, card_y + 14, 110, 28, TRUE);
+  }
+
+  // Listbox (left card) + detail editor (right card) for Providers/Traces/Prompts
+  if (is_list_tab) {
+    const int list_w = cw / 3;
+    const int detail_x = 22 + list_w + 14;
+    const int detail_w = cw - list_w - 14;
+    if (s->list_items) {
+      ShowWindow(s->list_items, SW_SHOW);
+      MoveWindow(s->list_items, 36, card_y + 14, list_w - 28 > 80 ? list_w - 28 : 80, card_h - 28 > 80 ? card_h - 28 : 80, TRUE);
+    }
+    if (s->edit_out) {
+      MoveWindow(s->edit_out, detail_x + 14, card_y + 14, detail_w - 28 > 100 ? detail_w - 28 : 100, card_h - 28 > 80 ? card_h - 28 : 80, TRUE);
+    }
+  } else {
+    if (s->list_items) ShowWindow(s->list_items, SW_HIDE);
+    const int edit_top = is_cfg ? (card_y + 52) : (card_y + 14);
+    const int edit_h = (card_y + card_h - 14) - edit_top;
+    if (s->edit_out) {
+      MoveWindow(s->edit_out, 36, edit_top, cw - 28 > 100 ? cw - 28 : 100, edit_h > 80 ? edit_h : 80, TRUE);
+    }
   }
   (void)hwnd;
 }
@@ -267,25 +392,19 @@ inline void paint_main(HWND hwnd) {
   RECT cli;
   GetClientRect(hwnd, &cli);
 
-  // Background + top N2FlowJS tricolor stripe
   FillRect(hdc, &cli, s.theme.br_bg);
   ui::draw_stripe(hdc, cli.right, s.theme);
 
-  // Header bar (y = 4..68)
   RECT hdr = {0, 4, cli.right, 68};
   FillRect(hdc, &hdr, s.theme.br_white);
   HPEN line_pen = CreatePen(PS_SOLID, 1, s.theme.border);
   HGDIOBJ old_pen = SelectObject(hdc, line_pen);
-  MoveToEx(hdc, 0, 68, nullptr);
-  LineTo(hdc, cli.right, 68);
-  MoveToEx(hdc, 0, 114, nullptr);
-  LineTo(hdc, cli.right, 114);
-  MoveToEx(hdc, 0, cli.bottom - 28, nullptr);
-  LineTo(hdc, cli.right, cli.bottom - 28);
+  MoveToEx(hdc, 0, 68, nullptr); LineTo(hdc, cli.right, 68);
+  MoveToEx(hdc, 0, 114, nullptr); LineTo(hdc, cli.right, 114);
+  MoveToEx(hdc, 0, cli.bottom - 28, nullptr); LineTo(hdc, cli.right, cli.bottom - 28);
   SelectObject(hdc, old_pen);
   DeleteObject(line_pen);
 
-  // Brand icon + title + subtitle
   HICON hico = LoadIconA(GetModuleHandleA(nullptr), MAKEINTRESOURCEA(1));
   if (hico) DrawIconEx(hdc, 20, 18, hico, 34, 34, 0, nullptr, DI_NORMAL);
   SetBkMode(hdc, TRANSPARENT);
@@ -300,7 +419,6 @@ inline void paint_main(HWND hwnd) {
                 NFLOW_VERSION_STR, s.host.c_str(), static_cast<unsigned int>(s.port));
   TextOutA(hdc, 64, 40, sub, static_cast<int>(std::strlen(sub)));
 
-  // Status badge positioned cleanly to the left of the header buttons
   RECT badge = {cli.right - 462, 21, cli.right - 306, 51};
   if (badge.left > 290) {
     if (s.online) {
@@ -323,7 +441,6 @@ inline void paint_main(HWND hwnd) {
     }
   }
 
-  // Section heading
   const char *titles[5] = {
       "Gateway Overview & Administration",
       "Providers & Circuit Breakers",
@@ -333,10 +450,10 @@ inline void paint_main(HWND hwnd) {
   };
   const char *subs[5] = {
       "Live metrics, semantic cache status, readiness checks, and GitHub Release updates.",
-      "Inspect configured upstream LLM providers, latency, and circuit-breaker health.",
-      "Recent gateway request traces, token usage, and nbase semantic cache lookups.",
-      "Inspect versioned prompt templates and evaluation metadata served by nflowd.",
-      "Manage nflowd endpoint URL and copy ready-to-use MCP client configuration."
+      "Select a provider from the list to inspect endpoint details and circuit-breaker state.",
+      "Select a trace from the list to inspect latency, status, tokens, and model details.",
+      "Select a versioned prompt template to inspect its system prompt and metadata.",
+      "Manage nflowd endpoint URL and copy VS Code / GitHub Copilot .mcp.json configuration."
   };
   SelectObject(hdc, s.theme.font_title);
   SetTextColor(hdc, s.theme.navy_text);
@@ -354,11 +471,16 @@ inline void paint_main(HWND hwnd) {
     paint_kpi_card(hdc, 22 + 2 * (kw + gap), 178, kw, 76, "TOKENS", s.kpi_tokens.c_str(), s.theme);
     paint_kpi_card(hdc, 22 + 3 * (kw + gap), 178, kw, 76, "PROVIDERS", s.kpi_providers.c_str(), s.theme);
     ui::draw_card(hdc, 22, 270, cw, (cli.bottom - 40) - 270, s.theme);
+  } else if (s.active_tab == 1 || s.active_tab == 2 || s.active_tab == 3) {
+    const int list_w = cw / 3;
+    const int detail_x = 22 + list_w + 14;
+    const int detail_w = cw - list_w - 14;
+    ui::draw_card(hdc, 22, 178, list_w, (cli.bottom - 40) - 178, s.theme);
+    ui::draw_card(hdc, detail_x, 178, detail_w, (cli.bottom - 40) - 178, s.theme);
   } else {
     ui::draw_card(hdc, 22, 178, cw, (cli.bottom - 40) - 178, s.theme);
   }
 
-  // Footer status bar
   RECT ftr = {0, cli.bottom - 27, cli.right, cli.bottom};
   FillRect(hdc, &ftr, s.theme.br_white);
   SelectObject(hdc, s.theme.font_ui);
@@ -390,12 +512,10 @@ inline LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
       HINSTANCE hinst = GetModuleHandleA(nullptr);
       s->theme.init();
 
-      // Header buttons (owner-drawn like nbase Studio)
       s->btn_open_web = ui::make_button(hwnd, hinst, ID_BTN_OPEN_WEB, "Open Web UI", 0, 0, 104, 30, s->theme.font_bold, WS_VISIBLE | BS_OWNERDRAW);
       s->btn_update = ui::make_button(hwnd, hinst, ID_BTN_CHECK_UPDATE, "Update", 0, 0, 90, 30, s->theme.font_ui, WS_VISIBLE | BS_OWNERDRAW);
       s->btn_theme = ui::make_button(hwnd, hinst, ID_BTN_THEME, "Dark", 0, 0, 64, 30, s->theme.font_ui, WS_VISIBLE | BS_OWNERDRAW);
 
-      // 5 owner-drawn tab buttons
       const char *tab_labels[5] = {"Overview", "Providers", "Traces", "Prompts", "Config"};
       for (int i = 0; i < 5; i++) {
         s->tab_btns[i] = ui::make_button(hwnd, hinst, ID_TAB_0 + i, tab_labels[i], 0, 0, 110, 30,
@@ -404,18 +524,22 @@ inline LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
       s->btn_refresh = ui::make_button(hwnd, hinst, ID_BTN_REFRESH, "Refresh", 0, 0, 82, 30, s->theme.font_ui, WS_VISIBLE | BS_OWNERDRAW);
       s->btn_clear_cache = ui::make_button(hwnd, hinst, ID_BTN_CLEAR_CACHE, "Clear Cache", 0, 0, 96, 30, s->theme.font_ui, WS_VISIBLE | BS_OWNERDRAW);
 
-      // Config tab controls
       s->lbl_url = ui::make_label(hwnd, hinst, "nflowd URL:", 0, 0, 92, 22, s->theme.font_bold);
-      s->edit_url = ui::make_edit(hwnd, hinst, "http://127.0.0.1:8787", 0, 0, 280, 26, s->theme.font_ui);
+      s->edit_url = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"http://127.0.0.1:8787",
+                                    WS_CHILD | WS_TABSTOP | ES_AUTOHSCROLL, 0, 0, 280, 26,
+                                    hwnd, (HMENU)ID_EDIT_URL, hinst, nullptr);
+      SendMessageW(s->edit_url, WM_SETFONT, (WPARAM)s->theme.font_ui, TRUE);
       s->btn_apply_url = ui::make_button(hwnd, hinst, ID_BTN_APPLY_URL, "Apply", 0, 0, 72, 28, s->theme.font_bold, BS_OWNERDRAW);
+      s->btn_copy_mcp = ui::make_button(hwnd, hinst, ID_BTN_COPY_MCP, "Copy MCP", 0, 0, 110, 28, s->theme.font_ui, BS_OWNERDRAW);
 
-      // Main mono viewer inside card
-      s->edit_out = CreateWindowExW(
-          0,
-          L"EDIT",
-          L"Connecting...",
-          WS_CHILD | WS_VISIBLE | WS_VSCROLL | ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL,
-          0, 0, 600, 300, hwnd, (HMENU)ID_EDIT_OUT, hinst, nullptr);
+      s->list_items = CreateWindowExW(0, L"LISTBOX", L"",
+                                      WS_CHILD | WS_VSCROLL | LBS_NOTIFY | LBS_NOINTEGRALHEIGHT,
+                                      0, 0, 240, 300, hwnd, (HMENU)ID_LIST_ITEMS, hinst, nullptr);
+      SendMessageW(s->list_items, WM_SETFONT, (WPARAM)s->theme.font_mono, TRUE);
+
+      s->edit_out = CreateWindowExW(0, L"EDIT", L"Connecting...",
+                                    WS_CHILD | WS_VISIBLE | WS_VSCROLL | ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL,
+                                    0, 0, 600, 300, hwnd, (HMENU)ID_EDIT_OUT, hinst, nullptr);
       SendMessageW(s->edit_out, WM_SETFONT, (WPARAM)s->theme.font_mono, TRUE);
 
       RECT cli;
@@ -450,10 +574,20 @@ inline LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_COMMAND: {
       if (!g_state) break;
       const int id = LOWORD(wp);
-      if (id >= ID_TAB_0 && id <= ID_TAB_4) {
+      const int code = HIWORD(wp);
+      if (id == ID_LIST_ITEMS && code == LBN_SELCHANGE) {
+        int sel = static_cast<int>(SendMessageW(g_state->list_items, LB_GETCURSEL, 0, 0));
+        if (sel >= 0 && static_cast<size_t>(sel) < g_state->current_items.size()) {
+          g_state->set_detail_text(g_state->current_items[static_cast<size_t>(sel)].detail);
+        }
+      } else if (id >= ID_TAB_0 && id <= ID_TAB_4) {
         switch_tab(id - ID_TAB_0);
       } else if (id == ID_BTN_REFRESH || id == ID_BTN_APPLY_URL) {
         g_state->refresh();
+      } else if (id == ID_BTN_COPY_MCP) {
+        ui::copy_to_clipboard(hwnd, g_state->mcp_snippet().c_str());
+        g_state->status_msg = "Copied VS Code / GitHub Copilot .mcp.json snippet.";
+        InvalidateRect(hwnd, nullptr, TRUE);
       } else if (id == ID_BTN_OPEN_WEB) {
         ShellExecuteA(hwnd, "open", g_state->url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
       } else if (id == ID_BTN_CLEAR_CACHE) {
@@ -469,7 +603,7 @@ inline LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         nflow_json_get_string(body.c_str(), "latest", latest, sizeof(latest));
         nflow_json_get_string(body.c_str(), "url", url, sizeof(url));
         if (latest[0] == '\0') {
-          MessageBoxW(hwnd, L"Could not check GitHub Releases.\nEnsure nflowd.exe is running and online.",
+          MessageBoxW(hwnd, L"Could not check GitHub Releases.\nEnsure nflowd service is running and online.",
                       L"nflow Update", MB_OK | MB_ICONWARNING);
         } else if (body.find("\"update_available\":true") != std::string::npos) {
           std::string msg = std::string("Update available: v" NFLOW_VERSION_STR " -> v") + latest +
@@ -489,6 +623,7 @@ inline LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         g_state->theme.set_dark(g_state->dark);
         SetWindowTextA(g_state->btn_theme, g_state->dark ? "Light" : "Dark");
         InvalidateRect(hwnd, nullptr, TRUE);
+        if (g_state->list_items) InvalidateRect(g_state->list_items, nullptr, TRUE);
         if (g_state->edit_out) InvalidateRect(g_state->edit_out, nullptr, TRUE);
         if (g_state->edit_url) InvalidateRect(g_state->edit_url, nullptr, TRUE);
         for (int i = 0; i < 5; i++) {
@@ -498,14 +633,15 @@ inline LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
       return 0;
     }
     case WM_CTLCOLORSTATIC:
-    case WM_CTLCOLOREDIT: {
+    case WM_CTLCOLOREDIT:
+    case WM_CTLCOLORLISTBOX: {
       HDC hdc = reinterpret_cast<HDC>(wp);
       HWND ctrl = reinterpret_cast<HWND>(lp);
       if (!g_state) return reinterpret_cast<LRESULT>(GetStockObject(WHITE_BRUSH));
       char cls[32] = {0};
       GetClassNameA(ctrl, cls, static_cast<int>(sizeof(cls)));
       SetTextColor(hdc, g_state->theme.text);
-      if (std::strcmp(cls, "Edit") == 0) {
+      if (std::strcmp(cls, "Edit") == 0 || std::strcmp(cls, "ListBox") == 0) {
         SetBkMode(hdc, OPAQUE);
         SetBkColor(hdc, g_state->theme.white);
       } else {
@@ -555,6 +691,20 @@ inline int run_studio(HINSTANCE hinst) {
   s.refresh();
   MSG msg;
   while (GetMessageW(&msg, nullptr, 0, 0)) {
+    if (msg.message == WM_KEYDOWN && (GetKeyState(VK_CONTROL) & 0x8000) != 0) {
+      HWND focus = GetFocus();
+      if (focus) {
+        char cls[32] = {0};
+        GetClassNameA(focus, cls, static_cast<int>(sizeof(cls)));
+        if (std::strcmp(cls, "Edit") == 0) {
+          if (msg.wParam == 'V') { SendMessageW(focus, WM_PASTE, 0, 0); continue; }
+          if (msg.wParam == 'C') { SendMessageW(focus, WM_COPY, 0, 0); continue; }
+          if (msg.wParam == 'X') { SendMessageW(focus, WM_CUT, 0, 0); continue; }
+          if (msg.wParam == 'A') { SendMessageW(focus, EM_SETSEL, 0, -1); continue; }
+        }
+      }
+    }
+    if (IsDialogMessageA(s.hwnd, &msg)) continue;
     TranslateMessage(&msg);
     DispatchMessageW(&msg);
   }
