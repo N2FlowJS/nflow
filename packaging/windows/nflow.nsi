@@ -37,9 +37,8 @@ VIAddVersionKey "ProductVersion" "${VERSION}"
 !define MUI_ABORTWARNING
 !define MUI_WELCOMEPAGE_TITLE "Welcome to nflow ${VERSION} Setup"
 !define MUI_WELCOMEPAGE_TEXT "This wizard will install nflow (nflowd.exe, nflow-studio.exe, nflow-cli.exe, nflow-mcp.exe), generate mcp.json, and add nflow to your User PATH.$\r$\n$\r$\nClick Next to continue."
-!define MUI_FINISHPAGE_RUN "cmd.exe"
-!define MUI_FINISHPAGE_RUN_PARAMETERS "/c start $\"$\" $\"http://127.0.0.1:8787$\""
-!define MUI_FINISHPAGE_RUN_TEXT "Open nflow Control Plane in browser (http://127.0.0.1:8787)"
+!define MUI_FINISHPAGE_RUN "$INSTDIR\bin\nflow-studio.exe"
+!define MUI_FINISHPAGE_RUN_TEXT "Launch nflow Studio"
 
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_DIRECTORY
