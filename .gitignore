@@ -23,4 +23,3 @@ test_nflow
 
 # Web Studio
 studio-web/node_modules
-studio-web/dist/
