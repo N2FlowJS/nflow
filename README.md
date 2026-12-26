@@ -6,8 +6,6 @@
 
 **Pure C11 AI Gateway, Semantic Cache & Eval Control Plane** — zero runtime dependencies, single binary, built to pair natively with [`nbase`](https://github.com/N2FlowJS/nbase).
 
-> The previous Node.js/React visual workflow editor is preserved intact on branch [`legacy/node-v1`](https://github.com/N2FlowJS/nflow/tree/legacy/node-v1) (tag `legacy-node-v1`).
-
 ## Features
 
 - **OpenAI-compatible AI Gateway**: `/v1/chat/completions`, `/v1/embeddings` proxy with model-prefix routing (Ollama, Gemini, OpenAI, vLLM, or any OpenAI-compatible server).
