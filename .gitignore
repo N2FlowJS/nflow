@@ -20,3 +20,7 @@ test_nflow
 .env
 .vscode/
 .DS_Store
+
+# Web Studio
+studio-web/node_modules/
+studio-web/dist/

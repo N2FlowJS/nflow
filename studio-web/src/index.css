@@ -1,0 +1,50 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@font-face {
+  font-family: "Prompt";
+  src: url("/fonts/Prompt-Regular.ttf") format("truetype");
+  font-weight: 400 500;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Prompt";
+  src: url("/fonts/Prompt-Bold.ttf") format("truetype");
+  font-weight: 600 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+@theme {
+  --font-sans: "Prompt", "Segoe UI", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --color-navy-900: #0b3c78;
+  --color-navy-800: #0f4c96;
+  --color-navy-700: #165bb0;
+}
+
+body {
+  font-family: "Prompt", "Segoe UI", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  background-color: #f3f5f8;
+  color: #1e293b;
+}
+
+html.dark body {
+  background-color: #0b1120;
+  color: #e2e8f0;
+}
+
+html.dark .bg-white { background-color: #111827; }
+html.dark .bg-slate-50 { background-color: #0f172a; }
+html.dark .border-slate-200,
+html.dark .border-slate-300 { border-color: #1e293b; }
+html.dark .text-slate-900,
+html.dark .text-slate-800 { color: #f1f5f9; }
+html.dark .text-slate-700,
+html.dark .text-slate-600 { color: #cbd5e1; }
+html.dark .text-slate-500,
+html.dark .text-slate-400 { color: #94a3b8; }
+html.dark .text-\[\#0b3c78\] { color: #7dd3fc; }
+html.dark .border-l-\[\#0b3c78\] { border-left-color: #38bdf8; }
