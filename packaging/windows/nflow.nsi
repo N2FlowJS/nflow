@@ -61,13 +61,15 @@ VIAddVersionKey "ProductVersion" "${VERSION}"
 Section "nflow (Gateway, Studio, CLI & MCP)" SecMain
   SectionIn RO
 
-  ; Stop all running nflow binaries before overwriting
-  nsExec::ExecToLog 'taskkill /IM nflow-studio.exe /F'
-  nsExec::ExecToLog 'taskkill /IM nflow-mcp.exe /F'
-  nsExec::ExecToLog 'taskkill /IM nflow-cli.exe /F'
-  nsExec::ExecToLog 'taskkill /IM nflowd.exe /F'
+  ; Stop all running nflow binaries (including child trees) and wait for NTFS unlock
+  nsExec::ExecToLog 'taskkill /IM nflow-studio.exe /T /F'
+  nsExec::ExecToLog 'taskkill /IM nflow-mcp.exe /T /F'
+  nsExec::ExecToLog 'taskkill /IM nflow-cli.exe /T /F'
+  nsExec::ExecToLog 'taskkill /IM nflowd.exe /T /F'
+  Sleep 1200
 
   SetOutPath "$INSTDIR"
+  SetOverwrite on
   File /r "${STAGEDIR}\bin"
   File /r "${STAGEDIR}\include"
   File /r "${STAGEDIR}\lib"
