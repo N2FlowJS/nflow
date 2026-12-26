@@ -98,7 +98,6 @@ struct State {
   HWND hwnd = nullptr;
   HWND tab_btns[5] = {};
   HWND btn_open_web = nullptr;
-  HWND btn_update = nullptr;
   HWND btn_theme = nullptr;
   HWND btn_refresh = nullptr;
   HWND btn_clear_cache = nullptr;
@@ -427,8 +426,7 @@ inline void layout_controls(HWND hwnd, int w, int h) {
 
   // Header buttons
   if (s->btn_theme) MoveWindow(s->btn_theme, w - 84, 21, 64, 30, TRUE);
-  if (s->btn_update) MoveWindow(s->btn_update, w - 182, 21, 90, 30, TRUE);
-  if (s->btn_open_web) MoveWindow(s->btn_open_web, w - 294, 21, 104, 30, TRUE);
+  if (s->btn_open_web) MoveWindow(s->btn_open_web, w - 196, 21, 104, 30, TRUE);
 
   // Tab bar buttons (responsive width so Refresh/Clear Cache never overlap tabs)
   const int right_actions_w = 200; // Refresh (80) + gap (8) + Clear Cache (96) + margin (16)
@@ -573,7 +571,7 @@ inline void paint_main(HWND hwnd) {
                 NFLOW_VERSION_STR, s.host.c_str(), static_cast<unsigned int>(s.port));
   TextOutA(hdc, 64, 40, sub, static_cast<int>(std::strlen(sub)));
 
-  RECT badge = {cli.right - 462, 21, cli.right - 306, 51};
+  RECT badge = {cli.right - 364, 21, cli.right - 208, 51};
   if (badge.left > 290) {
     if (s.online) {
       ui::draw_badge(hdc, badge, "GATEWAY RUNNING", s.theme);
@@ -676,7 +674,6 @@ inline LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
       s->theme.init();
 
       s->btn_open_web = ui::make_button(hwnd, hinst, ID_BTN_OPEN_WEB, "Open Web UI", 0, 0, 104, 30, s->theme.font_bold, WS_VISIBLE | BS_OWNERDRAW);
-      s->btn_update = ui::make_button(hwnd, hinst, ID_BTN_CHECK_UPDATE, "Update", 0, 0, 90, 30, s->theme.font_ui, WS_VISIBLE | BS_OWNERDRAW);
       s->btn_theme = ui::make_button(hwnd, hinst, ID_BTN_THEME, "Dark", 0, 0, 64, 30, s->theme.font_ui, WS_VISIBLE | BS_OWNERDRAW);
 
       const char *tab_labels[5] = {"Overview", "Providers", "Traces", "Prompts", "Config"};
