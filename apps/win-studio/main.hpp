@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "components/ui.hpp"
+#include "../../src/agent_mcp_installer.h"
 #include "nflow.h"
 extern "C" {
 #include "http.h"
@@ -546,7 +547,7 @@ inline LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                                     hwnd, (HMENU)ID_EDIT_URL, hinst, nullptr);
       SendMessageW(s->edit_url, WM_SETFONT, (WPARAM)s->theme.font_ui, TRUE);
       s->btn_apply_url = ui::make_button(hwnd, hinst, ID_BTN_APPLY_URL, "Apply", 0, 0, 72, 28, s->theme.font_bold, BS_OWNERDRAW);
-      s->btn_copy_mcp = ui::make_button(hwnd, hinst, ID_BTN_COPY_MCP, "Copy MCP", 0, 0, 110, 28, s->theme.font_ui, BS_OWNERDRAW);
+      s->btn_copy_mcp = ui::make_button(hwnd, hinst, ID_BTN_COPY_MCP, "Apply MCP", 0, 0, 110, 28, s->theme.font_ui, BS_OWNERDRAW);
       s->btn_reset_cb = ui::make_button(hwnd, hinst, ID_BTN_RESET_CB, "Reset Circuit Breaker", 0, 0, 160, 28, s->theme.font_bold, BS_OWNERDRAW);
       s->btn_clear_traces = ui::make_button(hwnd, hinst, ID_BTN_CLEAR_TRACES, "Clear Traces", 0, 0, 160, 28, s->theme.font_ui, BS_OWNERDRAW);
 
@@ -628,8 +629,16 @@ inline LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         g_state->status_msg = "Cleared gateway traces.";
         g_state->refresh();
       } else if (id == ID_BTN_COPY_MCP) {
+        static const char *const k_all[] = {"vscode", "antigravity", "claude", "cursor", "codex", "opencode"};
+        int ok_count = 0;
+        for (const char *a : k_all) {
+          nflow_mcp_install_result_t r;
+          if (nflow_mcp_install_for_agent(a, g_state->url.c_str(), nullptr, &r)) ok_count++;
+        }
         ui::copy_to_clipboard(hwnd, g_state->mcp_snippet().c_str());
-        g_state->status_msg = "Copied VS Code / GitHub Copilot .mcp.json snippet.";
+        char msg[128];
+        std::snprintf(msg, sizeof(msg), "Installed nflow MCP into %d/6 agents & copied .mcp.json.", ok_count);
+        g_state->status_msg = msg;
         InvalidateRect(hwnd, nullptr, TRUE);
       } else if (id == ID_BTN_OPEN_WEB) {
         ShellExecuteA(hwnd, "open", g_state->url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);

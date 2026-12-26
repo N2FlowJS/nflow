@@ -650,7 +650,44 @@ export default function App() {
                       <h2 className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-slate-600">
                         <Layers className="h-3.5 w-3.5" /> Agent Memory & MCP Setup
                       </h2>
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <button
+                          onClick={async () => {
+                            try {
+                              const r = await fetch(`${gwUrl}/api/admin/mcp/install`, {
+                                method: "POST",
+                                headers: { "Content-Type": "application/json" },
+                                body: JSON.stringify({ agent: mcpAgent, url: gwUrl }),
+                              });
+                              const d = await r.json();
+                              setStatus(d.message || (r.ok ? `Installed ${mcpAgent}!` : "Install failed."));
+                            } catch (e) {
+                              setStatus(String(e));
+                            }
+                          }}
+                          className="rounded bg-[#0b3c78] px-2.5 py-1 text-[11px] font-bold text-white"
+                        >
+                          Apply & Install
+                        </button>
+                        <button
+                          onClick={async () => {
+                            try {
+                              const r = await fetch(`${gwUrl}/api/admin/mcp/install`, {
+                                method: "POST",
+                                headers: { "Content-Type": "application/json" },
+                                body: JSON.stringify({ agent: "all", url: gwUrl }),
+                              });
+                              const d = await r.json();
+                              const okN = Array.isArray(d.results) ? d.results.filter((x: { ok?: boolean }) => x.ok).length : 0;
+                              setStatus(`Installed nflow MCP into ${okN}/6 coding agents (.bak saved).`);
+                            } catch (e) {
+                              setStatus(String(e));
+                            }
+                          }}
+                          className="rounded border border-[#0b3c78] bg-white px-2 py-1 text-[11px] font-bold text-[#0b3c78]"
+                        >
+                          Install All
+                        </button>
                         <button
                           onClick={() => setMcpWin((w) => !w)}
                           className="rounded border border-slate-300 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700"
@@ -662,7 +699,7 @@ export default function App() {
                             void navigator.clipboard?.writeText(snippet);
                             setStatus(`Copied ${mcpAgent} Agent Memory config!`);
                           }}
-                          className="rounded bg-[#0b3c78] px-2.5 py-1 text-[11px] font-bold text-white"
+                          className="rounded border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700"
                         >
                           Copy
                         </button>

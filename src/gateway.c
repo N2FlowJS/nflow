@@ -1,4 +1,5 @@
 #include "nflow.h"
+#include "agent_mcp_installer.h"
 #include "cache.h"
 #include "dashboard.h"
 #include "eval.h"
@@ -7,6 +8,7 @@
 #include "nflow_updater.h"
 #include "redact.h"
 #include "storage.h"
+#include "studio_assets.gen.h"
 #include "trace.h"
 
 #ifdef _WIN32
@@ -1092,7 +1094,50 @@ static void handle_eval_batch(nflow_gateway_t *gw, int fd, const char *body) {
   nflow_http_send_response(fd, 200, "OK", "application/json", NULL, resp, (size_t)n);
 }
 
+static bool handle_embedded_studio(int fd, const char *path) {
+  const nflow_embedded_asset_t *a = nflow_find_embedded_studio(path);
+  if (!a) return false;
+  nflow_http_send_response(fd, 200, "OK", a->mime, NULL, (const char *)a->data, a->len);
+  return true;
+}
+
+static void handle_memory_recall(nflow_gateway_t *gw, int fd, const char *body, size_t body_len) {
+  nflow_mutex_lock(&gw->cfg_mu);
+  char host[128];
+  uint16_t port = gw->cfg.nbase_port;
+  snprintf(host, sizeof(host), "%s", gw->cfg.nbase_host[0] ? gw->cfg.nbase_host : "127.0.0.1");
+  nflow_mutex_unlock(&gw->cfg_mu);
+  if (port == 0) port = 1307;
+
+  char q[512] = {0};
+  int64_t k = 5;
+  (void)nflow_json_get_string(body, "query", q, sizeof(q));
+  (void)nflow_json_get_i64(body, "k", &k);
+  if (k <= 0 || k > 50) k = 5;
+  char esc_q[1024];
+  nflow_json_escape(q, esc_q, sizeof(esc_q));
+  char req[1280];
+  int rlen = snprintf(
+      req, sizeof(req),
+      "{\"query\":\"%s\",\"k\":%lld,\"filters\":{\"kind\":\"agent_memory\"},\"include_meta\":true,\"include_text\":true}",
+      esc_q, (long long)k);
+  (void)body_len;
+  nflow_http_response_t res;
+  nflow_status_t st = nflow_http_request(
+      host, port, "POST", "/api/search/text", NULL, NULL, "application/json",
+      req, rlen > 0 ? (size_t)rlen : 0, 5000, &res);
+  if (st != NFLOW_OK) {
+    const char *err = "{\"error\":\"nbase unreachable\"}";
+    nflow_http_send_response(fd, 502, "Bad Gateway", "application/json", NULL, err, strlen(err));
+  } else {
+    nflow_http_send_response(fd, res.status_code, res.status_code == 200 ? "OK" : "Upstream",
+                             "application/json", NULL, res.body ? res.body : "{}", res.body_len);
+  }
+  nflow_http_response_free(&res);
+}
+
 static void handle_dashboard(int fd) {
+  if (handle_embedded_studio(fd, "/index.html")) return;
   size_t l1 = strlen(DASHBOARD_HTML_PART1);
   size_t l2 = strlen(DASHBOARD_HTML_PART2);
   size_t l3 = strlen(DASHBOARD_HTML_PART3);
@@ -1476,6 +1521,10 @@ static void handle_client(nflow_gateway_t *gw, int fd) {
 
   if (strcmp(method, "GET") == 0 && (strcmp(path, "/") == 0 || strcmp(path, "/index.html") == 0)) {
     handle_dashboard(fd);
+  } else if (strcmp(method, "GET") == 0 && handle_embedded_studio(fd, path)) {
+    /* served embedded studio-web asset */
+  } else if (strcmp(method, "POST") == 0 && strcmp(path, "/api/memory/recall") == 0) {
+    handle_memory_recall(gw, fd, body ? body : "", body_len);
   } else if (strcmp(method, "GET") == 0 && strcmp(path, "/health") == 0) {
     const char *ok = "{\"status\":\"ok\",\"service\":\"nflow\",\"version\":\"" NFLOW_VERSION_STR "\"}";
     nflow_http_send_response(fd, 200, "OK", "application/json", NULL, ok, strlen(ok));
@@ -1487,6 +1536,48 @@ static void handle_client(nflow_gateway_t *gw, int fd) {
     handle_check_update(fd);
   } else if (strcmp(method, "POST") == 0 && strcmp(path, "/api/admin/update") == 0) {
     handle_install_update(fd);
+  } else if (strcmp(method, "POST") == 0 && strcmp(path, "/api/admin/mcp/install") == 0) {
+    char agent_buf[32] = "vscode";
+    char url_buf[512] = "";
+    char path_buf[1024] = "";
+    if (body && body_len > 0) {
+      (void)nflow_json_get_string(body, "agent", agent_buf, sizeof(agent_buf));
+      (void)nflow_json_get_string(body, "url", url_buf, sizeof(url_buf));
+      (void)nflow_json_get_string(body, "path", path_buf, sizeof(path_buf));
+    }
+    if (url_buf[0] == '\0') {
+      snprintf(url_buf, sizeof(url_buf), "http://127.0.0.1:%u", (unsigned int)gw->cfg.listen_port);
+    }
+    if (strcmp(agent_buf, "all") == 0) {
+      static const char *const k_all[] = {"vscode", "antigravity", "claude", "cursor", "codex", "opencode"};
+      char out[8192];
+      size_t off = 0;
+      nflow_buf_append(out, sizeof(out), &off, "{\"success\":true,\"results\":[");
+      for (size_t i = 0; i < sizeof(k_all) / sizeof(k_all[0]); i++) {
+        nflow_mcp_install_result_t r;
+        bool ok = nflow_mcp_install_for_agent(k_all[i], url_buf, NULL, &r);
+        char esc_p[1200], esc_m[1400];
+        nflow_json_escape(r.path, esc_p, sizeof(esc_p));
+        nflow_json_escape(r.message, esc_m, sizeof(esc_m));
+        nflow_buf_append(out, sizeof(out), &off,
+                         "%s{\"agent\":\"%s\",\"ok\":%s,\"path\":\"%s\",\"message\":\"%s\"}",
+                         i > 0 ? "," : "", r.agent, ok ? "true" : "false", esc_p, esc_m);
+      }
+      nflow_buf_append(out, sizeof(out), &off, "]}");
+      nflow_http_send_response(fd, 200, "OK", "application/json", NULL, out, off);
+    } else {
+      nflow_mcp_install_result_t r;
+      bool ok = nflow_mcp_install_for_agent(agent_buf, url_buf, path_buf[0] ? path_buf : NULL, &r);
+      char esc_p[1200], esc_m[1400];
+      nflow_json_escape(r.path, esc_p, sizeof(esc_p));
+      nflow_json_escape(r.message, esc_m, sizeof(esc_m));
+      char out[3072];
+      int n = snprintf(out, sizeof(out),
+                       "{\"success\":%s,\"agent\":\"%s\",\"path\":\"%s\",\"message\":\"%s\"}",
+                       ok ? "true" : "false", r.agent, esc_p, esc_m);
+      nflow_http_send_response(fd, ok ? 200 : 400, ok ? "OK" : "Bad Request",
+                               "application/json", NULL, out, n > 0 ? (size_t)n : 0);
+    }
   } else if (strcmp(method, "GET") == 0 && strcmp(path, "/api/nbase/status") == 0) {
     handle_nbase_status(gw, fd);
   } else if (strcmp(method, "GET") == 0 && strcmp(path, "/api/stats") == 0) {
