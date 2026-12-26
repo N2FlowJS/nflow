@@ -38,6 +38,7 @@ export default function App() {
   const [config, setConfig] = useState<ConfigData | null>(null);
   const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
   const [traceQuery, setTraceQuery] = useState("");
+  const [traceFilter, setTraceFilter] = useState("");
   const [traceResults, setTraceResults] = useState<unknown>(null);
   const [newPromptName, setNewPromptName] = useState("");
   const [newPromptSys, setNewPromptSys] = useState("");
@@ -181,7 +182,7 @@ export default function App() {
             <div>
               <h1 className="text-base font-bold text-[#0b3c78]">nflow Studio</h1>
               <p className="font-mono text-[11px] text-slate-500">
-                v{health?.version ?? "2.2.17"} • Pure C11 AI Gateway • Vite + React + TS + Tailwind
+                v{health?.version ?? "2.2.18"} • Pure C11 AI Gateway • Vite + React + TS + Tailwind
               </p>
             </div>
           </div>
@@ -342,12 +343,18 @@ export default function App() {
 
         {tab === "traces" && (
           <div className="space-y-4">
-            <div className="flex gap-2 rounded border border-l-4 border-slate-200 border-l-[#0b3c78] bg-white p-4">
+            <div className="flex flex-wrap gap-2 rounded border border-l-4 border-slate-200 border-l-[#0b3c78] bg-white p-4">
+              <input
+                value={traceFilter}
+                onChange={(e) => setTraceFilter(e.target.value)}
+                placeholder="Filter traces (model, provider, status, HIT)..."
+                className="min-w-48 flex-1 rounded border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs"
+              />
               <input
                 value={traceQuery}
                 onChange={(e) => setTraceQuery(e.target.value)}
                 placeholder="BM25 trace search via nbase..."
-                className="flex-1 rounded border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs"
+                className="min-w-48 flex-1 rounded border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs"
               />
               <button
                 onClick={() => void searchTraces()}
@@ -355,18 +362,86 @@ export default function App() {
               >
                 Search nbase
               </button>
+              <a
+                href={`${(baseUrl || "").replace(/\/+$/, "")}/api/traces/export`}
+                download="nflow-traces.jsonl"
+                className="inline-flex items-center rounded border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                Export JSONL
+              </a>
               <button
-                onClick={() => void apiFetch(baseUrl, "/api/traces/clear", { method: "POST", body: "{}" }, apiKey).then(refreshAll)}
-                className="rounded border border-slate-300 px-3 py-1.5 text-xs font-semibold"
+                onClick={() => {
+                  setTraceResults(null);
+                  void apiFetch(baseUrl, "/api/traces/clear", { method: "POST", body: "{}" }, apiKey).then(refreshAll);
+                }}
+                className="rounded border border-slate-300 px-3 py-1.5 text-xs font-semibold hover:bg-slate-50"
               >
                 Clear
               </button>
             </div>
-            <div className="rounded border border-slate-200 bg-white p-4">
-              <pre className="max-h-96 overflow-auto rounded bg-slate-50 p-3 font-mono text-xs">
-                {JSON.stringify(traceResults ?? traces, null, 2)}
-              </pre>
-            </div>
+            {traceResults !== null ? (
+              <div className="rounded border border-slate-200 bg-white p-4">
+                <div className="mb-2 flex items-center justify-between">
+                  <span className="text-xs font-bold uppercase text-slate-600">nbase BM25 Search Results</span>
+                  <button onClick={() => setTraceResults(null)} className="text-xs font-semibold text-[#0b3c78]">
+                    Back to table
+                  </button>
+                </div>
+                <pre className="max-h-96 overflow-auto rounded bg-slate-50 p-3 font-mono text-xs">
+                  {JSON.stringify(traceResults, null, 2)}
+                </pre>
+              </div>
+            ) : (
+              <div className="overflow-x-auto rounded border border-slate-200 bg-white">
+                <table className="w-full text-left font-mono text-xs">
+                  <thead className="border-b border-slate-200 bg-slate-50 text-[10px] uppercase text-slate-500">
+                    <tr>
+                      <th className="px-3 py-2">ID</th>
+                      <th className="px-3 py-2">Model</th>
+                      <th className="px-3 py-2">Provider</th>
+                      <th className="px-3 py-2">Cache</th>
+                      <th className="px-3 py-2">Status</th>
+                      <th className="px-3 py-2">Latency</th>
+                      <th className="px-3 py-2">Tokens</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {traces
+                      .filter((tr) => !traceFilter.trim() || JSON.stringify(tr).toLowerCase().includes(traceFilter.trim().toLowerCase()))
+                      .map((tr, i) => {
+                        const st = Number(tr.status ?? 0);
+                        const cacheStr = String(tr.cache ?? tr.cache_status ?? "-");
+                        return (
+                          <tr key={String(tr.id ?? i)} className="border-b border-slate-100 last:border-0 hover:bg-slate-50">
+                            <td className="px-3 py-2 text-slate-500">#{String(tr.id ?? i + 1)}</td>
+                            <td className="px-3 py-2 font-bold text-[#0b3c78]">{String(tr.model ?? "-")}</td>
+                            <td className="px-3 py-2">{String(tr.provider ?? "-")}</td>
+                            <td className="px-3 py-2">
+                              <span className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${cacheStr.includes("HIT") ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-600"}`}>
+                                {cacheStr}
+                              </span>
+                            </td>
+                            <td className="px-3 py-2">
+                              <span className={`font-bold ${st >= 400 ? "text-red-600" : "text-emerald-700"}`}>
+                                {st || "-"}
+                              </span>
+                            </td>
+                            <td className="px-3 py-2">{typeof tr.latency_ms === "number" ? `${tr.latency_ms.toFixed(1)} ms` : "-"}</td>
+                            <td className="px-3 py-2">{String(tr.total_tokens ?? tr.tokens ?? "-")}</td>
+                          </tr>
+                        );
+                      })}
+                    {traces.length === 0 && (
+                      <tr>
+                        <td colSpan={7} className="px-3 py-6 text-center text-slate-400">
+                          No traces recorded yet.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
         )}
 
@@ -527,7 +602,7 @@ export default function App() {
       <footer className="border-t border-slate-200 bg-white px-5 py-2 text-[11px] text-slate-500">
         <div className="mx-auto flex max-w-6xl items-center justify-between">
           <span>{status}</span>
-          <span>nflow v{health?.version ?? "2.2.17"} • N2FlowJS</span>
+          <span>nflow v{health?.version ?? "2.2.18"} • N2FlowJS</span>
         </div>
       </footer>
     </div>
