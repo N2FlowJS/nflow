@@ -88,7 +88,7 @@ inline LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
   switch (msg) {
     case WM_CREATE: {
       State *s = g_state;
-      s->theme.init(false);
+      s->theme.init();
       CreateWindowExW(0, L"STATIC", L"nflowd URL:", WS_CHILD | WS_VISIBLE, 16, 16, 90, 22, hwnd, nullptr, nullptr, nullptr);
       s->edit_url = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"http://127.0.0.1:8787", WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL, 110, 14, 280, 24, hwnd, (HMENU)ID_EDIT_URL, nullptr, nullptr);
       CreateWindowExW(0, L"BUTTON", L"Refresh", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, 404, 13, 86, 26, hwnd, (HMENU)ID_BTN_REFRESH, nullptr, nullptr);
@@ -102,7 +102,7 @@ inline LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
           WS_CHILD | WS_VISIBLE | WS_VSCROLL | ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL,
           16, 52, 780, 440, hwnd, (HMENU)ID_EDIT_OUT, nullptr, nullptr);
       SendMessageW(s->edit_out, WM_SETFONT, (WPARAM)s->theme.font_mono, TRUE);
-      SendMessageW(s->edit_url, WM_SETFONT, (WPARAM)s->theme.font_body, TRUE);
+      SendMessageW(s->edit_url, WM_SETFONT, (WPARAM)s->theme.font_ui, TRUE);
       return 0;
     }
     case WM_SIZE: {
@@ -135,9 +135,9 @@ inline LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_CTLCOLORSTATIC: {
       HDC hdc = (HDC)wp;
       SetBkMode(hdc, OPAQUE);
-      SetBkColor(hdc, g_state ? g_state->theme.bg_surface : RGB(255, 255, 255));
-      SetTextColor(hdc, g_state ? g_state->theme.fg_primary : RGB(15, 23, 42));
-      return g_state ? (LRESULT)g_state->theme.br_surface : (LRESULT)GetStockObject(WHITE_BRUSH);
+      SetBkColor(hdc, g_state ? g_state->theme.white : RGB(255, 255, 255));
+      SetTextColor(hdc, g_state ? g_state->theme.text : RGB(15, 23, 42));
+      return g_state ? (LRESULT)g_state->theme.br_white : (LRESULT)GetStockObject(WHITE_BRUSH);
     }
     case WM_DESTROY:
       PostQuitMessage(0);
