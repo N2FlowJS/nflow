@@ -58,6 +58,7 @@ enum {
   ID_EDIT_PROV_URL = 118,
   ID_EDIT_PROV_KEY = 119,
   ID_BTN_ADD_PROV = 120,
+  ID_BTN_DEL_PROV = 121,
   ID_TIMER_STATS = 301
 };
 
@@ -109,6 +110,7 @@ struct State {
   HWND btn_apply_url = nullptr;
   HWND btn_copy_mcp = nullptr;
   HWND btn_reset_cb = nullptr;
+  HWND btn_del_prov = nullptr;
   HWND btn_clear_traces = nullptr;
   HWND btn_upd_check = nullptr;
   HWND edit_upd_tag = nullptr;
@@ -532,8 +534,14 @@ inline void layout_controls(HWND hwnd, int w, int h) {
       MoveWindow(s->list_items, 36, card_y + 14, list_w - 28 > 80 ? list_w - 28 : 80, list_h > 60 ? list_h : 60, TRUE);
     }
     if (s->btn_reset_cb) {
+      int btn_total = list_w - 28 > 80 ? list_w - 28 : 80;
+      int half_w = (btn_total - 8) / 2;
       ShowWindow(s->btn_reset_cb, s->active_tab == 1 ? SW_SHOW : SW_HIDE);
-      MoveWindow(s->btn_reset_cb, 36, card_y + card_h - 42, list_w - 28 > 80 ? list_w - 28 : 80, 28, TRUE);
+      MoveWindow(s->btn_reset_cb, 36, card_y + card_h - 42, half_w, 28, TRUE);
+      if (s->btn_del_prov) {
+        ShowWindow(s->btn_del_prov, s->active_tab == 1 ? SW_SHOW : SW_HIDE);
+        MoveWindow(s->btn_del_prov, 36 + half_w + 8, card_y + card_h - 42, btn_total - half_w - 8, 28, TRUE);
+      }
     }
     if (s->btn_clear_traces) {
       ShowWindow(s->btn_clear_traces, s->active_tab == 2 ? SW_SHOW : SW_HIDE);
@@ -545,6 +553,7 @@ inline void layout_controls(HWND hwnd, int w, int h) {
   } else {
     if (s->list_items) ShowWindow(s->list_items, SW_HIDE);
     if (s->btn_reset_cb) ShowWindow(s->btn_reset_cb, SW_HIDE);
+    if (s->btn_del_prov) ShowWindow(s->btn_del_prov, SW_HIDE);
     if (s->btn_clear_traces) ShowWindow(s->btn_clear_traces, SW_HIDE);
     const int edit_top = is_cfg ? (card_y + 52) : (card_y + 14);
     const int edit_h = (card_y + card_h - 14) - edit_top;
@@ -762,6 +771,7 @@ inline LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
       s->btn_apply_url = ui::make_button(hwnd, hinst, ID_BTN_APPLY_URL, "Apply", 0, 0, 72, 28, s->theme.font_bold, BS_OWNERDRAW);
       s->btn_copy_mcp = ui::make_button(hwnd, hinst, ID_BTN_COPY_MCP, "Copy MCP", 0, 0, 110, 28, s->theme.font_ui, BS_OWNERDRAW);
       s->btn_reset_cb = ui::make_button(hwnd, hinst, ID_BTN_RESET_CB, "Reset Circuit Breaker", 0, 0, 160, 28, s->theme.font_bold, BS_OWNERDRAW);
+      s->btn_del_prov = ui::make_button(hwnd, hinst, ID_BTN_DEL_PROV, "Delete Provider", 0, 0, 140, 28, s->theme.font_ui, BS_OWNERDRAW);
       s->btn_clear_traces = ui::make_button(hwnd, hinst, ID_BTN_CLEAR_TRACES, "Clear Traces", 0, 0, 160, 28, s->theme.font_ui, BS_OWNERDRAW);
 
       s->edit_prov_name = CreateWindowExW(0, L"EDIT", L"",
@@ -1057,6 +1067,24 @@ inline LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         } else {
           g_state->status_msg = std::string("Failed to add provider '") + pname + "' (check URL / limit).";
           InvalidateRect(hwnd, nullptr, FALSE);
+        }
+      } else if (id == ID_BTN_DEL_PROV) {
+        int sel = static_cast<int>(SendMessageW(g_state->list_items, LB_GETCURSEL, 0, 0));
+        if (sel >= 0 && static_cast<size_t>(sel) < g_state->current_items.size()) {
+          std::string pname = State::extract_str(g_state->current_items[static_cast<size_t>(sel)].detail, "name");
+          if (!pname.empty()) {
+            std::string path = "/api/providers/" + pname;
+            nflow_http_response_t res;
+            std::memset(&res, 0, sizeof(res));
+            nflow_status_t st = nflow_http_request(g_state->host.c_str(), g_state->port, "DELETE", path.c_str(),
+                                                   nullptr, nullptr, "application/json", nullptr, 0, 3000, &res);
+            bool ok = (st == NFLOW_OK && res.status_code >= 200 && res.status_code < 300);
+            nflow_http_response_free(&res);
+            g_state->status_msg = ok ? ("Deleted provider '" + pname + "'.")
+                                     : ("Failed to delete provider '" + pname + "'.");
+            if (ok) g_state->refresh();
+            else InvalidateRect(hwnd, nullptr, FALSE);
+          }
         }
       } else if (id == ID_BTN_RESET_CB) {
         int sel = static_cast<int>(SendMessageW(g_state->list_items, LB_GETCURSEL, 0, 0));
