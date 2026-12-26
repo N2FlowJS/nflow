@@ -753,7 +753,34 @@ inline int run_studio(HINSTANCE hinst) {
     SendMessageW(s.hwnd, WM_SETICON, ICON_BIG, (LPARAM)hico);
     SendMessageW(s.hwnd, WM_SETICON, ICON_SMALL, (LPARAM)hico);
   }
-  s.refresh();
+  {
+    WNDCLASSEXA swc;
+    std::memset(&swc, 0, sizeof(swc));
+    swc.cbSize = sizeof(swc);
+    swc.lpfnWndProc = DefWindowProcA;
+    swc.hInstance = hinst;
+    swc.hIcon = LoadIconA(hinst, MAKEINTRESOURCEA(1));
+    swc.hCursor = LoadCursorA(nullptr, IDC_WAIT);
+    swc.hbrBackground = s.theme.br_white;
+    swc.lpszClassName = "NFlowStudioSplashWnd";
+    RegisterClassExA(&swc);
+    const int SW = 400, SH = 136;
+    int ssx = (GetSystemMetrics(SM_CXSCREEN) - SW) / 2;
+    int ssy = (GetSystemMetrics(SM_CYSCREEN) - SH) / 2;
+    HWND splash = CreateWindowExA(WS_EX_TOPMOST | WS_EX_TOOLWINDOW, "NFlowStudioSplashWnd", "nflow Studio",
+                                  WS_POPUP | WS_BORDER, ssx, ssy, SW, SH, nullptr, nullptr, hinst, nullptr);
+    if (splash) {
+      ui::make_label(splash, hinst, "nflow Studio", 20, 22, 360, 28, s.theme.font_title, WS_VISIBLE | SS_CENTER);
+      ui::make_label(splash, hinst, "Connecting to nflowd AI Gateway...", 20, 62, 360, 22, s.theme.font_ui, WS_VISIBLE | SS_CENTER);
+      HWND bar = CreateWindowExA(0, "msctls_progress32", "", WS_CHILD | WS_VISIBLE | 0x08,
+                                 40, 96, 320, 10, splash, nullptr, hinst, nullptr);
+      if (bar) SendMessageA(bar, WM_USER + 10, TRUE, 30);
+      ShowWindow(splash, SW_SHOW);
+      UpdateWindow(splash);
+    }
+    s.refresh();
+    if (splash) DestroyWindow(splash);
+  }
   MSG msg;
   while (GetMessageW(&msg, nullptr, 0, 0)) {
     if (msg.message == WM_KEYDOWN && (GetKeyState(VK_CONTROL) & 0x8000) != 0) {
