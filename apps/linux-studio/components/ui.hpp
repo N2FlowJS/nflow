@@ -216,9 +216,7 @@ inline void show_info_dialog(GtkWidget *parent, const char *title, const std::st
 }
 
 inline void open_url(const std::string &target) {
-  std::string cmd = "xdg-open \"" + target + "\" >/dev/null 2>&1 &";
-  int rc = std::system(cmd.c_str());
-  (void)rc;
+  (void)gtk_show_uri_on_window(nullptr, target.c_str(), GDK_CURRENT_TIME, nullptr);
 }
 
 }  // namespace linux_studio::ui
