@@ -713,15 +713,37 @@ inline void switch_tab(int tab) {
   InvalidateRect(g_state->hwnd, nullptr, TRUE);
 }
 
+inline bool load_dark_pref() {
+  DWORD val = 0, sz = sizeof(val), type = REG_DWORD;
+  HKEY hk = nullptr;
+  if (RegOpenKeyExA(HKEY_CURRENT_USER, "Software\\nflow", 0, KEY_READ, &hk) == ERROR_SUCCESS) {
+    RegQueryValueExA(hk, "DarkMode", nullptr, &type, reinterpret_cast<LPBYTE>(&val), &sz);
+    RegCloseKey(hk);
+  }
+  return val != 0;
+}
+
+inline void save_dark_pref(bool dark) {
+  HKEY hk = nullptr;
+  if (RegCreateKeyExA(HKEY_CURRENT_USER, "Software\\nflow", 0, nullptr, 0,
+                      KEY_WRITE, nullptr, &hk, nullptr) == ERROR_SUCCESS) {
+    DWORD val = dark ? 1U : 0U;
+    RegSetValueExA(hk, "DarkMode", 0, REG_DWORD, reinterpret_cast<const BYTE *>(&val), sizeof(val));
+    RegCloseKey(hk);
+  }
+}
+
 inline LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
   switch (msg) {
     case WM_CREATE: {
       State *s = g_state;
       HINSTANCE hinst = GetModuleHandleA(nullptr);
       s->theme.init();
+      s->dark = load_dark_pref();
+      if (s->dark) s->theme.set_dark(true);
 
       s->btn_open_web = ui::make_button(hwnd, hinst, ID_BTN_OPEN_WEB, "Open Web UI", 0, 0, 104, 30, s->theme.font_bold, WS_VISIBLE | BS_OWNERDRAW);
-      s->btn_theme = ui::make_button(hwnd, hinst, ID_BTN_THEME, "Dark", 0, 0, 64, 30, s->theme.font_ui, WS_VISIBLE | BS_OWNERDRAW);
+      s->btn_theme = ui::make_button(hwnd, hinst, ID_BTN_THEME, s->dark ? "Light" : "Dark", 0, 0, 64, 30, s->theme.font_ui, WS_VISIBLE | BS_OWNERDRAW);
 
       const char *tab_labels[5] = {"Overview", "Providers", "Traces", "Prompts", "Config"};
       for (int i = 0; i < 5; i++) {
@@ -795,6 +817,10 @@ inline LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
       RECT cli;
       GetClientRect(hwnd, &cli);
       layout_controls(hwnd, cli.right, cli.bottom);
+      if (s->dark) {
+        ui::apply_dark_scrollbar(s->edit_out, true);
+        ui::apply_dark_scrollbar(s->list_items, true);
+      }
       SetTimer(hwnd, ID_TIMER_STATS, 10000, nullptr);
       return 0;
     }
@@ -1117,6 +1143,7 @@ inline LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
       } else if (id == ID_BTN_THEME) {
         g_state->dark = !g_state->dark;
         g_state->theme.set_dark(g_state->dark);
+        save_dark_pref(g_state->dark);
         SetWindowTextA(g_state->btn_theme, g_state->dark ? "Light" : "Dark");
         ui::apply_dark_scrollbar(g_state->edit_out, g_state->dark);
         ui::apply_dark_scrollbar(g_state->list_items, g_state->dark);
