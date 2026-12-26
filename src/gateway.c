@@ -4,6 +4,7 @@
 #include "eval.h"
 #include "http.h"
 #include "json.h"
+#include "nflow_updater.h"
 #include "redact.h"
 #include "storage.h"
 #include "trace.h"
@@ -1139,71 +1140,47 @@ static void handle_nbase_status(nflow_gateway_t *gw, int fd) {
 }
 
 static void handle_check_update(int fd) {
-#ifdef _WIN32
-  FILE *fp = _popen(
-      "curl.exe -sfL --max-time 8 -H \"Accept: application/vnd.github+json\" "
-      "-H \"User-Agent: nflow-updater/" NFLOW_VERSION_STR "\" "
-      "\"https://api.github.com/repos/N2FlowJS/nflow/releases/latest\"",
-      "r");
-#else
-  FILE *fp = popen(
-      "curl -sfL --max-time 8 -H 'Accept: application/vnd.github+json' "
-      "-H 'User-Agent: nflow-updater/" NFLOW_VERSION_STR "' "
-      "'https://api.github.com/repos/N2FlowJS/nflow/releases/latest'",
-      "r");
-#endif
-  if (!fp) {
-    const char *err = "{\"error\":\"Failed to invoke curl for GitHub Release check\"}";
-    nflow_http_send_response(fd, 502, "Bad Gateway", "application/json", NULL, err, strlen(err));
+  nflow_update_info_t info;
+  char err_buf[256] = {0};
+  if (!nflow_updater_check(&info, err_buf, sizeof(err_buf))) {
+    char eb[320];
+    int en = snprintf(eb, sizeof(eb), "{\"success\":false,\"error\":\"%s\"}", err_buf[0] ? err_buf : "update check failed");
+    nflow_http_send_response(fd, 502, "Bad Gateway", "application/json", NULL, eb, (size_t)en);
     return;
   }
-  char *raw = (char *)malloc(65536);
-  if (!raw) {
-#ifdef _WIN32
-    _pclose(fp);
-#else
-    pclose(fp);
-#endif
-    const char *err = "{\"error\":\"Out of memory\"}";
-    nflow_http_send_response(fd, 500, "Internal Server Error", "application/json", NULL, err, strlen(err));
+  char buf[2048];
+  int out_n = snprintf(
+      buf, sizeof(buf),
+      "{\"success\":true,\"current\":\"%s\",\"latest\":\"%s\",\"tag\":\"%s\","
+      "\"update_available\":%s,\"asset_name\":\"%s\",\"download_url\":\"%s\","
+      "\"release_url\":\"%s\",\"url\":\"%s\"}",
+      info.current, info.latest, info.tag,
+      info.update_available ? "true" : "false",
+      info.asset_name, info.download_url, info.release_url, info.release_url);
+  nflow_http_send_response(fd, 200, "OK", "application/json", NULL, buf, (size_t)out_n);
+}
+
+static void handle_install_update(int fd) {
+  nflow_update_info_t info;
+  char err_buf[256] = {0};
+  if (!nflow_updater_check(&info, err_buf, sizeof(err_buf))) {
+    char eb[320];
+    int en = snprintf(eb, sizeof(eb), "{\"success\":false,\"error\":\"%s\"}", err_buf[0] ? err_buf : "update check failed");
+    nflow_http_send_response(fd, 502, "Bad Gateway", "application/json", NULL, eb, (size_t)en);
     return;
   }
-  size_t total = 0;
-  size_t n = 0;
-  while (total + 1 < 65536 && (n = fread(raw + total, 1, 65535 - total, fp)) > 0) {
-    total += n;
-  }
-  raw[total] = '\0';
-#ifdef _WIN32
-  int rc = _pclose(fp);
-#else
-  int rc = pclose(fp);
-#endif
-  char tag[64] = {0};
-  if (rc != 0 || total == 0 || !nflow_json_get_string(raw, "tag_name", tag, sizeof(tag))) {
-    free(raw);
-    const char *err = "{\"error\":\"Failed to fetch latest release from GitHub\"}";
-    nflow_http_send_response(fd, 502, "Bad Gateway", "application/json", NULL, err, strlen(err));
+  if (!nflow_updater_install(&info, err_buf, sizeof(err_buf))) {
+    char eb[384];
+    int en = snprintf(eb, sizeof(eb), "{\"success\":false,\"error\":\"%s\",\"asset_name\":\"%s\"}",
+                      err_buf[0] ? err_buf : "update install failed", info.asset_name);
+    nflow_http_send_response(fd, 500, "Internal Server Error", "application/json", NULL, eb, (size_t)en);
     return;
   }
-  free(raw);
-  const char *latest = (tag[0] == 'v' || tag[0] == 'V') ? (tag + 1) : tag;
-  bool avail = (strcmp(latest, NFLOW_VERSION_STR) != 0);
   char buf[512];
   int out_n = snprintf(
-      buf,
-      sizeof(buf),
-      "{\"current\":\"%s\",\"latest\":\"%s\",\"tag\":\"%s\",\"update_available\":%s,"
-      "\"url\":\"https://github.com/N2FlowJS/nflow/releases/tag/%s\","
-      "\"asset_linux\":\"nflow-%s-Linux-x86_64.tar.gz\","
-      "\"asset_windows\":\"nflow-%s-windows-x64-setup.exe\"}",
-      NFLOW_VERSION_STR,
-      latest,
-      tag,
-      avail ? "true" : "false",
-      tag,
-      latest,
-      latest);
+      buf, sizeof(buf),
+      "{\"success\":true,\"installed\":\"%s\",\"asset_name\":\"%s\",\"sha256_verified\":true}",
+      info.latest, info.asset_name);
   nflow_http_send_response(fd, 200, "OK", "application/json", NULL, buf, (size_t)out_n);
 }
 
@@ -1508,6 +1485,8 @@ static void handle_client(nflow_gateway_t *gw, int fd) {
     handle_info(gw, fd);
   } else if (strcmp(method, "GET") == 0 && strcmp(path, "/api/admin/update") == 0) {
     handle_check_update(fd);
+  } else if (strcmp(method, "POST") == 0 && strcmp(path, "/api/admin/update") == 0) {
+    handle_install_update(fd);
   } else if (strcmp(method, "GET") == 0 && strcmp(path, "/api/nbase/status") == 0) {
     handle_nbase_status(gw, fd);
   } else if (strcmp(method, "GET") == 0 && strcmp(path, "/api/stats") == 0) {

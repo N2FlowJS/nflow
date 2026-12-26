@@ -606,12 +606,25 @@ inline LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
           MessageBoxW(hwnd, L"Could not check GitHub Releases.\nEnsure nflowd service is running and online.",
                       L"nflow Update", MB_OK | MB_ICONWARNING);
         } else if (body.find("\"update_available\":true") != std::string::npos) {
+          char asset[128] = {0};
+          nflow_json_get_string(body.c_str(), "asset_name", asset, sizeof(asset));
           std::string msg = std::string("Update available: v" NFLOW_VERSION_STR " -> v") + latest +
-                            "\n\nOpen GitHub Releases to download setup.exe?";
+                            (asset[0] ? (std::string("\nAsset: ") + asset) : "") +
+                            "\n\nDownload, verify SHA-256, and install automatically now?";
           std::wstring wmsg(msg.begin(), msg.end());
-          if (MessageBoxW(hwnd, wmsg.c_str(), L"nflow Update Available", MB_YESNO | MB_ICONINFORMATION) == IDYES &&
-              url[0] != '\0') {
-            ShellExecuteA(hwnd, "open", url, nullptr, nullptr, SW_SHOWNORMAL);
+          if (MessageBoxW(hwnd, wmsg.c_str(), L"nflow Update Available", MB_YESNO | MB_ICONINFORMATION) == IDYES) {
+            nflow_http_response_t ir;
+            std::memset(&ir, 0, sizeof(ir));
+            nflow_status_t ist = nflow_http_request(g_state->host.c_str(), g_state->port, "POST", "/api/admin/update",
+                                                    nullptr, nullptr, "application/json", "{}", 2, 120000, &ir);
+            std::string ibody = (ist == NFLOW_OK && ir.body) ? std::string(ir.body, ir.body_len) : "";
+            nflow_http_response_free(&ir);
+            if (ibody.find("\"success\":true") != std::string::npos) {
+              MessageBoxW(hwnd, L"Verified SHA-256 and launched silent installer.\nRestart nflow Studio after setup completes.",
+                          L"nflow Update Started", MB_OK | MB_ICONINFORMATION);
+            } else if (url[0] != '\0') {
+              ShellExecuteA(hwnd, "open", url, nullptr, nullptr, SW_SHOWNORMAL);
+            }
           }
         } else {
           std::string msg = std::string("You are up to date (v" NFLOW_VERSION_STR ", latest: v") + latest + ").";
