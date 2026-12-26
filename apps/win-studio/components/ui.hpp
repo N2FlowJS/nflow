@@ -229,7 +229,15 @@ inline void apply_dark_scrollbar(HWND ctrl, bool dark) {
   typedef HRESULT(WINAPI * SetWindowThemeFn)(HWND, LPCWSTR, LPCWSTR);
   static SetWindowThemeFn fn = []() -> SetWindowThemeFn {
     HMODULE mod = LoadLibraryA("uxtheme.dll");
-    return mod ? reinterpret_cast<SetWindowThemeFn>(GetProcAddress(mod, "SetWindowTheme")) : nullptr;
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wcast-function-type"
+#endif
+    SetWindowThemeFn p = mod ? reinterpret_cast<SetWindowThemeFn>(GetProcAddress(mod, "SetWindowTheme")) : nullptr;
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
+    return p;
   }();
   if (fn) {
     fn(ctrl, dark ? L"DarkMode_Explorer" : L"Explorer", nullptr);
