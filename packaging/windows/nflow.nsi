@@ -1,6 +1,6 @@
 ; NSIS installer script for nflow (Windows x86_64)
 ; Build:
-;   makensis /DVERSION=2.3.5 /DSTAGEDIR=win64-stage /DOUTFILE=nflow-v2.3.5-windows-x64-setup.exe packaging\windows\nflow.nsi
+;   makensis /DVERSION=2.3.6 /DSTAGEDIR=win64-stage /DOUTFILE=nflow-v2.3.6-windows-x64-setup.exe packaging\windows\nflow.nsi
 
 !include "MUI2.nsh"
 !include "LogicLib.nsh"
@@ -10,7 +10,7 @@
 ${StrStr}
 
 !ifndef VERSION
-  !define VERSION "2.3.5"
+  !define VERSION "2.3.6"
 !endif
 !ifndef STAGEDIR
   !define STAGEDIR "win64-stage"
@@ -56,6 +56,8 @@ Section "nflow (Gateway Service, Studio, CLI & MCP)" SecMain
   SectionIn RO
 
   nsExec::ExecToLog 'taskkill /IM nflow-studio.exe /F'
+  nsExec::ExecToLog 'taskkill /IM nflow-mcp.exe /F'
+  nsExec::ExecToLog 'taskkill /IM nflow-cli.exe /F'
   nsExec::ExecToLog '"$INSTDIR\bin\nflowd.exe" --uninstall-service'
   nsExec::ExecToLog 'taskkill /IM nflowd.exe /F'
 
@@ -160,6 +162,8 @@ SectionEnd
 
 Section "Uninstall"
   nsExec::ExecToLog 'taskkill /IM nflow-studio.exe /F'
+  nsExec::ExecToLog 'taskkill /IM nflow-mcp.exe /F'
+  nsExec::ExecToLog 'taskkill /IM nflow-cli.exe /F'
   nsExec::ExecToLog '"$INSTDIR\bin\nflowd.exe" --uninstall-service'
   nsExec::ExecToLog 'taskkill /IM nflowd.exe /F'
   DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "nflow"
