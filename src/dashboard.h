@@ -90,11 +90,13 @@ static const char DASHBOARD_HTML_PART3[] =
     "<div class='lbl' style='margin-top:10px'>Semantic Threshold: <b id='thv'>0.92</b></div>"
     "<input type='range' id='th' min='0.5' max='0.99' step='0.01' oninput='thv.textContent=this.value'/>"
     "<button onclick='saveCfg()'>Apply Config</button></div>"
-    "<div class='card'><h2>Connect Coding Agents (Step 3)</h2>"
+    "<div class='card'><h2>Agent Memory &amp; MCP (Coding Agents)</h2>"
     "<div class='lbl'>OpenAI-compatible base URL:</div>"
     "<pre>export OPENAI_BASE_URL=http://127.0.0.1:8787/v1\nexport OPENAI_API_KEY=local-key</pre>"
-    "<div class='lbl' style='margin-top:10px'>MCP config snippet:</div>"
-    "<pre>{\"mcpServers\":{\"nflow\":{\"command\":\"nflow-mcp\",\"args\":[\"--url\",\"http://127.0.0.1:8787\"]}}}</pre></div></div></section></main>";
+    "<div class='lbl' style='margin-top:10px'>VS Code / GitHub Copilot (.mcp.json):</div>"
+    "<pre id='mcpsn'>{\"servers\":{\"nflow\":{\"type\":\"stdio\",\"command\":\"nflow-mcp\",\"args\":[\"--url\",\"http://127.0.0.1:8787\"],\"env\":{}},\"nbase\":{\"type\":\"stdio\",\"command\":\"nbase-mcp\",\"args\":[\"--url\",\"http://127.0.0.1:1307\"],\"env\":{}}}}</pre>"
+    "<div class='bar' style='margin-top:8px'><button class='ghost' onclick=\"navigator.clipboard.writeText(mcpsn.textContent);\">Copy .mcp.json</button>"
+    "<button class='ghost' onclick=\"navigator.clipboard.writeText('[mcp_servers.nflow]\\ncommand = \\'nflow-mcp\\'\\nargs = [\\'--url\\', \\'http://127.0.0.1:8787\\']\\n\\n[mcp_servers.nbase]\\ncommand = \\'nbase-mcp\\'\\nargs = [\\'--url\\', \\'http://127.0.0.1:1307\\']');\">Copy Codex TOML</button></div></div></div></section></main>";
 
 static const char DASHBOARD_HTML_PART4[] =
     "<script>"
