@@ -172,6 +172,52 @@ struct State {
     }
   }
 
+  static std::string pretty_json(const std::string &in) {
+    std::string out;
+    out.reserve(in.size() * 2 + 16);
+    int indent = 0;
+    bool in_str = false;
+    bool esc = false;
+    auto push_nl = [&]() {
+      out += "\r\n";
+      for (int i = 0; i < indent * 2; i++) out.push_back(' ');
+    };
+    for (char c : in) {
+      if (in_str) {
+        out.push_back(c);
+        if (esc) {
+          esc = false;
+        } else if (c == '\\') {
+          esc = true;
+        } else if (c == '"') {
+          in_str = false;
+        }
+        continue;
+      }
+      if (c == ' ' || c == '\t' || c == '\r' || c == '\n') continue;
+      if (c == '"') {
+        in_str = true;
+        out.push_back(c);
+      } else if (c == '{' || c == '[') {
+        out.push_back(c);
+        indent++;
+        push_nl();
+      } else if (c == '}' || c == ']') {
+        if (indent > 0) indent--;
+        push_nl();
+        out.push_back(c);
+      } else if (c == ',') {
+        out.push_back(c);
+        push_nl();
+      } else if (c == ':') {
+        out += ": ";
+      } else {
+        out.push_back(c);
+      }
+    }
+    return out;
+  }
+
   void populate_list() {
     current_items.clear();
     if (!list_items) return;
@@ -181,10 +227,25 @@ struct State {
     if (active_tab == 1) {
       for (const auto &obj : split_json_objects(raw_providers)) {
         std::string name = extract_str(obj, "name");
-        std::string state = extract_str(obj, "circuit_state");
-        if (state.empty()) state = extract_str(obj, "state");
-        std::string lbl = (name.empty() ? "provider" : name) + (state.empty() ? "" : ("  [" + state + "]"));
-        current_items.push_back({lbl, obj});
+        std::string prefix = extract_str(obj, "model_prefix");
+        if (prefix.empty()) prefix = "*";
+        std::string phost = extract_str(obj, "host");
+        std::string pport = extract_num_str(obj, "port");
+        std::string ppath = extract_str(obj, "base_path");
+        bool is_open = (obj.find("\"circuit_open\":true") != std::string::npos ||
+                        obj.find("\"circuit_open\": true") != std::string::npos);
+        std::string reqs = extract_num_str(obj, "req_count");
+        std::string errs = extract_num_str(obj, "err_count");
+        std::string state = is_open ? "OPEN" : "CLOSED";
+        std::string lbl = (name.empty() ? "provider" : name) + "  [" + prefix + "]  " + state +
+                          "  (" + reqs + "/" + errs + ")";
+        std::string detail = "Provider : " + (name.empty() ? "-" : name) +
+                             "\r\nPrefix   : " + prefix +
+                             "\r\nEndpoint : " + phost + ":" + pport + ppath +
+                             "\r\nCircuit  : " + state +
+                             "\r\nReq/Err  : " + reqs + " / " + errs +
+                             "\r\n\r\n" + pretty_json(obj);
+        current_items.push_back({lbl, detail});
       }
     } else if (active_tab == 2) {
       int idx = 1;
@@ -194,14 +255,14 @@ struct State {
         std::string lat = extract_num_str(obj, "latency_ms");
         std::string lbl = "#" + std::to_string(idx++) + "  " + (model.empty() ? "trace" : model) +
                           "  (" + status + ", " + lat + "ms)";
-        current_items.push_back({lbl, obj});
+        current_items.push_back({lbl, pretty_json(obj)});
       }
     } else if (active_tab == 3) {
       for (const auto &obj : split_json_objects(raw_prompts)) {
         std::string name = extract_str(obj, "name");
         std::string ver = extract_num_str(obj, "version");
         std::string lbl = (name.empty() ? "prompt" : name) + (ver == "-" ? "" : ("  v" + ver));
-        current_items.push_back({lbl, obj});
+        current_items.push_back({lbl, pretty_json(obj)});
       }
     }
 
@@ -251,15 +312,14 @@ struct State {
 
     if (!online) {
       set_detail_text("Cannot reach nflowd at " + url +
-                      "\r\n\r\nEnsure Windows Service 'nflowd' (nflow AI Gateway) is running in services.msc,\r\n"
-                      "or start manually with:\r\n  nflowd.exe --port " +
+                      "\r\n\r\nStart nflowd manually with:\r\n  nflowd.exe --port " +
                       std::to_string(port) + " --nbase-url http://127.0.0.1:1307\r\n");
       return;
     }
 
     if (active_tab == 0) {
-      set_detail_text("[Readiness - GET /api/health/full]\r\n" + raw_health +
-                      "\r\n\r\n[Gateway Stats - GET /api/stats]\r\n" + raw_stats);
+      set_detail_text("[Readiness - GET /api/health/full]\r\n" + pretty_json(raw_health) +
+                      "\r\n\r\n[Gateway Stats - GET /api/stats]\r\n" + pretty_json(raw_stats));
     } else if (is_list_tab) {
       if (!current_items.empty()) {
         int sel = static_cast<int>(SendMessageW(list_items, LB_GETCURSEL, 0, 0));
@@ -272,7 +332,7 @@ struct State {
       }
     } else {
       set_detail_text("[Active Configuration - GET /api/config]\r\n" +
-                      (raw_config.empty() ? std::string("(config unavailable)") : raw_config) +
+                      (raw_config.empty() ? std::string("(config unavailable)") : pretty_json(raw_config)) +
                       "\r\n\r\n[VS Code / GitHub Copilot .mcp.json]\r\n" + mcp_snippet());
     }
   }
@@ -298,7 +358,7 @@ struct State {
       status_msg = "Connected to " + url + "  |  Auto-refresh every 10s";
     } else {
       kpi_requests = kpi_cache_hit = kpi_tokens = kpi_providers = "-";
-      status_msg = "Gateway offline at " + url + "  |  Check Windows Service 'nflowd'";
+      status_msg = "Gateway offline at " + url + "  |  Start nflowd.exe to connect";
     }
     render_active_tab();
     if (hwnd) InvalidateRect(hwnd, nullptr, TRUE);
@@ -356,7 +416,7 @@ inline void layout_controls(HWND hwnd, int w, int h) {
 
   // Listbox (left card) + detail editor (right card) for Providers/Traces/Prompts
   if (is_list_tab) {
-    const int list_w = cw / 3;
+    const int list_w = (s->active_tab == 1) ? ((cw * 2) / 5) : (cw / 3);
     const int detail_x = 22 + list_w + 14;
     const int detail_w = cw - list_w - 14;
     const bool has_action = (s->active_tab == 1 || s->active_tab == 2);
@@ -493,7 +553,7 @@ inline void paint_main(HWND hwnd) {
     paint_kpi_card(hdc, 22 + 3 * (kw + gap), 178, kw, 76, "PROVIDERS", s.kpi_providers.c_str(), s.theme);
     ui::draw_card(hdc, 22, 270, cw, (cli.bottom - 40) - 270, s.theme);
   } else if (s.active_tab == 1 || s.active_tab == 2 || s.active_tab == 3) {
-    const int list_w = cw / 3;
+    const int list_w = (s.active_tab == 1) ? ((cw * 2) / 5) : (cw / 3);
     const int detail_x = 22 + list_w + 14;
     const int detail_w = cw - list_w - 14;
     ui::draw_card(hdc, 22, 178, list_w, (cli.bottom - 40) - 178, s.theme);
