@@ -95,6 +95,25 @@ export default function App() {
     }
   }
 
+  async function installUpdate() {
+    try {
+      setStatus("Downloading, verifying SHA-256, and installing...");
+      const res = await apiFetch<{ success?: boolean; error?: string; installed?: string }>(
+        baseUrl,
+        "/api/admin/update",
+        { method: "POST", body: "{}" },
+        apiKey
+      );
+      setStatus(
+        res.success
+          ? `Update v${res.installed ?? ""} verified (SHA-256) and installer launched.`
+          : `Update failed: ${res.error ?? "unknown error"}`
+      );
+    } catch (err) {
+      setStatus(`Update install failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+
   async function resetCircuit(name: string) {
     await apiFetch(baseUrl, `/api/providers/${encodeURIComponent(name)}/reset-circuit`, { method: "POST", body: "{}" }, apiKey);
     await refreshAll();
@@ -160,7 +179,7 @@ export default function App() {
             <div>
               <h1 className="text-base font-bold text-[#0b3c78]">nflow Studio</h1>
               <p className="font-mono text-[11px] text-slate-500">
-                v{health?.version ?? "2.2.10"} • Pure C11 AI Gateway • Vite + React + TS + Tailwind
+                v{health?.version ?? "2.2.11"} • Pure C11 AI Gateway • Vite + React + TS + Tailwind
               </p>
             </div>
           </div>
@@ -225,14 +244,24 @@ export default function App() {
                 ? `Update available: v${updateInfo.current} → v${updateInfo.latest}`
                 : `Up to date (v${updateInfo.current})`}
             </span>
-            <a
-              href={updateInfo.url}
-              target="_blank"
-              rel="noreferrer"
-              className="rounded bg-[#0b3c78] px-3 py-1 font-semibold text-white"
-            >
-              Open Release
-            </a>
+            <div className="flex flex-wrap items-center gap-2">
+              {updateInfo.update_available && (
+                <button
+                  onClick={() => void installUpdate()}
+                  className="rounded bg-emerald-600 px-3 py-1 font-semibold text-white hover:bg-emerald-700"
+                >
+                  Install Update (SHA-256)
+                </button>
+              )}
+              <a
+                href={updateInfo.url}
+                target="_blank"
+                rel="noreferrer"
+                className="rounded bg-[#0b3c78] px-3 py-1 font-semibold text-white"
+              >
+                Open Release
+              </a>
+            </div>
           </div>
         )}
 
@@ -451,7 +480,7 @@ export default function App() {
       <footer className="border-t border-slate-200 bg-white px-5 py-2 text-[11px] text-slate-500">
         <div className="mx-auto flex max-w-6xl items-center justify-between">
           <span>{status}</span>
-          <span>nflow v{health?.version ?? "2.2.10"} • N2FlowJS</span>
+          <span>nflow v{health?.version ?? "2.2.11"} • N2FlowJS</span>
         </div>
       </footer>
     </div>
