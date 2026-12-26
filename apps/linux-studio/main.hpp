@@ -4,10 +4,12 @@
 #ifndef _WIN32
 
 #include <gtk/gtk.h>
+#include <atomic>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <thread>
 
 #include "components/ui.hpp"
 #include "state.hpp"
@@ -246,37 +248,69 @@ inline void on_refresh_all(GtkButton *, gpointer data) {
   refresh_all(*static_cast<State *>(data));
 }
 
-inline void on_check_update(GtkButton *, gpointer data) {
+inline void on_check_update(GtkButton *btn, gpointer data) {
+  static std::atomic<bool> busy{false};
+  if (busy.exchange(true)) return;
   State *s = static_cast<State *>(data);
-  int code = 0;
-  std::string body = s->http_call("GET", "/api/admin/update", "", &code);
-  if (code != 200 || body.empty()) {
-    s->set_status("Update check failed (cannot reach GitHub Releases).");
-    GtkWidget *dlg = gtk_message_dialog_new(
-        GTK_WINDOW(s->window), GTK_DIALOG_MODAL, GTK_MESSAGE_WARNING, GTK_BUTTONS_OK,
-        "Could not check GitHub Releases.\nMake sure nflowd is running and online.");
-    gtk_dialog_run(GTK_DIALOG(dlg));
-    gtk_widget_destroy(dlg);
-    return;
-  }
-  char latest[64] = {0}, url[256] = {0}, avail_str[16] = {0};
-  nflow_json_get_string(body.c_str(), "latest", latest, sizeof(latest));
-  nflow_json_get_string(body.c_str(), "url", url, sizeof(url));
-  bool avail = body.find("\"update_available\":true") != std::string::npos;
-  (void)avail_str;
-  std::string msg = avail
-      ? ("Update available: v" NFLOW_VERSION_STR " -> v" + std::string(latest) +
-         "\n\nOpen GitHub Releases to download the new package?")
-      : ("You are up to date (v" NFLOW_VERSION_STR ", latest: v" + std::string(latest) + ").");
-  s->set_status(avail ? ("Update available: v" + std::string(latest)) : ("Up to date (v" NFLOW_VERSION_STR ")"));
-  GtkWidget *dlg = gtk_message_dialog_new(
-      GTK_WINDOW(s->window), GTK_DIALOG_MODAL, GTK_MESSAGE_INFO,
-      avail ? GTK_BUTTONS_YES_NO : GTK_BUTTONS_OK, "%s", msg.c_str());
-  gint resp = gtk_dialog_run(GTK_DIALOG(dlg));
-  gtk_widget_destroy(dlg);
-  if (avail && resp == GTK_RESPONSE_YES && url[0] != '\0') {
-    gtk_show_uri_on_window(GTK_WINDOW(s->window), url, GDK_CURRENT_TIME, nullptr);
-  }
+  if (btn) gtk_widget_set_sensitive(GTK_WIDGET(btn), FALSE);
+  s->set_status("Checking GitHub Releases...");
+
+  struct CheckRes {
+    State *s;
+    GtkButton *btn;
+    int code;
+    std::string body;
+  };
+  std::string h = s->host;
+  uint16_t p = s->port;
+  std::string ak = s->api_key;
+  std::thread([s, btn, h, p, ak]() {
+    nflow_http_response_t res;
+    std::memset(&res, 0, sizeof(res));
+    nflow_status_t st = nflow_http_request(
+        h.c_str(), p, "GET", "/api/admin/update",
+        ak.empty() ? nullptr : ak.c_str(), nullptr,
+        "application/json", nullptr, 0, 5000, &res);
+    auto *cr = new CheckRes{};
+    cr->s = s;
+    cr->btn = btn;
+    cr->code = (st == NFLOW_OK) ? res.status_code : 0;
+    cr->body = (st == NFLOW_OK && res.body) ? std::string(res.body, res.body_len) : "";
+    nflow_http_response_free(&res);
+    g_idle_add([](gpointer ptr) -> gboolean {
+      auto *r = static_cast<CheckRes *>(ptr);
+      busy.store(false);
+      if (r->btn) gtk_widget_set_sensitive(GTK_WIDGET(r->btn), TRUE);
+      if (r->code != 200 || r->body.empty()) {
+        r->s->set_status("Update check failed (cannot reach GitHub Releases).");
+        GtkWidget *dlg = gtk_message_dialog_new(
+            GTK_WINDOW(r->s->window), GTK_DIALOG_MODAL, GTK_MESSAGE_WARNING, GTK_BUTTONS_OK,
+            "Could not check GitHub Releases.\nMake sure nflowd is running and online.");
+        gtk_dialog_run(GTK_DIALOG(dlg));
+        gtk_widget_destroy(dlg);
+      } else {
+        char latest[64] = {0}, url[256] = {0};
+        nflow_json_get_string(r->body.c_str(), "latest", latest, sizeof(latest));
+        nflow_json_get_string(r->body.c_str(), "url", url, sizeof(url));
+        bool avail = r->body.find("\"update_available\":true") != std::string::npos;
+        std::string msg = avail
+            ? ("Update available: v" NFLOW_VERSION_STR " -> v" + std::string(latest) +
+               "\n\nOpen GitHub Releases to download the new package?")
+            : ("You are up to date (v" NFLOW_VERSION_STR ", latest: v" + std::string(latest) + ").");
+        r->s->set_status(avail ? ("Update available: v" + std::string(latest)) : ("Up to date (v" NFLOW_VERSION_STR ")"));
+        GtkWidget *dlg = gtk_message_dialog_new(
+            GTK_WINDOW(r->s->window), GTK_DIALOG_MODAL, GTK_MESSAGE_INFO,
+            avail ? GTK_BUTTONS_YES_NO : GTK_BUTTONS_OK, "%s", msg.c_str());
+        gint resp = gtk_dialog_run(GTK_DIALOG(dlg));
+        gtk_widget_destroy(dlg);
+        if (avail && resp == GTK_RESPONSE_YES && url[0] != '\0') {
+          gtk_show_uri_on_window(GTK_WINDOW(r->s->window), url, GDK_CURRENT_TIME, nullptr);
+        }
+      }
+      delete r;
+      return G_SOURCE_REMOVE;
+    }, cr);
+  }).detach();
 }
 
 inline void on_probe_providers(GtkButton *, gpointer data) {
