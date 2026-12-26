@@ -569,7 +569,7 @@ inline void paint_main(HWND hwnd) {
   SelectObject(hdc, s.theme.font_mono);
   SetTextColor(hdc, s.theme.muted);
   char sub[192];
-  std::snprintf(sub, sizeof(sub), "v%s  |  N2FlowJS  |  C11 AI Gateway  |  %s:%u",
+  std::snprintf(sub, sizeof(sub), "v%s  |  " NFLOW_COMPANY_NAME "  |  C11 AI Gateway  |  %s:%u",
                 NFLOW_VERSION_STR, s.host.c_str(), static_cast<unsigned int>(s.port));
   TextOutA(hdc, 64, 40, sub, static_cast<int>(std::strlen(sub)));
 
@@ -649,7 +649,7 @@ inline void paint_main(HWND hwnd) {
   RECT frt = {20, cli.bottom - 27, cli.right - 180, cli.bottom};
   DrawTextA(hdc, s.status_msg.c_str(), -1, &frt, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
   RECT fdev = {cli.right - 176, cli.bottom - 27, cli.right - 20, cli.bottom};
-  DrawTextA(hdc, "N2FlowJS  |  MIT License", -1, &fdev, DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+  DrawTextA(hdc, NFLOW_COMPANY_NAME "  |  " NFLOW_LICENSE_NAME, -1, &fdev, DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
 
   SelectObject(hdc, old_font);
   EndPaint(hwnd, &ps);
@@ -1073,7 +1073,7 @@ inline int run_studio(HINSTANCE hinst) {
   s.hwnd = CreateWindowExW(
       0,
       L"NFlowStudioClass",
-      L"nflow Studio v" NFLOW_VERSION_STR L" - N2FlowJS",
+      L"nflow Studio v" NFLOW_VERSION_STR L" - " NFLOW_COMPANY_NAME,
       WS_OVERLAPPEDWINDOW,
       CW_USEDEFAULT, CW_USEDEFAULT, 980, 620,
       nullptr, nullptr, hinst, nullptr);
@@ -1123,7 +1123,7 @@ inline int run_studio(HINSTANCE hinst) {
         SelectObject(hdc, f_s);
         SetTextColor(hdc, RGB(100, 116, 139));
         RECT rv = {24, 54, cli.right - 24, 74};
-        DrawTextA(hdc, "v" NFLOW_VERSION_STR "  |  N2FlowJS  |  C11 AI Gateway", -1, &rv,
+        DrawTextA(hdc, "v" NFLOW_VERSION_STR "  |  " NFLOW_COMPANY_NAME "  |  C11 AI Gateway", -1, &rv,
                   DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
         RECT rs = {24, 76, cli.right - 24, 98};
         DrawTextA(hdc, "Connecting to nflowd AI Gateway...", -1, &rs, DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
