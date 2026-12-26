@@ -89,7 +89,71 @@ static inline int nflow_upd_cmp_semver(const char *a, const char *b) {
 }
 
 #ifdef _WIN32
+static inline DWORD g_nflow_upd_last_status = 0;
+static inline DWORD g_nflow_upd_last_err = 0;
+
+static inline bool nflow_upd_winhttp_resolve_latest_tag(const char *repo, char *tag_out, size_t tcap) {
+  if (!repo || !tag_out || tcap == 0U) return false;
+  tag_out[0] = '\0';
+  wchar_t wpath[512];
+  char path[512];
+  snprintf(path, sizeof(path), "/%s/releases/latest", repo);
+  if (MultiByteToWideChar(CP_UTF8, 0, path, -1, wpath, 512) <= 0) return false;
+
+  HINTERNET hSession = WinHttpOpen(L"nflow-updater/1.0", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
+                                   WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+  if (!hSession) { g_nflow_upd_last_err = GetLastError(); return false; }
+  WinHttpSetTimeouts(hSession, 10000, 10000, 15000, 15000);
+  HINTERNET hConnect = WinHttpConnect(hSession, L"github.com", INTERNET_DEFAULT_HTTPS_PORT, 0);
+  if (!hConnect) { g_nflow_upd_last_err = GetLastError(); WinHttpCloseHandle(hSession); return false; }
+  HINTERNET hReq = WinHttpOpenRequest(hConnect, L"GET", wpath, NULL,
+                                      WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE);
+  if (!hReq) { g_nflow_upd_last_err = GetLastError(); WinHttpCloseHandle(hConnect); WinHttpCloseHandle(hSession); return false; }
+  DWORD redir = WINHTTP_OPTION_REDIRECT_POLICY_NEVER;
+  WinHttpSetOption(hReq, WINHTTP_OPTION_REDIRECT_POLICY, &redir, sizeof(redir));
+  bool ok = WinHttpSendRequest(hReq, L"User-Agent: nflow-updater/1.0\r\n", (DWORD)-1L,
+                               WINHTTP_NO_REQUEST_DATA, 0, 0, 0) &&
+            WinHttpReceiveResponse(hReq, NULL);
+  if (ok) {
+    DWORD status = 0, ssz = sizeof(status);
+    WinHttpQueryHeaders(hReq, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+                        WINHTTP_HEADER_NAME_BY_INDEX, &status, &ssz, WINHTTP_NO_HEADER_INDEX);
+    g_nflow_upd_last_status = status;
+    if (status == 301 || status == 302 || status == 303 || status == 307 || status == 308) {
+      wchar_t wloc[512] = {0};
+      DWORD lsz = sizeof(wloc);
+      if (WinHttpQueryHeaders(hReq, WINHTTP_QUERY_LOCATION, WINHTTP_HEADER_NAME_BY_INDEX,
+                              wloc, &lsz, WINHTTP_NO_HEADER_INDEX)) {
+        char loc[512] = {0};
+        WideCharToMultiByte(CP_UTF8, 0, wloc, -1, loc, sizeof(loc) - 1, NULL, NULL);
+        const char *marker = strstr(loc, "/releases/tag/");
+        if (marker) {
+          marker += 14;
+          size_t len = strlen(marker);
+          while (len > 0 && (marker[len - 1] == '/' || marker[len - 1] == '\r' || marker[len - 1] == '\n')) len--;
+          if (len > 0 && len < tcap) {
+            memcpy(tag_out, marker, len);
+            tag_out[len] = '\0';
+            WinHttpCloseHandle(hReq);
+            WinHttpCloseHandle(hConnect);
+            WinHttpCloseHandle(hSession);
+            return true;
+          }
+        }
+      }
+    }
+  } else {
+    g_nflow_upd_last_err = GetLastError();
+  }
+  WinHttpCloseHandle(hReq);
+  WinHttpCloseHandle(hConnect);
+  WinHttpCloseHandle(hSession);
+  return false;
+}
+
 static inline bool nflow_upd_winhttp_get(const char *url, const char *dest_path, char **out_buf, size_t *out_len) {
+  g_nflow_upd_last_status = 0;
+  g_nflow_upd_last_err = 0;
   if (out_buf) *out_buf = NULL;
   if (out_len) *out_len = 0U;
   if (!url) return false;
@@ -127,7 +191,10 @@ static inline bool nflow_upd_winhttp_get(const char *url, const char *dest_path,
     DWORD status = 0, ssz = sizeof(status);
     WinHttpQueryHeaders(hReq, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
                         WINHTTP_HEADER_NAME_BY_INDEX, &status, &ssz, WINHTTP_NO_HEADER_INDEX);
+    g_nflow_upd_last_status = status;
     if (status < 200 || status >= 300) ok = false;
+  } else {
+    g_nflow_upd_last_err = GetLastError();
   }
 
   FILE *fp = NULL;
@@ -230,7 +297,26 @@ static inline bool nflow_updater_check_tag(const char *repo, const char *req_tag
   size_t raw_len = 0;
 #ifdef _WIN32
   if (!nflow_upd_winhttp_get(api_url, NULL, &raw, &raw_len) || !raw) {
-    if (err_buf && err_cap) snprintf(err_buf, err_cap, "WinHTTP failed to fetch GitHub release");
+    /* Fallback to github.com/<repo>/releases/latest redirect (bypasses 60 req/hr API limit). */
+    char fb_tag[64] = {0};
+    if (is_latest && nflow_upd_winhttp_resolve_latest_tag(r, fb_tag, sizeof(fb_tag))) {
+      snprintf(out->tag, sizeof(out->tag), "%s", fb_tag);
+      const char *ver = (fb_tag[0] == 'v' || fb_tag[0] == 'V') ? (fb_tag + 1) : fb_tag;
+      snprintf(out->latest, sizeof(out->latest), "%s", ver);
+      snprintf(out->release_url, sizeof(out->release_url),
+               "https://github.com/%s/releases/tag/%s", r, fb_tag);
+      out->update_available = (nflow_upd_cmp_semver(out->latest, out->current) > 0);
+      snprintf(out->asset_name, sizeof(out->asset_name), "nflow-%s-windows-x64-setup.exe", ver);
+      snprintf(out->download_url, sizeof(out->download_url),
+               "https://github.com/%s/releases/download/%s/%s", r, fb_tag, out->asset_name);
+      snprintf(out->checksums_url, sizeof(out->checksums_url),
+               "https://github.com/%s/releases/download/%s/SHA256SUMS.txt", r, fb_tag);
+      return true;
+    }
+    if (err_buf && err_cap) {
+      snprintf(err_buf, err_cap, "GitHub check failed (HTTP %lu / err %lu)",
+               (unsigned long)g_nflow_upd_last_status, (unsigned long)g_nflow_upd_last_err);
+    }
     return false;
   }
 #else
