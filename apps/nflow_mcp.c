@@ -67,7 +67,8 @@ static void handle_tools_list(const char *id_raw) {
       "{\"name\":\"nflow_clear_traces\",\"description\":\"Clear in-memory trace buffer and reset counters\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}},"
       "{\"name\":\"nflow_get_config\",\"description\":\"Read active gateway configuration (budget, redaction, cache, rate limit)\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}},"
       "{\"name\":\"nflow_get_info\",\"description\":\"Read nflowd runtime info and compiled capabilities (TLS, SQLite, version)\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}},"
-      "{\"name\":\"nflow_list_traces\",\"description\":\"List recent in-memory traces (works even when nbase is offline)\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"limit\":{\"type\":\"integer\"}}}}"
+      "{\"name\":\"nflow_list_traces\",\"description\":\"List recent in-memory traces (works even when nbase is offline)\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"limit\":{\"type\":\"integer\"}}}},"
+      "{\"name\":\"nflow_check_update\",\"description\":\"Check GitHub Releases for a newer nflow version\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}}"
       "]}}\n";
   printf(tools, id_raw);
   fflush(stdout);
@@ -175,6 +176,8 @@ static void handle_tools_call(const char *id_raw, const char *line) {
     char path[96];
     snprintf(path, sizeof(path), "/api/traces?limit=%lld", (long long)limit);
     call_http(id_raw, "GET", path, NULL);
+  } else if (strcmp(name, "nflow_check_update") == 0) {
+    call_http(id_raw, "GET", "/api/admin/update", NULL);
   } else {
     write_tool_result(id_raw, "Unknown tool", true);
   }

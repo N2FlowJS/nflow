@@ -67,7 +67,27 @@ function activate(context) {
     context.subscriptions.push(participant);
   }
 
-  // 3. Utility commands
+  // 3. Status bar health indicator (auto-refreshes every 30s)
+  const statusItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 99);
+  statusItem.command = "nflow.health";
+  const updateStatus = async () => {
+    try {
+      await nflowFetch("/api/health/full");
+      statusItem.text = "$(pulse) nflow: ON";
+      statusItem.tooltip = `Connected to ${getConfig().url}`;
+      statusItem.color = undefined;
+    } catch {
+      statusItem.text = "$(pulse) nflow: OFF";
+      statusItem.tooltip = `Unreachable: ${getConfig().url}`;
+      statusItem.color = new vscode.ThemeColor("statusBarItem.warningForeground");
+    }
+  };
+  statusItem.show();
+  void updateStatus();
+  const timer = setInterval(() => void updateStatus(), 30000);
+  context.subscriptions.push(statusItem, { dispose: () => clearInterval(timer) });
+
+  // 4. Utility commands
   context.subscriptions.push(
     vscode.commands.registerCommand("nflow.openStudio", () => {
       vscode.env.openExternal(vscode.Uri.parse(getConfig().url));
@@ -75,8 +95,10 @@ function activate(context) {
     vscode.commands.registerCommand("nflow.health", async () => {
       try {
         const data = await nflowFetch("/api/health/full");
+        await updateStatus();
         vscode.window.showInformationMessage(`nflow OK (${getConfig().url}): ${JSON.stringify(data)}`);
       } catch (err) {
+        await updateStatus();
         vscode.window.showErrorMessage(`nflow unreachable (${getConfig().url}): ${err.message}`);
       }
     }),
