@@ -61,11 +61,11 @@ VIAddVersionKey "ProductVersion" "${VERSION}"
 Section "nflow (Gateway, Studio, CLI & MCP)" SecMain
   SectionIn RO
 
-  ; Stop all running nflow binaries (including child trees) and wait for NTFS unlock
-  nsExec::ExecToLog 'taskkill /IM nflow-studio.exe /T /F'
-  nsExec::ExecToLog 'taskkill /IM nflow-mcp.exe /T /F'
-  nsExec::ExecToLog 'taskkill /IM nflow-cli.exe /T /F'
-  nsExec::ExecToLog 'taskkill /IM nflowd.exe /T /F'
+  ; Stop running nflow binaries (NO /T — otherwise killing nflow-studio kills this installer!)
+  nsExec::ExecToLog 'taskkill /IM nflow-studio.exe /F'
+  nsExec::ExecToLog 'taskkill /IM nflow-mcp.exe /F'
+  nsExec::ExecToLog 'taskkill /IM nflow-cli.exe /F'
+  nsExec::ExecToLog 'taskkill /IM nflowd.exe /F'
   Sleep 1200
 
   SetOutPath "$INSTDIR"
