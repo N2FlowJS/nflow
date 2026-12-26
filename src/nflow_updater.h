@@ -421,9 +421,16 @@ static inline bool nflow_updater_install(const nflow_update_info_t *info, char *
   }
 
 #ifdef _WIN32
-  /* Do NOT silently execute downloaded .exe with "/S" from %TEMP% (AV dropper heuristic). */
+  /* Launch verified installer interactively (visible wizard, no silent "/S"). */
+  HINSTANCE hres = ShellExecuteA(NULL, "open", asset_path, NULL, NULL, SW_SHOWNORMAL);
+  if ((intptr_t)hres <= 32) {
+    if (err_buf && err_cap) {
+      snprintf(err_buf, err_cap, "Saved: %s (open manually)", asset_path);
+    }
+    return true;
+  }
   if (err_buf && err_cap) {
-    snprintf(err_buf, err_cap, "verified %s saved to %s; run installer manually", info->asset_name, asset_path);
+    snprintf(err_buf, err_cap, "Verified & launched: %s", info->asset_name);
   }
   return true;
 #else
