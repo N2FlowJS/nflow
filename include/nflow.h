@@ -9,7 +9,9 @@
 extern "C" {
 #endif
 
-#define NFLOW_VERSION_STR "2.4.7"
+#ifndef NFLOW_VERSION_STR
+#define NFLOW_VERSION_STR "0.0.0"
+#endif
 
 #define NFLOW_MAX_PROVIDERS 16
 #define NFLOW_MAX_PROMPTS 64
