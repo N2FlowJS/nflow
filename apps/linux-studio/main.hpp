@@ -402,7 +402,8 @@ inline void on_check_update(GtkButton *btn, gpointer data) {
 
 inline void on_probe_providers(GtkButton *, gpointer data) {
   State *s = static_cast<State *>(data);
-  set_text_view(s->prov_view, s->http_call("GET", "/api/providers/health"));
+  std::string body = s->http_call("GET", "/api/providers/health");
+  set_text_view(s->prov_view, body.empty() ? "No response from /api/providers/health" : pretty_json(body));
   s->set_status("Probed all provider health endpoints.");
 }
 
@@ -447,7 +448,8 @@ inline void on_search_traces_nbase(GtkButton *, gpointer data) {
     return;
   }
   std::string path = std::string("/api/traces/search?q=") + q;
-  set_text_view(s->trace_view, s->http_call("GET", path.c_str()));
+  std::string res = s->http_call("GET", path.c_str());
+  set_text_view(s->trace_view, res.empty() ? "No matching traces." : pretty_json(res));
   s->set_status(std::string("BM25 trace search on nbase: ") + q);
 }
 
@@ -510,7 +512,8 @@ inline void on_run_eval(GtkButton *, gpointer data) {
   std::string body = std::string("{\"case_id\":\"gtk-studio\",\"model\":\"") +
                      (m && m[0] ? m : "default") + "\",\"input\":\"" + ein +
                      "\",\"expected_contains\":\"" + eex + "\"}";
-  set_text_view(s->eval_out, s->http_call("POST", "/api/evals/run", body));
+  std::string res = s->http_call("POST", "/api/evals/run", body);
+  set_text_view(s->eval_out, res.empty() ? "No response from /api/evals/run" : pretty_json(res));
   s->set_status("Eval finished.");
 }
 
