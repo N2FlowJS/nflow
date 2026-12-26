@@ -65,10 +65,10 @@ struct State {
   std::string raw_config;
   std::string status_msg = "Connecting to nflowd...";
 
-  std::string kpi_requests = "—";
-  std::string kpi_cache_hit = "—";
-  std::string kpi_tokens = "—";
-  std::string kpi_providers = "—";
+  std::string kpi_requests = "-";
+  std::string kpi_cache_hit = "-";
+  std::string kpi_tokens = "-";
+  std::string kpi_providers = "-";
 
   std::vector<ListItem> current_items;
 
@@ -100,7 +100,7 @@ struct State {
   static std::string extract_num_str(const std::string &json, const char *key) {
     std::string needle = std::string("\"") + key + "\":";
     size_t pos = json.find(needle);
-    if (pos == std::string::npos) return "—";
+    if (pos == std::string::npos) return "-";
     pos += needle.size();
     while (pos < json.size() && (json[pos] == ' ' || json[pos] == '\t')) pos++;
     size_t end = pos;
@@ -108,7 +108,7 @@ struct State {
            ((json[end] >= '0' && json[end] <= '9') || json[end] == '.' || json[end] == '-')) {
       end++;
     }
-    return end > pos ? json.substr(pos, end - pos) : "—";
+    return end > pos ? json.substr(pos, end - pos) : "-";
   }
 
   static std::string extract_str(const std::string &json, const char *key) {
@@ -196,7 +196,7 @@ struct State {
       for (const auto &obj : split_json_objects(raw_prompts)) {
         std::string name = extract_str(obj, "name");
         std::string ver = extract_num_str(obj, "version");
-        std::string lbl = (name.empty() ? "prompt" : name) + (ver == "—" ? "" : ("  v" + ver));
+        std::string lbl = (name.empty() ? "prompt" : name) + (ver == "-" ? "" : ("  v" + ver));
         current_items.push_back({lbl, obj});
       }
     }
@@ -254,8 +254,8 @@ struct State {
     }
 
     if (active_tab == 0) {
-      set_detail_text("[Readiness — GET /api/health/full]\r\n" + raw_health +
-                      "\r\n\r\n[Gateway Stats — GET /api/stats]\r\n" + raw_stats);
+      set_detail_text("[Readiness - GET /api/health/full]\r\n" + raw_health +
+                      "\r\n\r\n[Gateway Stats - GET /api/stats]\r\n" + raw_stats);
     } else if (is_list_tab) {
       if (!current_items.empty()) {
         int sel = static_cast<int>(SendMessageW(list_items, LB_GETCURSEL, 0, 0));
@@ -267,7 +267,7 @@ struct State {
                                           : "(no prompts loaded)");
       }
     } else {
-      set_detail_text("[Active Configuration — GET /api/config]\r\n" +
+      set_detail_text("[Active Configuration - GET /api/config]\r\n" +
                       (raw_config.empty() ? std::string("(config unavailable)") : raw_config) +
                       "\r\n\r\n[VS Code / GitHub Copilot .mcp.json]\r\n" + mcp_snippet());
     }
@@ -285,15 +285,15 @@ struct State {
       raw_config = http_get("/api/config");
 
       kpi_requests = extract_num_str(raw_stats, "total_requests");
-      if (kpi_requests == "—") kpi_requests = extract_num_str(raw_stats, "requests_total");
+      if (kpi_requests == "-") kpi_requests = extract_num_str(raw_stats, "requests_total");
       kpi_cache_hit = extract_num_str(raw_stats, "cache_hit_rate");
-      if (kpi_cache_hit != "—") kpi_cache_hit += "%";
+      if (kpi_cache_hit != "-") kpi_cache_hit += "%";
       kpi_tokens = extract_num_str(raw_stats, "tokens_saved");
-      if (kpi_tokens == "—") kpi_tokens = extract_num_str(raw_stats, "prompt_tokens");
+      if (kpi_tokens == "-") kpi_tokens = extract_num_str(raw_stats, "prompt_tokens");
       kpi_providers = std::to_string(split_json_objects(raw_providers).size());
       status_msg = "Connected to " + url + "  |  Auto-refresh every 10s";
     } else {
-      kpi_requests = kpi_cache_hit = kpi_tokens = kpi_providers = "—";
+      kpi_requests = kpi_cache_hit = kpi_tokens = kpi_providers = "-";
       status_msg = "Gateway offline at " + url + "  |  Check Windows Service 'nflowd'";
     }
     render_active_tab();
@@ -675,7 +675,7 @@ inline int run_studio(HINSTANCE hinst) {
   s.hwnd = CreateWindowExW(
       0,
       L"NFlowStudioClass",
-      L"nflow Studio — Service Admin (v" NFLOW_VERSION_STR L")",
+      L"nflow Studio - Service Admin (v" NFLOW_VERSION_STR L")",
       WS_OVERLAPPEDWINDOW | WS_VISIBLE,
       CW_USEDEFAULT, CW_USEDEFAULT, 980, 620,
       nullptr, nullptr, hinst, nullptr);
