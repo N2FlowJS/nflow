@@ -106,7 +106,6 @@ struct State {
   HWND btn_reset_cb = nullptr;
   HWND btn_clear_traces = nullptr;
   HWND btn_upd_check = nullptr;
-  HWND btn_upd_download = nullptr;
   HWND edit_upd_tag = nullptr;
   HWND lbl_upd_status = nullptr;
   HWND lbl_url = nullptr;
@@ -449,11 +448,7 @@ inline void layout_controls(HWND hwnd, int w, int h) {
   const int upd_h = 88;
   if (s->btn_upd_check) {
     ShowWindow(s->btn_upd_check, is_ov ? SW_SHOW : SW_HIDE);
-    MoveWindow(s->btn_upd_check, 22 + cw - 246, upd_y + 10, 110, 26, TRUE);
-  }
-  if (s->btn_upd_download) {
-    ShowWindow(s->btn_upd_download, is_ov ? SW_SHOW : SW_HIDE);
-    MoveWindow(s->btn_upd_download, 22 + cw - 128, upd_y + 10, 114, 26, TRUE);
+    MoveWindow(s->btn_upd_check, 22 + cw - 144, upd_y + 10, 130, 26, TRUE);
   }
   if (s->edit_upd_tag) {
     ShowWindow(s->edit_upd_tag, is_ov ? SW_SHOW : SW_HIDE);
@@ -694,8 +689,7 @@ inline LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
       s->btn_reset_cb = ui::make_button(hwnd, hinst, ID_BTN_RESET_CB, "Reset Circuit Breaker", 0, 0, 160, 28, s->theme.font_bold, BS_OWNERDRAW);
       s->btn_clear_traces = ui::make_button(hwnd, hinst, ID_BTN_CLEAR_TRACES, "Clear Traces", 0, 0, 160, 28, s->theme.font_ui, BS_OWNERDRAW);
 
-      s->btn_upd_check = ui::make_button(hwnd, hinst, ID_BTN_UPD_CHECK, "Check Update", 0, 0, 110, 26, s->theme.font_ui, BS_OWNERDRAW);
-      s->btn_upd_download = ui::make_button(hwnd, hinst, ID_BTN_UPD_DOWNLOAD, "Download Update", 0, 0, 114, 26, s->theme.font_bold, BS_OWNERDRAW | WS_DISABLED);
+      s->btn_upd_check = ui::make_button(hwnd, hinst, ID_BTN_UPD_CHECK, "Check & Update", 0, 0, 130, 26, s->theme.font_bold, BS_OWNERDRAW);
       s->edit_upd_tag = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"latest",
                                         WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL,
                                         0, 0, 150, 26, hwnd, (HMENU)ID_EDIT_UPD_TAG, hinst, nullptr);
@@ -866,7 +860,7 @@ inline LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
       const bool is_primary =
           (dis->CtlID == ID_BTN_OPEN_WEB ||
            dis->CtlID == ID_BTN_APPLY_URL ||
-           dis->CtlID == ID_BTN_UPD_DOWNLOAD ||
+           dis->CtlID == ID_BTN_UPD_CHECK ||
            (is_tab && static_cast<int>(dis->CtlID - ID_TAB_0) == g_state->active_tab));
       ui::draw_owner_button(dis, is_primary, g_state->theme);
       return TRUE;
@@ -876,8 +870,6 @@ inline LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
       std::string *res = reinterpret_cast<std::string *>(lp);
       g_state->upd_busy = false;
       if (g_state->btn_upd_check) EnableWindow(g_state->btn_upd_check, TRUE);
-      g_state->has_update_info = (wp != 0 && g_state->pending_update.asset_name[0] != '\0');
-      if (g_state->btn_upd_download) EnableWindow(g_state->btn_upd_download, g_state->has_update_info ? TRUE : FALSE);
       if (res) {
         g_state->upd_status = *res;
         g_state->status_msg = *res;
@@ -890,14 +882,15 @@ inline LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_APP_UPD_INSTALL_DONE: {
       if (!g_state) break;
       std::string *res = reinterpret_cast<std::string *>(lp);
-      g_state->upd_busy = false;
-      if (g_state->btn_upd_check) EnableWindow(g_state->btn_upd_check, TRUE);
-      if (g_state->btn_upd_download) EnableWindow(g_state->btn_upd_download, g_state->has_update_info ? TRUE : FALSE);
       if (res) {
         g_state->upd_status = *res;
         g_state->status_msg = *res;
         if (g_state->lbl_upd_status) SetWindowTextA(g_state->lbl_upd_status, res->c_str());
         delete res;
+      }
+      if (wp != 0) {
+        g_state->upd_busy = false;
+        if (g_state->btn_upd_check) EnableWindow(g_state->btn_upd_check, TRUE);
       }
       InvalidateRect(hwnd, nullptr, FALSE);
       return 0;
@@ -969,49 +962,38 @@ inline LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         g_state->status_msg = g_state->upd_status;
         if (g_state->lbl_upd_status) SetWindowTextA(g_state->lbl_upd_status, g_state->upd_status.c_str());
         if (g_state->btn_upd_check) EnableWindow(g_state->btn_upd_check, FALSE);
-        if (g_state->btn_upd_download) EnableWindow(g_state->btn_upd_download, FALSE);
         HWND target = hwnd;
         std::thread([target, req_tag]() {
           nflow_update_info_t info;
-          char err[256] = {0};
-          bool ok = nflow_updater_check_tag(NFLOW_UPDATE_DEFAULT_REPO, req_tag.c_str(), &info, err, sizeof(err));
-          std::string *msg = new std::string();
-          if (ok && g_state) {
-            g_state->pending_update = info;
-            char buf[384];
-            if (info.update_available) {
-              std::snprintf(buf, sizeof(buf), "Update available: v%s -> v%s (%s)",
-                            info.current, info.latest, info.asset_name);
-            } else {
-              std::snprintf(buf, sizeof(buf), "Current: v%s | Release: v%s (%s)",
-                            info.current, info.latest, info.asset_name[0] ? info.asset_name : "no asset");
-            }
-            *msg = buf;
-          } else {
-            *msg = err[0] ? std::string(err) : std::string("Failed to check GitHub releases.");
-          }
-          PostMessageW(target, WM_APP_UPD_CHECK_DONE, ok ? 1 : 0, reinterpret_cast<LPARAM>(msg));
-        }).detach();
-      } else if (id == ID_BTN_UPD_DOWNLOAD) {
-        if (g_state->upd_busy || !g_state->has_update_info) return 0;
-        g_state->upd_busy = true;
-        g_state->upd_status = std::string("Downloading & verifying SHA-256: ") + g_state->pending_update.asset_name + "...";
-        g_state->status_msg = g_state->upd_status;
-        if (g_state->lbl_upd_status) SetWindowTextA(g_state->lbl_upd_status, g_state->upd_status.c_str());
-        if (g_state->btn_upd_check) EnableWindow(g_state->btn_upd_check, FALSE);
-        if (g_state->btn_upd_download) EnableWindow(g_state->btn_upd_download, FALSE);
-        nflow_update_info_t info_copy = g_state->pending_update;
-        HWND target = hwnd;
-        std::thread([target, info_copy]() {
           char err[640] = {0};
-          bool ok = nflow_updater_install(&info_copy, err, sizeof(err));
-          std::string *msg = new std::string();
-          if (ok) {
-            *msg = err[0] ? std::string(err) : std::string("Verified SHA-256 and downloaded update.");
-          } else {
-            *msg = err[0] ? (std::string("Download failed: ") + err) : std::string("Download failed.");
+          bool ok = nflow_updater_check_tag(NFLOW_UPDATE_DEFAULT_REPO, req_tag.c_str(), &info, err, sizeof(err));
+          if (!ok) {
+            std::string *msg = new std::string(err[0] ? err : "Failed to check GitHub releases.");
+            PostMessageW(target, WM_APP_UPD_CHECK_DONE, 0, reinterpret_cast<LPARAM>(msg));
+            return;
           }
-          PostMessageW(target, WM_APP_UPD_INSTALL_DONE, ok ? 1 : 0, reinterpret_cast<LPARAM>(msg));
+          if (g_state) g_state->pending_update = info;
+          bool should_install = (info.asset_name[0] != '\0') &&
+                                (info.update_available || req_tag != "latest");
+          if (!should_install) {
+            char buf[256];
+            std::snprintf(buf, sizeof(buf), "Up to date: v%s (latest: v%s)", info.current, info.latest);
+            std::string *msg = new std::string(buf);
+            PostMessageW(target, WM_APP_UPD_CHECK_DONE, 1, reinterpret_cast<LPARAM>(msg));
+            return;
+          }
+          char pbuf[256];
+          std::snprintf(pbuf, sizeof(pbuf), "Downloading v%s & verifying SHA-256...", info.latest);
+          PostMessageW(target, WM_APP_UPD_INSTALL_DONE, 0, reinterpret_cast<LPARAM>(new std::string(pbuf)));
+          err[0] = '\0';
+          bool iok = nflow_updater_install(&info, err, sizeof(err));
+          std::string *final_msg = new std::string();
+          if (iok) {
+            *final_msg = err[0] ? std::string(err) : (std::string("Verified & launched: ") + info.asset_name);
+          } else {
+            *final_msg = err[0] ? (std::string("Update failed: ") + err) : std::string("Update failed.");
+          }
+          PostMessageW(target, WM_APP_UPD_CHECK_DONE, iok ? 1 : 0, reinterpret_cast<LPARAM>(final_msg));
         }).detach();
       } else if (id == ID_BTN_THEME) {
         g_state->dark = !g_state->dark;
