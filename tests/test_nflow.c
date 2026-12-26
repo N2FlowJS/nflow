@@ -373,6 +373,7 @@ static void test_control_plane_and_fallback(void) {
   nflow_config_t cfg;
   nflow_config_init_default(&cfg);
   cfg.listen_port = 18801;
+  cfg.nbase_port = 18899; /* guaranteed offline port even if local nbased runs on 1307 */
   snprintf(cfg.providers[0].name, sizeof(cfg.providers[0].name), "primary-bad");
   cfg.providers[0].port = bad_port;
   snprintf(cfg.providers[0].api_key, sizeof(cfg.providers[0].api_key), "sk-verysecret999");

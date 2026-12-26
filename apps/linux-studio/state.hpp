@@ -31,6 +31,9 @@ struct State {
   GtkWidget *theme_btn = nullptr;
   GtkWidget *status_label = nullptr;
   GtkWidget *conn_badge = nullptr;
+  GtkWidget *gw_btn = nullptr;
+  GPid gw_pid = 0;
+  bool gw_online = false;
 
   /* Overview widgets */
   GtkWidget *kpi_reqs = nullptr;

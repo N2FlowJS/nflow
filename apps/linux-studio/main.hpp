@@ -4,6 +4,7 @@
 #ifndef _WIN32
 
 #include <gtk/gtk.h>
+#include <csignal>
 #include <atomic>
 #include <cstdio>
 #include <cstdlib>
@@ -21,12 +22,16 @@ inline void refresh_overview(State &s) {
   std::string stats = s.http_call("GET", "/api/stats", "", &code);
   std::string hf = s.http_call("GET", "/api/health/full");
   if (code != 200 || stats.empty()) {
+    s.gw_online = false;
     gtk_label_set_text(GTK_LABEL(s.conn_badge), "OFFLINE");
-    set_text_view(s.ov_detail, "Cannot reach nflowd at " + s.url + "\nStart with: nflowd --port 8787");
+    if (s.gw_btn) gtk_button_set_label(GTK_BUTTON(s.gw_btn), "Start Gateway");
+    set_text_view(s.ov_detail, "Cannot reach nflowd at " + s.url + "\nClick 'Start Gateway' or run: nflowd --port 8787");
     s.set_status("Disconnected from " + s.url);
     return;
   }
+  s.gw_online = true;
   gtk_label_set_text(GTK_LABEL(s.conn_badge), "GATEWAY RUNNING");
+  if (s.gw_btn) gtk_button_set_label(GTK_BUTTON(s.gw_btn), s.gw_pid > 0 ? "Stop Gateway" : "Gateway Active");
   int64_t reqs = 0, exact = 0, sem = 0, rlim = 0;
   double hit = 0.0, avg = 0.0, p95 = 0.0, spend = 0.0, budget = 0.0;
   nflow_json_get_i64(stats.c_str(), "total_requests", &reqs);
@@ -242,6 +247,75 @@ inline void on_toggle_theme(GtkButton *, gpointer data) {
 inline void on_open_web(GtkButton *, gpointer data) {
   State *s = static_cast<State *>(data);
   gtk_show_uri_on_window(GTK_WINDOW(s->window), s->url.c_str(), GDK_CURRENT_TIME, nullptr);
+}
+
+inline void on_toggle_gateway(GtkButton *, gpointer data) {
+  State *s = static_cast<State *>(data);
+  if (s->gw_pid > 0) {
+    ::kill(static_cast<pid_t>(s->gw_pid), SIGTERM);
+    g_spawn_close_pid(s->gw_pid);
+    s->gw_pid = 0;
+    s->gw_online = false;
+    s->set_status("Stopped nflowd gateway.");
+    g_timeout_add(450, [](gpointer p) -> gboolean {
+      refresh_all(*static_cast<State *>(p));
+      return G_SOURCE_REMOVE;
+    }, s);
+    return;
+  }
+  if (s->gw_online) {
+    s->set_status("nflowd is running externally on " + s->url + ".");
+    return;
+  }
+  const char *home = std::getenv("HOME");
+  std::string data_dir = home ? (std::string(home) + "/.local/share/nflow/data") : "./nflow-data";
+  if (home) {
+    mkdir((std::string(home) + "/.local").c_str(), 0755);
+    mkdir((std::string(home) + "/.local/share").c_str(), 0755);
+    mkdir((std::string(home) + "/.local/share/nflow").c_str(), 0755);
+  }
+  mkdir(data_dir.c_str(), 0755);
+
+  std::string bin = "nflowd";
+  char exe[1024] = {0};
+  ssize_t n = readlink("/proc/self/exe", exe, sizeof(exe) - 1U);
+  if (n > 0) {
+    exe[n] = '\0';
+    std::string exepath(exe);
+    size_t slash = exepath.find_last_of('/');
+    if (slash != std::string::npos) {
+      std::string cand = exepath.substr(0, slash) + "/nflowd";
+      if (access(cand.c_str(), X_OK) == 0) bin = cand;
+    }
+  }
+  std::string port_s = std::to_string(s->port);
+  std::string cfg_p = data_dir + "/providers.conf";
+  std::string prm_p = data_dir + "/prompts.tsv";
+  std::string trc_p = data_dir + "/traces.jsonl";
+  char *argv[] = {
+      const_cast<char *>(bin.c_str()),
+      const_cast<char *>("--port"), const_cast<char *>(port_s.c_str()),
+      const_cast<char *>("--config"), const_cast<char *>(cfg_p.c_str()),
+      const_cast<char *>("--prompts-file"), const_cast<char *>(prm_p.c_str()),
+      const_cast<char *>("--trace-log"), const_cast<char *>(trc_p.c_str()),
+      const_cast<char *>("--nbase-url"), const_cast<char *>("http://127.0.0.1:1307"),
+      nullptr};
+  GPid pid = 0;
+  GError *err = nullptr;
+  if (g_spawn_async(nullptr, argv, nullptr,
+                    static_cast<GSpawnFlags>(G_SPAWN_SEARCH_PATH | G_SPAWN_DO_NOT_REAP_CHILD),
+                    nullptr, nullptr, &pid, &err)) {
+    s->gw_pid = pid;
+    s->set_status("Starting nflowd on " + s->url + "...");
+    g_timeout_add(650, [](gpointer p) -> gboolean {
+      refresh_all(*static_cast<State *>(p));
+      return G_SOURCE_REMOVE;
+    }, s);
+  } else {
+    std::string msg = err ? err->message : "failed to spawn nflowd";
+    if (err) g_error_free(err);
+    s->set_status("Cannot start nflowd: " + msg);
+  }
 }
 
 inline void on_refresh_all(GtkButton *, gpointer data) {
@@ -554,6 +628,10 @@ inline int run_studio(int argc, char **argv) {
   gtk_widget_set_valign(s.conn_badge, GTK_ALIGN_CENTER);
   ui::add_class(s.conn_badge, "nb-badge");
   gtk_box_pack_start(GTK_BOX(hdr), s.conn_badge, FALSE, FALSE, 6);
+
+  s.gw_btn = gtk_button_new_with_label("Start Gateway");
+  g_signal_connect(s.gw_btn, "clicked", G_CALLBACK(on_toggle_gateway), &s);
+  gtk_box_pack_start(GTK_BOX(hdr), s.gw_btn, FALSE, FALSE, 0);
 
   GtkWidget *open_btn = gtk_button_new_with_label("Open Web UI");
   ui::add_class(open_btn, "nb-btn-primary");
