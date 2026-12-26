@@ -1,0 +1,81 @@
+{
+  "name": "nflow-copilot",
+  "displayName": "nflow for GitHub Copilot",
+  "description": "Connect GitHub Copilot (Agent Mode MCP & @nflow Chat) to your pure C11 nflow AI Gateway, Semantic Cache & Eval Control Plane.",
+  "version": "2.2.3",
+  "publisher": "N2FlowJS",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/N2FlowJS/nflow.git"
+  },
+  "engines": {
+    "vscode": "^1.99.0"
+  },
+  "categories": [
+    "AI",
+    "Chat",
+    "Debuggers"
+  ],
+  "keywords": [
+    "nflow",
+    "mcp",
+    "copilot",
+    "gateway",
+    "llm",
+    "cache",
+    "evals"
+  ],
+  "main": "./extension.js",
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "contributes": {
+    "mcpServerDefinitionProviders": [
+      {
+        "id": "nflow.mcp",
+        "label": "nflow MCP Server"
+      }
+    ],
+    "chatParticipants": [
+      {
+        "id": "nflow.chat",
+        "name": "nflow",
+        "fullName": "nflow AI Gateway",
+        "description": "Inspect nflow gateway health, stats, providers, and recent traces from Copilot Chat.",
+        "isSticky": true,
+        "commands": [
+          { "name": "health", "description": "Check nflowd readiness and health" },
+          { "name": "stats", "description": "Show requests, cache hit rate, and token stats" },
+          { "name": "providers", "description": "List upstream providers and circuit breaker state" },
+          { "name": "traces", "description": "Show recent request traces" }
+        ]
+      }
+    ],
+    "commands": [
+      { "command": "nflow.openStudio", "title": "nflow: Open Control Plane in Browser" },
+      { "command": "nflow.health", "title": "nflow: Check Gateway Health" },
+      { "command": "nflow.copyMcpConfig", "title": "nflow: Copy mcp.json Snippet" }
+    ],
+    "configuration": {
+      "title": "nflow",
+      "properties": {
+        "nflow.url": {
+          "type": "string",
+          "default": "http://127.0.0.1:8787",
+          "description": "Base URL of your running nflowd gateway."
+        },
+        "nflow.apiKey": {
+          "type": "string",
+          "default": "",
+          "description": "Optional Bearer API key for authenticated nflowd instances."
+        },
+        "nflow.mcpCommand": {
+          "type": "string",
+          "default": "nflow-mcp",
+          "description": "Path or command name of the pure C11 nflow-mcp stdio server binary."
+        }
+      }
+    }
+  }
+}
