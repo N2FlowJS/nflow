@@ -300,6 +300,7 @@ static void test_sse_streaming_proxy(void);
 static void test_m3_redact_storage_and_compare(void);
 static void test_nbase_trace_search(void);
 static void test_health_full_and_reset_circuit(void);
+static void test_config_save_load_https(void);
 
 int main(void) {
   printf("nflow v%s C11 test suite\n", NFLOW_VERSION_STR);
@@ -317,6 +318,7 @@ int main(void) {
   RUN_TEST(test_m3_redact_storage_and_compare);
   RUN_TEST(test_nbase_trace_search);
   RUN_TEST(test_health_full_and_reset_circuit);
+  RUN_TEST(test_config_save_load_https);
   printf("Summary: %d passed, 0 failed\n", g_pass);
   return 0;
 }
@@ -790,4 +792,35 @@ static void test_health_full_and_reset_circuit(void) {
   nflow_gateway_stop(gw);
   nflow_thread_join(gt);
   nflow_gateway_destroy(gw);
+}
+
+static void test_config_save_load_https(void) {
+  const char *path = "/tmp/test_nflow_https_providers.conf";
+  nflow_config_t cfg;
+  nflow_config_init_default(&cfg);
+  nflow_provider_t tls_p;
+  memset(&tls_p, 0, sizeof(tls_p));
+  snprintf(tls_p.name, sizeof(tls_p.name), "openai-tls");
+  snprintf(tls_p.model_prefix, sizeof(tls_p.model_prefix), "gpt-");
+  snprintf(tls_p.host, sizeof(tls_p.host), "api.openai.com");
+  tls_p.port = 443;
+  snprintf(tls_p.base_path, sizeof(tls_p.base_path), "/v1");
+  tls_p.use_tls = true;
+  CHECK(nflow_config_add_provider(&cfg, &tls_p) == NFLOW_OK);
+  CHECK(nflow_config_save_file(&cfg, path) == NFLOW_OK);
+
+  nflow_config_t loaded;
+  nflow_config_init_default(&loaded);
+  CHECK(nflow_config_load_file(&loaded, path) == NFLOW_OK);
+  CHECK(strcmp(loaded.providers_file, path) == 0);
+  bool found_tls = false;
+  for (size_t i = 0; i < loaded.provider_count; i++) {
+    if (strcmp(loaded.providers[i].name, "openai-tls") == 0) {
+      CHECK(loaded.providers[i].use_tls == true);
+      CHECK(loaded.providers[i].port == 443);
+      found_tls = true;
+    }
+  }
+  CHECK(found_tls);
+  remove(path);
 }

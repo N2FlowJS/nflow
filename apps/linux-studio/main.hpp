@@ -302,9 +302,18 @@ inline void on_add_provider(GtkButton *, gpointer data) {
   const char *u = gtk_entry_get_text(GTK_ENTRY(s->prov_url));
   const char *k = gtk_entry_get_text(GTK_ENTRY(s->prov_key));
   if (!n || !n[0] || !u || !u[0]) return;
-  std::string body = std::string("{\"name\":\"") + n + "\",\"model_prefix\":\"" + p +
-                     "\",\"url\":\"" + u + "\",\"api_key\":\"" + k + "\"}";
+  char en[128], ep[128], eu[512], ek[512];
+  nflow_json_escape(n, en, sizeof(en));
+  nflow_json_escape(p ? p : "", ep, sizeof(ep));
+  nflow_json_escape(u, eu, sizeof(eu));
+  nflow_json_escape(k ? k : "", ek, sizeof(ek));
+  std::string body = std::string("{\"name\":\"") + en + "\",\"model_prefix\":\"" + ep +
+                     "\",\"url\":\"" + eu + "\",\"api_key\":\"" + ek + "\"}";
   s->http_call("POST", "/api/providers", body);
+  gtk_entry_set_text(GTK_ENTRY(s->prov_name), "");
+  gtk_entry_set_text(GTK_ENTRY(s->prov_prefix), "");
+  gtk_entry_set_text(GTK_ENTRY(s->prov_url), "");
+  gtk_entry_set_text(GTK_ENTRY(s->prov_key), "");
   refresh_providers(*s);
   s->set_status(std::string("Added provider: ") + n);
 }
