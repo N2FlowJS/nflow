@@ -493,9 +493,10 @@ inline void on_save_prompt(GtkButton *, gpointer data) {
   const char *n = gtk_entry_get_text(GTK_ENTRY(s->prompt_name));
   const char *sys = gtk_entry_get_text(GTK_ENTRY(s->prompt_sys));
   if (!n || !n[0]) return;
-  char esys[1024];
+  char en[128], esys[1024];
+  nflow_json_escape(n, en, sizeof(en));
   nflow_json_escape(sys ? sys : "", esys, sizeof(esys));
-  std::string body = std::string("{\"name\":\"") + n + "\",\"system\":\"" + esys + "\"}";
+  std::string body = std::string("{\"name\":\"") + en + "\",\"system\":\"" + esys + "\"}";
   s->http_call("POST", "/api/prompts", body);
   refresh_prompts(*s);
   s->set_status(std::string("Saved prompt version: ") + n);
@@ -506,11 +507,12 @@ inline void on_run_eval(GtkButton *, gpointer data) {
   const char *m = gtk_entry_get_text(GTK_ENTRY(s->eval_model));
   const char *in = gtk_entry_get_text(GTK_ENTRY(s->eval_input));
   const char *ex = gtk_entry_get_text(GTK_ENTRY(s->eval_expect));
-  char ein[1024], eex[512];
+  char em[128], ein[1024], eex[512];
+  nflow_json_escape(m && m[0] ? m : "default", em, sizeof(em));
   nflow_json_escape(in ? in : "", ein, sizeof(ein));
   nflow_json_escape(ex ? ex : "", eex, sizeof(eex));
-  std::string body = std::string("{\"case_id\":\"gtk-studio\",\"model\":\"") +
-                     (m && m[0] ? m : "default") + "\",\"input\":\"" + ein +
+  std::string body = std::string("{\"case_id\":\"gtk-studio\",\"model\":\"") + em +
+                     "\",\"input\":\"" + ein +
                      "\",\"expected_contains\":\"" + eex + "\"}";
   std::string res = s->http_call("POST", "/api/evals/run", body);
   set_text_view(s->eval_out, res.empty() ? "No response from /api/evals/run" : pretty_json(res));
