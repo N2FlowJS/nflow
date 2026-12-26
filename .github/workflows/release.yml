@@ -64,7 +64,7 @@ jobs:
         shell: pwsh
         run: |
           $ver = "$env:GITHUB_REF_NAME" -replace '^v',''
-          if ($ver -eq "main" -or -not $ver) { $ver = "2.2.0" }
+          if ($ver -eq "main" -or -not $ver) { $ver = "2.2.1" }
           Compress-Archive -Path win64-stage\* -DestinationPath "dist-win64\nflow-$ver-windows-x64.zip" -Force
           $makensis = "C:\Program Files (x86)\NSIS\makensis.exe"
           & $makensis "/DVERSION=$ver" "/DSTAGEDIR=$(pwd)\win64-stage" "/DOUTFILE=$(pwd)\dist-win64\nflow-$ver-windows-x64-setup.exe" packaging\windows\nflow.nsi
