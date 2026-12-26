@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(nflow VERSION 2.2.4 LANGUAGES C CXX)
+project(nflow VERSION 2.2.5 LANGUAGES C CXX)
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)

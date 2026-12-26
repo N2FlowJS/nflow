@@ -1,6 +1,6 @@
 ; NSIS installer script for nflow (Windows x86_64)
 ; Build:
-;   makensis /DVERSION=2.2.4 /DSTAGEDIR=win64-stage /DOUTFILE=nflow-v2.2.4-windows-x64-setup.exe packaging\windows\nflow.nsi
+;   makensis /DVERSION=2.2.5 /DSTAGEDIR=win64-stage /DOUTFILE=nflow-v2.2.5-windows-x64-setup.exe packaging\windows\nflow.nsi
 
 !include "MUI2.nsh"
 !include "LogicLib.nsh"
@@ -8,7 +8,7 @@
 !include "WinMessages.nsh"
 
 !ifndef VERSION
-  !define VERSION "2.2.4"
+  !define VERSION "2.2.5"
 !endif
 !ifndef STAGEDIR
   !define STAGEDIR "win64-stage"
@@ -20,9 +20,9 @@
 Name "nflow ${VERSION}"
 OutFile "${OUTFILE}"
 Unicode True
-RequestExecutionLevel user
-InstallDir "$LOCALAPPDATA\nflow"
-InstallDirRegKey HKCU "Software\nflow" "InstallDir"
+RequestExecutionLevel admin
+InstallDir "$PROGRAMFILES64\nflow"
+InstallDirRegKey HKLM "Software\nflow" "InstallDir"
 
 VIProductVersion "${VERSION}.0"
 VIAddVersionKey "ProductName" "nflow"
@@ -50,10 +50,11 @@ VIAddVersionKey "ProductVersion" "${VERSION}"
 
 !insertmacro MUI_LANGUAGE "English"
 
-Section "nflow (Gateway, CLI & MCP Server)" SecMain
+Section "nflow (Gateway Service, Studio, CLI & MCP)" SecMain
   SectionIn RO
 
   nsExec::ExecToLog 'taskkill /IM nflow-studio.exe /F'
+  nsExec::ExecToLog '"$INSTDIR\bin\nflowd.exe" --uninstall-service'
   nsExec::ExecToLog 'taskkill /IM nflowd.exe /F'
 
   SetOutPath "$INSTDIR"
@@ -81,20 +82,20 @@ Section "nflow (Gateway, CLI & MCP Server)" SecMain
     FileClose $4
   ${EndIf}
 
-  WriteRegStr HKCU "Software\nflow" "InstallDir" "$INSTDIR"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "nflow" '$\"$INSTDIR\bin\nflowd.exe$\" --port 8787 --nbase-url http://127.0.0.1:1307'
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\nflow" "DisplayName" "nflow ${VERSION}"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\nflow" "DisplayVersion" "${VERSION}"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\nflow" "Publisher" "N2FlowJS"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\nflow" "InstallLocation" "$INSTDIR"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\nflow" "DisplayIcon" "$INSTDIR\share\nflow\nflow.ico"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\nflow" "UninstallString" "$\"$INSTDIR\uninstall.exe$\""
-  WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\nflow" "NoModify" 1
-  WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\nflow" "NoRepair" 1
+  WriteRegStr HKLM "Software\nflow" "InstallDir" "$INSTDIR"
+  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "nflow"
+  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\nflow" "DisplayName" "nflow ${VERSION}"
+  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\nflow" "DisplayVersion" "${VERSION}"
+  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\nflow" "Publisher" "N2FlowJS"
+  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\nflow" "InstallLocation" "$INSTDIR"
+  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\nflow" "DisplayIcon" "$INSTDIR\share\nflow\nflow.ico"
+  WriteRegStr HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\nflow" "UninstallString" "$\"$INSTDIR\uninstall.exe$\""
+  WriteRegDWORD HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\nflow" "NoModify" 1
+  WriteRegDWORD HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\nflow" "NoRepair" 1
 
   ${GetSize} "$INSTDIR" "/S=0K" $0 $1 $2
   IntFmt $0 "0x%08X" $0
-  WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\nflow" "EstimatedSize" "$0"
+  WriteRegDWORD HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\nflow" "EstimatedSize" "$0"
 
   WriteUninstaller "$INSTDIR\uninstall.exe"
 
@@ -116,12 +117,13 @@ Section "nflow (Gateway, CLI & MCP Server)" SecMain
   ${EndIf}
   SendMessage ${HWND_BROADCAST} ${WM_SETTINGCHANGE} 0 "STR:Environment" /TIMEOUT=5000
 
-  ; Start nflowd background gateway
-  Exec '$\"$INSTDIR\bin\nflowd.exe$\" --port 8787 --nbase-url http://127.0.0.1:1307'
+  ; Install & start nflowd as a real Windows Service (no console window, auto-start)
+  nsExec::ExecToLog '"$INSTDIR\bin\nflowd.exe" --install-service --port 8787 --config "$INSTDIR\providers.conf" --nbase-url http://127.0.0.1:1307'
 SectionEnd
 
 Section "Uninstall"
   nsExec::ExecToLog 'taskkill /IM nflow-studio.exe /F'
+  nsExec::ExecToLog '"$INSTDIR\bin\nflowd.exe" --uninstall-service'
   nsExec::ExecToLog 'taskkill /IM nflowd.exe /F'
   DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "nflow"
 
@@ -139,6 +141,6 @@ Section "Uninstall"
   Delete "$INSTDIR\uninstall.exe"
   RMDir "$INSTDIR"
 
-  DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\nflow"
-  DeleteRegKey HKCU "Software\nflow"
+  DeleteRegKey HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\nflow"
+  DeleteRegKey HKLM "Software\nflow"
 SectionEnd
