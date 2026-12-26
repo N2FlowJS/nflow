@@ -204,23 +204,41 @@ static inline bool nflow_upd_find_asset(const char *json, const char *suffix, ch
   return false;
 }
 
-static inline bool nflow_updater_check(nflow_update_info_t *out, char *err_buf, size_t err_cap) {
+static inline bool nflow_updater_check_tag(const char *repo, const char *req_tag,
+                                           nflow_update_info_t *out, char *err_buf, size_t err_cap) {
   memset(out, 0, sizeof(*out));
   snprintf(out->current, sizeof(out->current), "%s", NFLOW_VERSION_STR);
+  const char *r = (repo && repo[0] != '\0') ? repo : NFLOW_UPDATE_DEFAULT_REPO;
+  const char *t = (req_tag && req_tag[0] != '\0') ? req_tag : "latest";
+  bool is_latest = (strcmp(t, "latest") == 0);
+
+  char api_url[512];
+  if (is_latest) {
+    snprintf(api_url, sizeof(api_url), "https://api.github.com/repos/%s/releases/latest", r);
+  } else {
+    for (const char *p = t; *p != '\0'; p++) {
+      unsigned char ch = (unsigned char)*p;
+      if (!(isalnum(ch) || ch == '.' || ch == '_' || ch == '-')) {
+        if (err_buf && err_cap) snprintf(err_buf, err_cap, "invalid release tag");
+        return false;
+      }
+    }
+    snprintf(api_url, sizeof(api_url), "https://api.github.com/repos/%s/releases/tags/%s", r, t);
+  }
 
   char *raw = NULL;
   size_t raw_len = 0;
 #ifdef _WIN32
-  const char *api_url = "https://api.github.com/repos/" NFLOW_UPDATE_DEFAULT_REPO "/releases/latest";
   if (!nflow_upd_winhttp_get(api_url, NULL, &raw, &raw_len) || !raw) {
     if (err_buf && err_cap) snprintf(err_buf, err_cap, "WinHTTP failed to fetch GitHub release");
     return false;
   }
 #else
-  FILE *fp = popen(
-      "curl -sfL --max-time 10 -H 'Accept: application/vnd.github+json' "
-      "-H 'User-Agent: nflow-updater/1.0' "
-      "'https://api.github.com/repos/" NFLOW_UPDATE_DEFAULT_REPO "/releases/latest'", "r");
+  char cmd[768];
+  snprintf(cmd, sizeof(cmd),
+           "curl -sfL --max-time 10 -H 'Accept: application/vnd.github+json' "
+           "-H 'User-Agent: nflow-updater/1.0' '%s'", api_url);
+  FILE *fp = popen(cmd, "r");
   if (!fp) {
     if (err_buf && err_cap) snprintf(err_buf, err_cap, "failed to invoke curl");
     return false;
@@ -247,7 +265,7 @@ static inline bool nflow_updater_check(nflow_update_info_t *out, char *err_buf, 
   const char *ver = (tag[0] == 'v' || tag[0] == 'V') ? (tag + 1) : tag;
   snprintf(out->latest, sizeof(out->latest), "%s", ver);
   snprintf(out->release_url, sizeof(out->release_url),
-           "https://github.com/" NFLOW_UPDATE_DEFAULT_REPO "/releases/tag/%s", tag);
+           "https://github.com/%s/releases/tag/%s", r, tag);
   out->update_available = (nflow_upd_cmp_semver(out->latest, out->current) > 0);
 
   (void)nflow_upd_find_asset(raw, "SHA256SUMS.txt", NULL, 0, out->checksums_url, sizeof(out->checksums_url));
@@ -264,6 +282,10 @@ static inline bool nflow_updater_check(nflow_update_info_t *out, char *err_buf, 
 #endif
   free(raw);
   return true;
+}
+
+static inline bool nflow_updater_check(nflow_update_info_t *out, char *err_buf, size_t err_cap) {
+  return nflow_updater_check_tag(NFLOW_UPDATE_DEFAULT_REPO, "latest", out, err_buf, err_cap);
 }
 
 static inline bool nflow_updater_download_file(const char *url, const char *dest_path) {

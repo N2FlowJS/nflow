@@ -14,6 +14,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "components/ui.hpp"
@@ -21,9 +22,15 @@
 extern "C" {
 #include "http.h"
 #include "json.h"
+#include "nflow_updater.h"
 }
 
 namespace win_studio {
+
+enum {
+  WM_APP_UPD_CHECK_DONE = WM_APP + 10,
+  WM_APP_UPD_INSTALL_DONE = WM_APP + 11
+};
 
 enum {
   ID_TAB_0 = 200,
@@ -43,6 +50,9 @@ enum {
   ID_BTN_COPY_MCP = 110,
   ID_BTN_RESET_CB = 111,
   ID_BTN_CLEAR_TRACES = 112,
+  ID_BTN_UPD_CHECK = 113,
+  ID_BTN_UPD_DOWNLOAD = 114,
+  ID_EDIT_UPD_TAG = 115,
   ID_TIMER_STATS = 301
 };
 
@@ -80,6 +90,11 @@ struct State {
 
   std::vector<ListItem> current_items;
 
+  nflow_update_info_t pending_update = {};
+  bool has_update_info = false;
+  bool upd_busy = false;
+  std::string upd_status = "Not checked yet.";
+
   HWND hwnd = nullptr;
   HWND tab_btns[5] = {};
   HWND btn_open_web = nullptr;
@@ -91,6 +106,10 @@ struct State {
   HWND btn_copy_mcp = nullptr;
   HWND btn_reset_cb = nullptr;
   HWND btn_clear_traces = nullptr;
+  HWND btn_upd_check = nullptr;
+  HWND btn_upd_download = nullptr;
+  HWND edit_upd_tag = nullptr;
+  HWND lbl_upd_status = nullptr;
   HWND lbl_url = nullptr;
   HWND edit_url = nullptr;
   HWND list_items = nullptr;
@@ -427,7 +446,27 @@ inline void layout_controls(HWND hwnd, int w, int h) {
   const bool is_list_tab = (s->active_tab == 1 || s->active_tab == 2 || s->active_tab == 3);
   const bool is_cfg = (s->active_tab == 4);
 
-  const int card_y = is_ov ? 270 : 178;
+  // Inline GitHub Release Update Card on Overview tab (y=268, h=88)
+  const int upd_y = 268;
+  const int upd_h = 88;
+  if (s->btn_upd_check) {
+    ShowWindow(s->btn_upd_check, is_ov ? SW_SHOW : SW_HIDE);
+    MoveWindow(s->btn_upd_check, 22 + cw - 246, upd_y + 10, 110, 26, TRUE);
+  }
+  if (s->btn_upd_download) {
+    ShowWindow(s->btn_upd_download, is_ov ? SW_SHOW : SW_HIDE);
+    MoveWindow(s->btn_upd_download, 22 + cw - 128, upd_y + 10, 114, 26, TRUE);
+  }
+  if (s->edit_upd_tag) {
+    ShowWindow(s->edit_upd_tag, is_ov ? SW_SHOW : SW_HIDE);
+    MoveWindow(s->edit_upd_tag, 38, upd_y + 46, 150, 26, TRUE);
+  }
+  if (s->lbl_upd_status) {
+    ShowWindow(s->lbl_upd_status, is_ov ? SW_SHOW : SW_HIDE);
+    MoveWindow(s->lbl_upd_status, 200, upd_y + 50, cw - 196 > 120 ? cw - 196 : 120, 22, TRUE);
+  }
+
+  const int card_y = is_ov ? (upd_y + upd_h + 12) : 178;
   const int card_h = (h - 40) - card_y;
 
   // Config bar
@@ -585,9 +624,16 @@ inline void paint_main(HWND hwnd) {
     paint_kpi_card(hdc, 22 + 1 * (kw + gap), 178, kw, 76, "CACHE HIT", s.kpi_cache_hit.c_str(), s.theme);
     paint_kpi_card(hdc, 22 + 2 * (kw + gap), 178, kw, 76, "TOKENS", s.kpi_tokens.c_str(), s.theme);
     paint_kpi_card(hdc, 22 + 3 * (kw + gap), 178, kw, 76, "PROVIDERS", s.kpi_providers.c_str(), s.theme);
-    ui::draw_card(hdc, 22, 270, cw, (cli.bottom - 40) - 270, s.theme);
+    // Inline GitHub Release Update Card (matching nbase Studio Overview)
+    ui::draw_card(hdc, 22, 268, cw, 88, s.theme);
+    SelectObject(hdc, s.theme.font_bold);
+    SetTextColor(hdc, s.theme.muted);
+    RECT ruh = {38, 281, 22 + cw - 256, 301};
+    DrawTextA(hdc, "GITHUB RELEASE UPDATES (SHA-256 VERIFIED)", -1, &ruh,
+              DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+    ui::draw_card(hdc, 22, 368, cw, (cli.bottom - 40) - 368, s.theme);
   } else if (s.active_tab == 1 || s.active_tab == 2 || s.active_tab == 3) {
-    const int list_w = (s.active_tab == 1) ? ((cw * 2) / 5) : (cw / 3);
+    const int list_w = (s.active_tab == 1) ? ((cw * 54) / 100) : ((cw * 40) / 100);
     const int detail_x = 22 + list_w + 14;
     const int detail_w = cw - list_w - 14;
     ui::draw_card(hdc, 22, 178, list_w, (cli.bottom - 40) - 178, s.theme);
@@ -648,6 +694,17 @@ inline LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
       s->btn_copy_mcp = ui::make_button(hwnd, hinst, ID_BTN_COPY_MCP, "Copy MCP", 0, 0, 110, 28, s->theme.font_ui, BS_OWNERDRAW);
       s->btn_reset_cb = ui::make_button(hwnd, hinst, ID_BTN_RESET_CB, "Reset Circuit Breaker", 0, 0, 160, 28, s->theme.font_bold, BS_OWNERDRAW);
       s->btn_clear_traces = ui::make_button(hwnd, hinst, ID_BTN_CLEAR_TRACES, "Clear Traces", 0, 0, 160, 28, s->theme.font_ui, BS_OWNERDRAW);
+
+      s->btn_upd_check = ui::make_button(hwnd, hinst, ID_BTN_UPD_CHECK, "Check Update", 0, 0, 110, 26, s->theme.font_ui, BS_OWNERDRAW);
+      s->btn_upd_download = ui::make_button(hwnd, hinst, ID_BTN_UPD_DOWNLOAD, "Download Update", 0, 0, 114, 26, s->theme.font_bold, BS_OWNERDRAW | WS_DISABLED);
+      s->edit_upd_tag = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"latest",
+                                        WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL,
+                                        0, 0, 150, 26, hwnd, (HMENU)ID_EDIT_UPD_TAG, hinst, nullptr);
+      SendMessageW(s->edit_upd_tag, WM_SETFONT, (WPARAM)s->theme.font_mono, TRUE);
+      s->lbl_upd_status = CreateWindowExW(0, L"STATIC", L"Not checked yet.",
+                                          WS_CHILD | WS_VISIBLE | SS_LEFT | SS_ENDELLIPSIS,
+                                          0, 0, 420, 22, hwnd, nullptr, hinst, nullptr);
+      SendMessageW(s->lbl_upd_status, WM_SETFONT, (WPARAM)s->theme.font_ui, TRUE);
 
       s->list_items = CreateWindowExW(0, L"LISTBOX", L"",
                                       WS_CHILD | WS_VSCROLL | LBS_NOTIFY | LBS_NOINTEGRALHEIGHT |
@@ -810,9 +867,41 @@ inline LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
       const bool is_primary =
           (dis->CtlID == ID_BTN_OPEN_WEB ||
            dis->CtlID == ID_BTN_APPLY_URL ||
+           dis->CtlID == ID_BTN_UPD_DOWNLOAD ||
            (is_tab && static_cast<int>(dis->CtlID - ID_TAB_0) == g_state->active_tab));
       ui::draw_owner_button(dis, is_primary, g_state->theme);
       return TRUE;
+    }
+    case WM_APP_UPD_CHECK_DONE: {
+      if (!g_state) break;
+      std::string *res = reinterpret_cast<std::string *>(lp);
+      g_state->upd_busy = false;
+      if (g_state->btn_upd_check) EnableWindow(g_state->btn_upd_check, TRUE);
+      g_state->has_update_info = (wp != 0 && g_state->pending_update.asset_name[0] != '\0');
+      if (g_state->btn_upd_download) EnableWindow(g_state->btn_upd_download, g_state->has_update_info ? TRUE : FALSE);
+      if (res) {
+        g_state->upd_status = *res;
+        g_state->status_msg = *res;
+        if (g_state->lbl_upd_status) SetWindowTextA(g_state->lbl_upd_status, res->c_str());
+        delete res;
+      }
+      InvalidateRect(hwnd, nullptr, FALSE);
+      return 0;
+    }
+    case WM_APP_UPD_INSTALL_DONE: {
+      if (!g_state) break;
+      std::string *res = reinterpret_cast<std::string *>(lp);
+      g_state->upd_busy = false;
+      if (g_state->btn_upd_check) EnableWindow(g_state->btn_upd_check, TRUE);
+      if (g_state->btn_upd_download) EnableWindow(g_state->btn_upd_download, g_state->has_update_info ? TRUE : FALSE);
+      if (res) {
+        g_state->upd_status = *res;
+        g_state->status_msg = *res;
+        if (g_state->lbl_upd_status) SetWindowTextA(g_state->lbl_upd_status, res->c_str());
+        delete res;
+      }
+      InvalidateRect(hwnd, nullptr, FALSE);
+      return 0;
     }
     case WM_TIMER:
       if (wp == ID_TIMER_STATS && g_state && g_state->active_tab == 0) {
@@ -868,69 +957,63 @@ inline LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                                  nullptr, nullptr, "application/json", "{}", 2, 3000, &res);
         nflow_http_response_free(&res);
         g_state->refresh();
-      } else if (id == ID_BTN_CHECK_UPDATE) {
-        std::string body = g_state->http_get("/api/admin/update");
-        char latest[64] = {0}, url[256] = {0};
-        nflow_json_get_string(body.c_str(), "latest", latest, sizeof(latest));
-        nflow_json_get_string(body.c_str(), "url", url, sizeof(url));
-        if (latest[0] == '\0') {
-          MessageBoxW(hwnd, L"Could not check GitHub Releases.\nEnsure nflowd service is running and online.",
-                      L"nflow Update", MB_OK | MB_ICONWARNING);
-        } else if (body.find("\"update_available\":true") != std::string::npos) {
-          char asset[128] = {0};
-          nflow_json_get_string(body.c_str(), "asset_name", asset, sizeof(asset));
-          std::string msg = std::string("Update available: v" NFLOW_VERSION_STR " -> v") + latest +
-                            (asset[0] ? (std::string("\nAsset: ") + asset) : "") +
-                            "\n\nDownload and verify SHA-256 of the installer into your Downloads folder?\n"
-                            "You can run setup from there after verification completes.";
-          std::wstring wmsg(msg.begin(), msg.end());
-          if (MessageBoxW(hwnd, wmsg.c_str(), L"nflow Update Available", MB_YESNO | MB_ICONINFORMATION) == IDYES) {
-            nflow_http_response_t ir;
-            std::memset(&ir, 0, sizeof(ir));
-            nflow_status_t ist = nflow_http_request(g_state->host.c_str(), g_state->port, "POST", "/api/admin/update",
-                                                    nullptr, nullptr, "application/json", "{}", 2, 120000, &ir);
-            std::string ibody = (ist == NFLOW_OK && ir.body) ? std::string(ir.body, ir.body_len) : "";
-            nflow_http_response_free(&ir);
-            if (ibody.find("\"success\":true") != std::string::npos) {
-              char saved_path[512] = {0};
-              char imsg[640] = {0};
-              nflow_json_get_string(ibody.c_str(), "saved_path", saved_path, sizeof(saved_path));
-              nflow_json_get_string(ibody.c_str(), "message", imsg, sizeof(imsg));
-              if (saved_path[0] != '\0') {
-                std::string sp(saved_path);
-                std::string ok_msg = std::string("Verified SHA-256 and saved installer to:\n") + sp +
-                                     "\n\nFor Windows security, downloaded installers are not run silently.\n"
-                                     "Open the download folder now to run setup?";
-                std::wstring wok(ok_msg.begin(), ok_msg.end());
-                if (MessageBoxW(hwnd, wok.c_str(), L"nflow Update Downloaded",
-                                MB_YESNO | MB_ICONINFORMATION) == IDYES) {
-                  size_t slash = sp.find_last_of("\\/");
-                  std::string folder = (slash != std::string::npos) ? sp.substr(0, slash) : sp;
-                  ShellExecuteA(hwnd, "open", folder.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
-                }
-              } else {
-                std::string ok_msg = imsg[0] ? std::string(imsg)
-                                             : std::string("Verified SHA-256 and applied update.");
-                std::wstring wok(ok_msg.begin(), ok_msg.end());
-                MessageBoxW(hwnd, wok.c_str(), L"nflow Update Complete", MB_OK | MB_ICONINFORMATION);
-              }
-            } else {
-              char ierr[512] = {0};
-              nflow_json_get_string(ibody.c_str(), "error", ierr, sizeof(ierr));
-              if (ierr[0] != '\0') {
-                std::string emsg = std::string("Update failed:\n") + ierr;
-                std::wstring werr(emsg.begin(), emsg.end());
-                MessageBoxW(hwnd, werr.c_str(), L"nflow Update Error", MB_OK | MB_ICONERROR);
-              } else if (url[0] != '\0') {
-                ShellExecuteA(hwnd, "open", url, nullptr, nullptr, SW_SHOWNORMAL);
-              }
-            }
-          }
-        } else {
-          std::string msg = std::string("You are up to date (v" NFLOW_VERSION_STR ", latest: v") + latest + ").";
-          std::wstring wmsg(msg.begin(), msg.end());
-          MessageBoxW(hwnd, wmsg.c_str(), L"nflow Up To Date", MB_OK | MB_ICONINFORMATION);
+      } else if (id == ID_BTN_CHECK_UPDATE || id == ID_BTN_UPD_CHECK) {
+        if (g_state->active_tab != 0) switch_tab(0);
+        if (g_state->upd_busy) return 0;
+        char tag[64] = "latest";
+        if (g_state->edit_upd_tag) {
+          GetWindowTextA(g_state->edit_upd_tag, tag, static_cast<int>(sizeof(tag) - 1));
         }
+        std::string req_tag = tag[0] ? std::string(tag) : std::string("latest");
+        g_state->upd_busy = true;
+        g_state->upd_status = "Checking GitHub releases (" + req_tag + ")...";
+        g_state->status_msg = g_state->upd_status;
+        if (g_state->lbl_upd_status) SetWindowTextA(g_state->lbl_upd_status, g_state->upd_status.c_str());
+        if (g_state->btn_upd_check) EnableWindow(g_state->btn_upd_check, FALSE);
+        if (g_state->btn_upd_download) EnableWindow(g_state->btn_upd_download, FALSE);
+        HWND target = hwnd;
+        std::thread([target, req_tag]() {
+          nflow_update_info_t info;
+          char err[256] = {0};
+          bool ok = nflow_updater_check_tag(NFLOW_UPDATE_DEFAULT_REPO, req_tag.c_str(), &info, err, sizeof(err));
+          std::string *msg = new std::string();
+          if (ok && g_state) {
+            g_state->pending_update = info;
+            char buf[384];
+            if (info.update_available) {
+              std::snprintf(buf, sizeof(buf), "Update available: v%s -> v%s (%s)",
+                            info.current, info.latest, info.asset_name);
+            } else {
+              std::snprintf(buf, sizeof(buf), "Current: v%s | Release: v%s (%s)",
+                            info.current, info.latest, info.asset_name[0] ? info.asset_name : "no asset");
+            }
+            *msg = buf;
+          } else {
+            *msg = err[0] ? std::string(err) : std::string("Failed to check GitHub releases.");
+          }
+          PostMessageW(target, WM_APP_UPD_CHECK_DONE, ok ? 1 : 0, reinterpret_cast<LPARAM>(msg));
+        }).detach();
+      } else if (id == ID_BTN_UPD_DOWNLOAD) {
+        if (g_state->upd_busy || !g_state->has_update_info) return 0;
+        g_state->upd_busy = true;
+        g_state->upd_status = std::string("Downloading & verifying SHA-256: ") + g_state->pending_update.asset_name + "...";
+        g_state->status_msg = g_state->upd_status;
+        if (g_state->lbl_upd_status) SetWindowTextA(g_state->lbl_upd_status, g_state->upd_status.c_str());
+        if (g_state->btn_upd_check) EnableWindow(g_state->btn_upd_check, FALSE);
+        if (g_state->btn_upd_download) EnableWindow(g_state->btn_upd_download, FALSE);
+        nflow_update_info_t info_copy = g_state->pending_update;
+        HWND target = hwnd;
+        std::thread([target, info_copy]() {
+          char err[640] = {0};
+          bool ok = nflow_updater_install(&info_copy, err, sizeof(err));
+          std::string *msg = new std::string();
+          if (ok) {
+            *msg = err[0] ? std::string(err) : std::string("Verified SHA-256 and downloaded update.");
+          } else {
+            *msg = err[0] ? (std::string("Download failed: ") + err) : std::string("Download failed.");
+          }
+          PostMessageW(target, WM_APP_UPD_INSTALL_DONE, ok ? 1 : 0, reinterpret_cast<LPARAM>(msg));
+        }).detach();
       } else if (id == ID_BTN_THEME) {
         g_state->dark = !g_state->dark;
         g_state->theme.set_dark(g_state->dark);
