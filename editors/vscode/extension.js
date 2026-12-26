@@ -1,8 +1,77 @@
 "use strict";
 
+const crypto = require("crypto");
 const fs = require("fs");
+const os = require("os");
 const path = require("path");
 const vscode = require("vscode");
+
+const UPDATE_REPO = "N2FlowJS/nflow";
+
+function cmpSemver(a, b) {
+  const pa = String(a).replace(/^v/i, "").split(".").map((n) => parseInt(n, 10) || 0);
+  const pb = String(b).replace(/^v/i, "").split(".").map((n) => parseInt(n, 10) || 0);
+  for (let i = 0; i < 3; i++) {
+    if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) > (pb[i] || 0) ? 1 : -1;
+  }
+  return 0;
+}
+
+async function checkAndPromptUpdate(context, silent) {
+  try {
+    const current = context.extension.packageJSON.version || "0.0.0";
+    const res = await fetch(`https://api.github.com/repos/${UPDATE_REPO}/releases/latest`, {
+      headers: { Accept: "application/vnd.github+json", "User-Agent": "nflow-copilot-updater/1.0" },
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const rel = await res.json();
+    const latest = String(rel.tag_name || "").replace(/^v/i, "");
+    if (!latest || cmpSemver(latest, current) <= 0) {
+      if (!silent) vscode.window.showInformationMessage(`nflow-copilot is up to date (v${current}).`);
+      return;
+    }
+    const assets = Array.isArray(rel.assets) ? rel.assets : [];
+    const vsix = assets.find((a) => typeof a.name === "string" && a.name.endsWith(".vsix"));
+    const sums = assets.find((a) => a.name === "SHA256SUMS.txt");
+    const choice = await vscode.window.showInformationMessage(
+      `nflow-copilot update available: v${current} → v${latest}`,
+      ...(vsix && sums ? ["Install Update"] : []),
+      "Open Release"
+    );
+    if (choice === "Open Release" && rel.html_url) {
+      await vscode.env.openExternal(vscode.Uri.parse(rel.html_url));
+      return;
+    }
+    if (choice !== "Install Update" || !vsix || !sums) return;
+
+    await vscode.window.withProgress(
+      { location: vscode.ProgressLocation.Notification, title: `Updating nflow-copilot to v${latest}...` },
+      async () => {
+        const sumsText = await (await fetch(sums.browser_download_url)).text();
+        const line = sumsText.split(/\r?\n/).find((l) => l.trim().endsWith(vsix.name));
+        const expected = line ? line.trim().split(/\s+/)[0].toLowerCase() : "";
+        if (!/^[0-9a-f]{64}$/.test(expected)) throw new Error("SHA-256 entry not found in SHA256SUMS.txt");
+
+        const buf = Buffer.from(await (await fetch(vsix.browser_download_url)).arrayBuffer());
+        const actual = crypto.createHash("sha256").update(buf).digest("hex");
+        if (actual !== expected) throw new Error("SHA-256 verification failed");
+
+        const dest = path.join(os.tmpdir(), path.basename(vsix.name));
+        fs.writeFileSync(dest, buf);
+        await vscode.commands.executeCommand("workbench.extensions.installExtension", vscode.Uri.file(dest));
+        const reload = await vscode.window.showInformationMessage(
+          `nflow-copilot v${latest} installed (SHA-256 verified). Reload window to activate.`,
+          "Reload Window"
+        );
+        if (reload === "Reload Window") {
+          await vscode.commands.executeCommand("workbench.action.reloadWindow");
+        }
+      }
+    );
+  } catch (err) {
+    if (!silent) vscode.window.showWarningMessage(`nflow-copilot update check failed: ${err.message}`);
+  }
+}
 
 function resolveMcpCommand(rawCmd) {
   if (rawCmd && rawCmd !== "nflow-mcp") return rawCmd;
@@ -102,6 +171,7 @@ function activate(context) {
   void updateStatus();
   const timer = setInterval(() => void updateStatus(), 30000);
   context.subscriptions.push(statusItem, { dispose: () => clearInterval(timer) });
+  setTimeout(() => void checkAndPromptUpdate(context, true), 5000);
 
   // 4. Utility commands
   context.subscriptions.push(
@@ -118,6 +188,7 @@ function activate(context) {
         vscode.window.showErrorMessage(`nflow unreachable (${getConfig().url}): ${err.message}`);
       }
     }),
+    vscode.commands.registerCommand("nflow.checkUpdate", () => checkAndPromptUpdate(context, false)),
     vscode.commands.registerCommand("nflow.copyMcpConfig", async () => {
       const cfg = getConfig();
       const snippet = JSON.stringify(

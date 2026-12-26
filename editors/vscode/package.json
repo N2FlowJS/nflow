@@ -2,7 +2,7 @@
   "name": "nflow-copilot",
   "displayName": "nflow for GitHub Copilot",
   "description": "Connect GitHub Copilot (Agent Mode MCP & @nflow Chat) to your pure C11 nflow AI Gateway, Semantic Cache & Eval Control Plane.",
-  "version": "2.2.14",
+  "version": "2.2.15",
   "publisher": "N2FlowJS",
   "license": "MIT",
   "repository": {
@@ -55,6 +55,7 @@
     "commands": [
       { "command": "nflow.openStudio", "title": "nflow: Open Control Plane in Browser" },
       { "command": "nflow.health", "title": "nflow: Check Gateway Health" },
+      { "command": "nflow.checkUpdate", "title": "nflow: Check Extension Update (GitHub Releases)" },
       { "command": "nflow.copyMcpConfig", "title": "nflow: Copy mcp.json Snippet" }
     ],
     "configuration": {
