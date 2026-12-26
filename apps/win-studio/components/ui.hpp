@@ -40,6 +40,12 @@ struct Theme {
   bool font_loaded_reg = false;
   bool font_loaded_bold = false;
 
+  static bool try_add_font(const char *path) {
+    DWORD attr = GetFileAttributesA(path);
+    if (attr == INVALID_FILE_ATTRIBUTES || (attr & FILE_ATTRIBUTE_DIRECTORY) != 0) return false;
+    return AddFontResourceExA(path, FR_PRIVATE, nullptr) > 0;
+  }
+
   static bool load_disk_font(const char *filename) {
     char exe_path[512] = {0};
     DWORD elen = GetModuleFileNameA(nullptr, exe_path, static_cast<DWORD>(sizeof(exe_path) - 1));
@@ -49,22 +55,22 @@ struct Theme {
       if (slash) {
         *slash = '\0';
         std::snprintf(cand, sizeof(cand), "%s\\..\\share\\nflow\\studio\\fonts\\%s", exe_path, filename);
-        if (AddFontResourceExA(cand, FR_PRIVATE, nullptr) > 0) return true;
+        if (try_add_font(cand)) return true;
         std::snprintf(cand, sizeof(cand), "%s\\studio\\fonts\\%s", exe_path, filename);
-        if (AddFontResourceExA(cand, FR_PRIVATE, nullptr) > 0) return true;
+        if (try_add_font(cand)) return true;
       }
     }
     const char *local_app = std::getenv("LOCALAPPDATA");
     if (local_app && local_app[0] != '\0') {
       std::snprintf(cand, sizeof(cand), "%s\\nflow\\share\\nflow\\studio\\fonts\\%s", local_app, filename);
-      if (AddFontResourceExA(cand, FR_PRIVATE, nullptr) > 0) return true;
+      if (try_add_font(cand)) return true;
     }
     std::snprintf(cand, sizeof(cand), "..\\share\\nflow\\studio\\fonts\\%s", filename);
-    if (AddFontResourceExA(cand, FR_PRIVATE, nullptr) > 0) return true;
+    if (try_add_font(cand)) return true;
     std::snprintf(cand, sizeof(cand), "share\\nflow\\studio\\fonts\\%s", filename);
-    if (AddFontResourceExA(cand, FR_PRIVATE, nullptr) > 0) return true;
+    if (try_add_font(cand)) return true;
     std::snprintf(cand, sizeof(cand), "studio\\fonts\\%s", filename);
-    return AddFontResourceExA(cand, FR_PRIVATE, nullptr) > 0;
+    return try_add_font(cand);
   }
 
   void init() {

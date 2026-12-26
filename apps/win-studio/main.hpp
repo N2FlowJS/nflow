@@ -1318,11 +1318,11 @@ inline int run_studio(HINSTANCE hinst) {
       SetForegroundWindow(splash);
       UpdateWindow(splash);
     }
-    s.refresh();
     if (splash) DestroyWindow(splash);
     ShowWindow(s.hwnd, SW_SHOWNORMAL);
     SetForegroundWindow(s.hwnd);
     UpdateWindow(s.hwnd);
+    s.refresh();
   }
   MSG msg;
   while (GetMessageW(&msg, nullptr, 0, 0)) {
