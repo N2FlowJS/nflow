@@ -7,7 +7,6 @@
 #include "nflow_updater.h"
 #include "redact.h"
 #include "storage.h"
-#include "studio_assets.gen.h"
 #include "trace.h"
 
 #ifdef _WIN32
@@ -1123,11 +1122,79 @@ static void handle_eval_batch(nflow_gateway_t *gw, int fd, const char *body) {
   nflow_http_send_response(fd, 200, "OK", "application/json", NULL, resp, (size_t)n);
 }
 
+static const char *studio_mime_for_path(const char *path) {
+  size_t len = strlen(path);
+  if (len >= 5 && strcmp(path + len - 5, ".html") == 0) return "text/html; charset=utf-8";
+  if (len >= 3 && strcmp(path + len - 3, ".js") == 0) return "application/javascript; charset=utf-8";
+  if (len >= 4 && strcmp(path + len - 4, ".css") == 0) return "text/css; charset=utf-8";
+  if (len >= 4 && strcmp(path + len - 4, ".svg") == 0) return "image/svg+xml";
+  if (len >= 4 && strcmp(path + len - 4, ".png") == 0) return "image/png";
+  if (len >= 4 && strcmp(path + len - 4, ".ttf") == 0) return "font/ttf";
+  return NULL;
+}
+
 static bool handle_embedded_studio(int fd, const char *path) {
-  const nflow_embedded_asset_t *a = nflow_find_embedded_studio(path);
-  if (!a) return false;
-  nflow_http_send_response(fd, 200, "OK", a->mime, NULL, (const char *)a->data, a->len);
-  return true;
+  if (!path || path[0] != '/' || strstr(path, "..") != NULL || strchr(path, '\\') != NULL) {
+    return false;
+  }
+  const char *rel = (strcmp(path, "/") == 0) ? "index.html" : (path + 1);
+  const char *mime = studio_mime_for_path(rel);
+  if (!mime) return false;
+
+  const char *roots[4];
+  char win_pf[512] = "";
+  size_t nr = 0;
+#ifdef _WIN32
+  const char *pf = getenv("ProgramFiles");
+  if (pf && pf[0] != '\0') {
+    snprintf(win_pf, sizeof(win_pf), "%s\\nflow\\share\\nflow\\studio", pf);
+    roots[nr++] = win_pf;
+  }
+  roots[nr++] = "..\\share\\nflow\\studio";
+  roots[nr++] = "share\\nflow\\studio";
+  roots[nr++] = "studio";
+#else
+  (void)win_pf;
+  roots[nr++] = "/usr/share/nflow/studio";
+  roots[nr++] = "/usr/local/share/nflow/studio";
+  roots[nr++] = "share/nflow/studio";
+  roots[nr++] = "studio-web/dist";
+#endif
+
+  for (size_t i = 0; i < nr; i++) {
+    char full[1024];
+#ifdef _WIN32
+    snprintf(full, sizeof(full), "%s\\%s", roots[i], rel);
+#else
+    snprintf(full, sizeof(full), "%s/%s", roots[i], rel);
+#endif
+    FILE *fp = fopen(full, "rb");
+    if (!fp) continue;
+    if (fseek(fp, 0, SEEK_END) != 0) {
+      fclose(fp);
+      continue;
+    }
+    long sz = ftell(fp);
+    if (sz < 0 || sz > 8 * 1024 * 1024 || fseek(fp, 0, SEEK_SET) != 0) {
+      fclose(fp);
+      continue;
+    }
+    char *buf = (char *)malloc((size_t)sz + 1);
+    if (!buf) {
+      fclose(fp);
+      return false;
+    }
+    size_t nread = sz > 0 ? fread(buf, 1, (size_t)sz, fp) : 0;
+    fclose(fp);
+    if (nread != (size_t)sz) {
+      free(buf);
+      continue;
+    }
+    nflow_http_send_response(fd, 200, "OK", mime, NULL, buf, nread);
+    free(buf);
+    return true;
+  }
+  return false;
 }
 
 static void handle_memory_recall(nflow_gateway_t *gw, int fd, const char *body, size_t body_len) {

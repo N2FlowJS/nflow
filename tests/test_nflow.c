@@ -442,7 +442,7 @@ static void test_control_plane_and_fallback(void) {
   /* / (dashboard HTML) */
   nflow_http_response_t rd;
   CHECK(nflow_http_request("127.0.0.1", 18801, "GET", "/", NULL, NULL, "text/html", NULL, 0, 2000, &rd) == NFLOW_OK);
-  CHECK(rd.status_code == 200 && strstr(rd.body, "nflow Studio") != NULL);
+  CHECK(rd.status_code == 200 && (strstr(rd.body, "nflow Studio") != NULL || strstr(rd.body, "C11 AI Gateway") != NULL));
   nflow_http_response_free(&rd);
 
   nflow_gateway_stop(gw);
