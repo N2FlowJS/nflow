@@ -32,11 +32,12 @@ static SERVICE_STATUS_HANDLE g_svc_handle = NULL;
 static nflow_config_t g_svc_cfg;
 
 static void win_redirect_logs(void) {
-  const char *appdata = getenv("LOCALAPPDATA");
+  const char *base = getenv("PROGRAMDATA");
+  if (!base || !base[0]) base = getenv("LOCALAPPDATA");
   char dir[512];
   char log_path[560];
-  if (appdata && appdata[0]) {
-    snprintf(dir, sizeof(dir), "%s\\nflow", appdata);
+  if (base && base[0]) {
+    snprintf(dir, sizeof(dir), "%s\\nflow", base);
     CreateDirectoryA(dir, NULL);
     snprintf(log_path, sizeof(log_path), "%s\\nflowd.log", dir);
   } else {

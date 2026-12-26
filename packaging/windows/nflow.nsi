@@ -1,6 +1,6 @@
 ; NSIS installer script for nflow (Windows x86_64)
 ; Build:
-;   makensis /DVERSION=2.2.8 /DSTAGEDIR=win64-stage /DOUTFILE=nflow-v2.2.8-windows-x64-setup.exe packaging\windows\nflow.nsi
+;   makensis /DVERSION=2.2.9 /DSTAGEDIR=win64-stage /DOUTFILE=nflow-v2.2.9-windows-x64-setup.exe packaging\windows\nflow.nsi
 
 !include "MUI2.nsh"
 !include "LogicLib.nsh"
@@ -8,7 +8,7 @@
 !include "WinMessages.nsh"
 
 !ifndef VERSION
-  !define VERSION "2.2.8"
+  !define VERSION "2.2.9"
 !endif
 !ifndef STAGEDIR
   !define STAGEDIR "win64-stage"
@@ -63,17 +63,41 @@ Section "nflow (Gateway Service, Studio, CLI & MCP)" SecMain
   File /r "${STAGEDIR}\lib"
   File /r "${STAGEDIR}\share"
 
-  ; Copy default providers.conf if not present
-  ${IfNot} ${FileExists} "$INSTDIR\providers.conf"
-    CopyFiles /SILENT "$INSTDIR\share\nflow\providers.conf.example" "$INSTDIR\providers.conf"
+  ; Persistent data directory (%PROGRAMDATA%\nflow) - survives upgrades & reinstalls
+  SetShellVarContext all
+  CreateDirectory "$APPDATA\nflow"
+  ; Migrate legacy per-user or install-dir config if present and not yet migrated
+  ${IfNot} ${FileExists} "$APPDATA\nflow\providers.conf"
+    ${If} ${FileExists} "$INSTDIR\providers.conf"
+      CopyFiles /SILENT "$INSTDIR\providers.conf" "$APPDATA\nflow\providers.conf"
+    ${ElseIf} ${FileExists} "$LOCALAPPDATA\nflow\providers.conf"
+      CopyFiles /SILENT "$LOCALAPPDATA\nflow\providers.conf" "$APPDATA\nflow\providers.conf"
+    ${Else}
+      CopyFiles /SILENT "$INSTDIR\share\nflow\providers.conf.example" "$APPDATA\nflow\providers.conf"
+    ${EndIf}
+  ${EndIf}
+  ${IfNot} ${FileExists} "$APPDATA\nflow\prompts.tsv"
+    ${If} ${FileExists} "$INSTDIR\prompts.tsv"
+      CopyFiles /SILENT "$INSTDIR\prompts.tsv" "$APPDATA\nflow\prompts.tsv"
+    ${ElseIf} ${FileExists} "$LOCALAPPDATA\nflow\prompts.tsv"
+      CopyFiles /SILENT "$LOCALAPPDATA\nflow\prompts.tsv" "$APPDATA\nflow\prompts.tsv"
+    ${EndIf}
+  ${EndIf}
+  ${IfNot} ${FileExists} "$APPDATA\nflow\traces.jsonl"
+    ${If} ${FileExists} "$INSTDIR\traces.jsonl"
+      CopyFiles /SILENT "$INSTDIR\traces.jsonl" "$APPDATA\nflow\traces.jsonl"
+    ${ElseIf} ${FileExists} "$LOCALAPPDATA\nflow\traces.jsonl"
+      CopyFiles /SILENT "$LOCALAPPDATA\nflow\traces.jsonl" "$APPDATA\nflow\traces.jsonl"
+    ${EndIf}
   ${EndIf}
 
-  ; Generate ready-to-use mcp.json if not present
-  ${IfNot} ${FileExists} "$INSTDIR\mcp.json"
-    FileOpen $4 "$INSTDIR\mcp.json" w
+  ; Generate ready-to-use mcp.json in persistent data dir if not present
+  ${IfNot} ${FileExists} "$APPDATA\nflow\mcp.json"
+    FileOpen $4 "$APPDATA\nflow\mcp.json" w
     FileWrite $4 '{$\r$\n'
-    FileWrite $4 '  "mcpServers": {$\r$\n'
+    FileWrite $4 '  "servers": {$\r$\n'
     FileWrite $4 '    "nflow": {$\r$\n'
+    FileWrite $4 '      "type": "stdio",$\r$\n'
     FileWrite $4 '      "command": "nflow-mcp.exe",$\r$\n'
     FileWrite $4 '      "args": ["--url", "http://127.0.0.1:8787"]$\r$\n'
     FileWrite $4 '    }$\r$\n'
@@ -81,6 +105,7 @@ Section "nflow (Gateway Service, Studio, CLI & MCP)" SecMain
     FileWrite $4 '}$\r$\n'
     FileClose $4
   ${EndIf}
+  SetShellVarContext current
 
   WriteRegStr HKLM "Software\nflow" "InstallDir" "$INSTDIR"
   DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "nflow"
@@ -117,8 +142,10 @@ Section "nflow (Gateway Service, Studio, CLI & MCP)" SecMain
   ${EndIf}
   SendMessage ${HWND_BROADCAST} ${WM_SETTINGCHANGE} 0 "STR:Environment" /TIMEOUT=5000
 
-  ; Install & start nflowd as a real Windows Service (no console window, auto-start)
-  nsExec::ExecToLog '"$INSTDIR\bin\nflowd.exe" --install-service --port 8787 --config "$INSTDIR\providers.conf" --nbase-url http://127.0.0.1:1307'
+  ; Install & start nflowd as a real Windows Service pointing at persistent %PROGRAMDATA%\nflow
+  SetShellVarContext all
+  nsExec::ExecToLog '"$INSTDIR\bin\nflowd.exe" --install-service --port 8787 --config "$APPDATA\nflow\providers.conf" --prompts-file "$APPDATA\nflow\prompts.tsv" --trace-log "$APPDATA\nflow\traces.jsonl" --nbase-url http://127.0.0.1:1307'
+  SetShellVarContext current
 SectionEnd
 
 Section "Uninstall"
