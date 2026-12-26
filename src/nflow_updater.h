@@ -89,8 +89,8 @@ static inline int nflow_upd_cmp_semver(const char *a, const char *b) {
 }
 
 #ifdef _WIN32
-static inline DWORD g_nflow_upd_last_status = 0;
-static inline DWORD g_nflow_upd_last_err = 0;
+static DWORD g_nflow_upd_last_status = 0;
+static DWORD g_nflow_upd_last_err = 0;
 
 static inline bool nflow_upd_winhttp_resolve_latest_tag(const char *repo, char *tag_out, size_t tcap) {
   if (!repo || !tag_out || tcap == 0U) return false;

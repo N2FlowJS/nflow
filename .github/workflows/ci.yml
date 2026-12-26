@@ -6,6 +6,10 @@ on:
   pull_request:
     branches: [main]
 
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build-and-test:
     name: ${{ matrix.name }}
@@ -26,12 +30,10 @@ jobs:
             flags: '-DNFLOW_ENABLE_TSAN=ON'
     steps:
       - uses: actions/checkout@v4
-      - name: Install build tools
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends build-essential cmake
       - name: Configure
         run: cmake -S . -B build -DCMAKE_BUILD_TYPE=${{ matrix.build_type }} ${{ matrix.flags }}
       - name: Build
-        run: cmake --build build -j
+        run: cmake --build build -j$(nproc)
       - name: Test
         run: ctest --test-dir build -V --output-on-failure
 
