@@ -732,7 +732,7 @@ inline int run_studio(HINSTANCE hinst) {
       0,
       L"NFlowStudioClass",
       L"nflow Studio - Service Admin (v" NFLOW_VERSION_STR L")",
-      WS_OVERLAPPEDWINDOW | WS_VISIBLE,
+      WS_OVERLAPPEDWINDOW,
       CW_USEDEFAULT, CW_USEDEFAULT, 980, 620,
       nullptr, nullptr, hinst, nullptr);
   if (!s.hwnd) {
@@ -745,32 +745,84 @@ inline int run_studio(HINSTANCE hinst) {
     SendMessageW(s.hwnd, WM_SETICON, ICON_SMALL, (LPARAM)hico);
   }
   {
+    auto splash_proc = [](HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) -> LRESULT {
+      if (msg == WM_ERASEBKGND) return 1;
+      if (msg == WM_PAINT) {
+        PAINTSTRUCT ps;
+        HDC hdc = BeginPaint(hwnd, &ps);
+        RECT cli;
+        GetClientRect(hwnd, &cli);
+        HBRUSH br_w = CreateSolidBrush(RGB(255, 255, 255));
+        FillRect(hdc, &cli, br_w);
+        DeleteObject(br_w);
+        /* Outer subtle border */
+        HPEN pen = CreatePen(PS_SOLID, 1, RGB(213, 220, 230));
+        HGDIOBJ old_p = SelectObject(hdc, pen);
+        HGDIOBJ old_b = SelectObject(hdc, GetStockObject(NULL_BRUSH));
+        Rectangle(hdc, 0, 0, cli.right, cli.bottom);
+        SelectObject(hdc, old_b);
+        SelectObject(hdc, old_p);
+        DeleteObject(pen);
+        /* N2FlowJS navy top stripe */
+        HBRUSH br_n = CreateSolidBrush(RGB(11, 60, 120));
+        RECT stripe = {0, 0, cli.right, 4};
+        FillRect(hdc, &stripe, br_n);
+        SetBkMode(hdc, TRANSPARENT);
+        HFONT f_t = CreateFontW(-20, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
+                                OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
+                                DEFAULT_PITCH | FF_SWISS, L"Segoe UI");
+        HFONT f_s = CreateFontW(-13, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
+                                OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
+                                DEFAULT_PITCH | FF_SWISS, L"Segoe UI");
+        HGDIOBJ old_f = SelectObject(hdc, f_t);
+        SetTextColor(hdc, RGB(11, 60, 120));
+        RECT rt = {24, 30, cli.right - 24, 62};
+        DrawTextA(hdc, "nflow Studio", -1, &rt, DT_CENTER | DT_SINGLELINE | DT_VCENTER);
+        SelectObject(hdc, f_s);
+        SetTextColor(hdc, RGB(100, 116, 139));
+        RECT rs = {24, 66, cli.right - 24, 92};
+        DrawTextA(hdc, "Connecting to nflowd AI Gateway...", -1, &rs, DT_CENTER | DT_SINGLELINE | DT_VCENTER);
+        /* Sleek track + navy bar */
+        HBRUSH br_tr = CreateSolidBrush(RGB(226, 232, 240));
+        RECT rtr = {56, 108, cli.right - 56, 114};
+        FillRect(hdc, &rtr, br_tr);
+        DeleteObject(br_tr);
+        RECT rfill = {56, 108, 56 + ((cli.right - 112) / 2), 114};
+        FillRect(hdc, &rfill, br_n);
+        SelectObject(hdc, old_f);
+        DeleteObject(f_t);
+        DeleteObject(f_s);
+        DeleteObject(br_n);
+        EndPaint(hwnd, &ps);
+        return 0;
+      }
+      return DefWindowProcA(hwnd, msg, wParam, lParam);
+    };
     WNDCLASSEXA swc;
     std::memset(&swc, 0, sizeof(swc));
     swc.cbSize = sizeof(swc);
-    swc.lpfnWndProc = DefWindowProcA;
+    swc.lpfnWndProc = splash_proc;
     swc.hInstance = hinst;
     swc.hIcon = LoadIconA(hinst, MAKEINTRESOURCEA(1));
     swc.hCursor = LoadCursorA(nullptr, IDC_WAIT);
     swc.hbrBackground = s.theme.br_white;
     swc.lpszClassName = "NFlowStudioSplashWnd";
     RegisterClassExA(&swc);
-    const int SW = 400, SH = 136;
+    const int SW = 400, SH = 144;
     int ssx = (GetSystemMetrics(SM_CXSCREEN) - SW) / 2;
     int ssy = (GetSystemMetrics(SM_CYSCREEN) - SH) / 2;
-    HWND splash = CreateWindowExA(WS_EX_TOPMOST | WS_EX_TOOLWINDOW, "NFlowStudioSplashWnd", "nflow Studio",
-                                  WS_POPUP | WS_BORDER, ssx, ssy, SW, SH, nullptr, nullptr, hinst, nullptr);
+    HWND splash = CreateWindowExA(WS_EX_TOPMOST, "NFlowStudioSplashWnd", "nflow Studio",
+                                  WS_POPUP | WS_VISIBLE, ssx, ssy, SW, SH, nullptr, nullptr, hinst, nullptr);
     if (splash) {
-      ui::make_label(splash, hinst, "nflow Studio", 20, 22, 360, 28, s.theme.font_title, WS_VISIBLE | SS_CENTER);
-      ui::make_label(splash, hinst, "Connecting to nflowd AI Gateway...", 20, 62, 360, 22, s.theme.font_ui, WS_VISIBLE | SS_CENTER);
-      HWND bar = CreateWindowExA(0, "msctls_progress32", "", WS_CHILD | WS_VISIBLE | 0x08,
-                                 40, 96, 320, 10, splash, nullptr, hinst, nullptr);
-      if (bar) SendMessageA(bar, WM_USER + 10, TRUE, 30);
-      ShowWindow(splash, SW_SHOW);
+      ShowWindow(splash, SW_SHOWNORMAL);
+      SetForegroundWindow(splash);
       UpdateWindow(splash);
     }
     s.refresh();
     if (splash) DestroyWindow(splash);
+    ShowWindow(s.hwnd, SW_SHOWNORMAL);
+    SetForegroundWindow(s.hwnd);
+    UpdateWindow(s.hwnd);
   }
   MSG msg;
   while (GetMessageW(&msg, nullptr, 0, 0)) {
