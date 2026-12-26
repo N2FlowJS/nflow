@@ -82,6 +82,17 @@ int main(int argc, char **argv) {
   WSADATA wsa;
   (void)WSAStartup(MAKEWORD(2, 2), &wsa);
 #endif
+  for (int i = 1; i < argc; i++) {
+    if (strcmp(argv[i], "-h") == 0 || strcmp(argv[i], "--help") == 0) {
+      print_usage(argv[0]);
+      return 0;
+    }
+  }
+
+#ifdef _WIN32
+  win_redirect_logs();
+#endif
+
   nflow_config_t cfg;
   nflow_config_init_default(&cfg);
   (void)nflow_config_load_env(&cfg);
@@ -92,9 +103,12 @@ int main(int argc, char **argv) {
     } else if (strcmp(argv[i], "--host") == 0 && i + 1 < argc) {
       snprintf(cfg.bind_host, sizeof(cfg.bind_host), "%s", argv[++i]);
     } else if (strcmp(argv[i], "--config") == 0 && i + 1 < argc) {
-      if (nflow_config_load_file(&cfg, argv[++i]) != NFLOW_OK) {
-        fprintf(stderr, "Failed to load config file: %s\n", argv[i]);
-        return 1;
+      const char *cfg_path = argv[++i];
+      nflow_status_t lst = nflow_config_load_file(&cfg, cfg_path);
+      if (lst != NFLOW_OK) {
+        fprintf(stderr, "Warning: could not load config file '%s' (%d); using defaults and auto-saving on change.\n",
+                cfg_path, (int)lst);
+        snprintf(cfg.providers_file, sizeof(cfg.providers_file), "%s", cfg_path);
       }
     } else if (strcmp(argv[i], "--upstream") == 0 && i + 1 < argc && cfg.provider_count > 0) {
       (void)nflow_parse_http_url(
@@ -139,19 +153,12 @@ int main(int argc, char **argv) {
       snprintf(cfg.api_key, sizeof(cfg.api_key), "%s", argv[++i]);
     } else if (strcmp(argv[i], "--no-exact-cache") == 0) {
       cfg.enable_exact_cache = false;
-    } else if (strcmp(argv[i], "-h") == 0 || strcmp(argv[i], "--help") == 0) {
-      print_usage(argv[0]);
-      return 0;
     } else {
       fprintf(stderr, "Unknown argument: %s\n", argv[i]);
       print_usage(argv[0]);
       return 1;
     }
   }
-
-#ifdef _WIN32
-  win_redirect_logs();
-#endif
 
   nflow_status_t st = nflow_gateway_create(&cfg, &g_gw);
   if (st != NFLOW_OK) {
