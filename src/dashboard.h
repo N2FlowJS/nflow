@@ -116,7 +116,9 @@ static const char DASHBOARD_HTML_PART4[] =
     "+`<div class='card'><div class='lbl'>Daily Spend / Cap</div><div class='val'>$${st.daily_spend_usd.toFixed(3)} / $${st.daily_budget_usd.toFixed(2)}</div></div>`"
     "+`<div class='card'><div class='lbl'>Uptime / 429s</div><div class='val'>${st.uptime_sec}s / ${st.rate_limited}</div></div>`;"
     "readyBox.innerHTML=`Providers: <b>${hf.providers}</b> &bull; Open circuits: <b>${hf.open_circuits}</b> &bull; nbase: <b>${hf.nbase_reachable?'reachable':'offline'}</b> &bull; SQLite: <b>${hf.sqlite_enabled?'on':'off'}</b> &bull; PII redact: <b>${st.pii_redact_enabled?'on':'off'}</b>`;"
-    "const pv=await(await fetch('/api/providers')).json();"
+    "const pv=await(await fetch('/api/providers')).json();";
+
+static const char DASHBOARD_HTML_PART4B[] =
     "provs.innerHTML=(pv.items||[]).map(p=>`<tr><td><b>${p.name}</b></td><td>${p.model_prefix||'*'}</td><td>${p.host}:${p.port}${p.base_path}</td><td>${p.api_key_masked||'-'}</td><td><span class='tag ${p.circuit_open?'err':'hit'}'>${p.circuit_open?'OPEN':'CLOSED'}</span></td><td>${p.req_count}/${p.err_count}</td><td>${p.circuit_open?`<button class='ghost' onclick=\"resetCb('${p.name}')\">Reset</button> `:''}<button class='ghost' onclick=\"delProv('${p.name}')\">Del</button></td></tr>`).join('');"
     "const qs=new URLSearchParams();if(cf.value)qs.set('cache',cf.value);if(mf.value)qs.set('model',mf.value);"
     "const tr=await(await fetch('/api/traces?'+qs.toString())).json();"
