@@ -173,6 +173,73 @@ function activate(context) {
   context.subscriptions.push(statusItem, { dispose: () => clearInterval(timer) });
   setTimeout(() => void checkAndPromptUpdate(context, true), 5000);
 
+  // 3b. Activity Bar Sidebar Webview Panel
+  context.subscriptions.push(
+    vscode.window.registerWebviewViewProvider("nflow.panel", {
+      resolveWebviewView(webviewView) {
+        webviewView.webview.options = { enableScripts: true };
+        const render = async () => {
+          const cfg = getConfig();
+          let online = false;
+          let stats = {};
+          let health = {};
+          try {
+            health = await nflowFetch("/api/health/full");
+            stats = await nflowFetch("/api/stats");
+            online = true;
+          } catch {}
+          const reqs = online ? (stats.total_requests ?? 0) : "—";
+          const hit = online && typeof stats.cache_hit_rate === "number" ? `${(stats.cache_hit_rate * 100).toFixed(1)}%` : "—";
+          const provs = online ? (health.providers ?? "—") : "—";
+          const nb = online ? (health.nbase_reachable ? "OK" : "OFF") : "—";
+          const badge = online
+            ? `<span style="background:#065f46;color:#6ee7b7;padding:2px 8px;border-radius:4px;font-size:10px;font-weight:700;">RUNNING</span>`
+            : `<span style="background:#7f1d1d;color:#fca5a5;padding:2px 8px;border-radius:4px;font-size:10px;font-weight:700;">OFFLINE</span>`;
+          webviewView.webview.html = `<!DOCTYPE html><html><body style="font-family:var(--vscode-font-family);padding:12px;color:var(--vscode-foreground);margin:0;">
+            <div style="height:3px;background:linear-gradient(90deg,#0b3c78 75%,#dc2626 25%);margin:-12px -12px 12px -12px;"></div>
+            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
+              <div><b style="font-size:14px;">nflow Studio</b><div style="font-size:10px;opacity:.7;">${cfg.url}</div></div>${badge}
+            </div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:10px;">
+              <div style="border:1px solid var(--vscode-panel-border);border-left:3px solid #0b3c78;border-radius:4px;padding:6px 8px;"><div style="font-size:9px;opacity:.7;">REQUESTS</div><b style="font-size:15px;">${reqs}</b></div>
+              <div style="border:1px solid var(--vscode-panel-border);border-left:3px solid #0b3c78;border-radius:4px;padding:6px 8px;"><div style="font-size:9px;opacity:.7;">CACHE HIT</div><b style="font-size:15px;">${hit}</b></div>
+              <div style="border:1px solid var(--vscode-panel-border);border-left:3px solid #0b3c78;border-radius:4px;padding:6px 8px;"><div style="font-size:9px;opacity:.7;">PROVIDERS</div><b style="font-size:15px;">${provs}</b></div>
+              <div style="border:1px solid var(--vscode-panel-border);border-left:3px solid #0b3c78;border-radius:4px;padding:6px 8px;"><div style="font-size:9px;opacity:.7;">nbase</div><b style="font-size:15px;">${nb}</b></div>
+            </div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
+              <button onclick="vscode.postMessage({cmd:'refresh'})" style="padding:6px;border:1px solid var(--vscode-panel-border);background:var(--vscode-button-secondaryBackground);color:var(--vscode-button-secondaryForeground);border-radius:3px;font-size:11px;cursor:pointer;">Refresh</button>
+              <button onclick="vscode.postMessage({cmd:'openStudio'})" style="padding:6px;border:none;background:#0b3c78;color:#fff;border-radius:3px;font-size:11px;cursor:pointer;">Open Studio</button>
+              <button onclick="vscode.postMessage({cmd:'clearCache'})" style="padding:6px;border:1px solid var(--vscode-panel-border);background:var(--vscode-button-secondaryBackground);color:var(--vscode-button-secondaryForeground);border-radius:3px;font-size:11px;cursor:pointer;">Clear Cache</button>
+              <button onclick="vscode.postMessage({cmd:'clearTraces'})" style="padding:6px;border:1px solid var(--vscode-panel-border);background:var(--vscode-button-secondaryBackground);color:var(--vscode-button-secondaryForeground);border-radius:3px;font-size:11px;cursor:pointer;">Clear Traces</button>
+              <button onclick="vscode.postMessage({cmd:'copyMcp'})" style="padding:6px;border:1px solid var(--vscode-panel-border);background:var(--vscode-button-secondaryBackground);color:var(--vscode-button-secondaryForeground);border-radius:3px;font-size:11px;cursor:pointer;">Copy .mcp.json</button>
+              <button onclick="vscode.postMessage({cmd:'checkUpdate'})" style="padding:6px;border:1px solid var(--vscode-panel-border);background:var(--vscode-button-secondaryBackground);color:var(--vscode-button-secondaryForeground);border-radius:3px;font-size:11px;cursor:pointer;">Check Update</button>
+            </div>
+            <script>const vscode = acquireVsCodeApi();</script>
+          </body></html>`;
+        };
+        webviewView.webview.onDidReceiveMessage(async (msg) => {
+          if (msg.cmd === "refresh") await render();
+          else if (msg.cmd === "openStudio") vscode.commands.executeCommand("nflow.openStudio");
+          else if (msg.cmd === "copyMcp") vscode.commands.executeCommand("nflow.copyMcpConfig");
+          else if (msg.cmd === "checkUpdate") vscode.commands.executeCommand("nflow.checkUpdate");
+          else if (msg.cmd === "clearCache" || msg.cmd === "clearTraces") {
+            const { url, apiKey } = getConfig();
+            const ep = msg.cmd === "clearCache" ? "/api/cache/clear" : "/api/traces/clear";
+            const headers = { "Content-Type": "application/json" };
+            if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
+            try {
+              await fetch(`${url}${ep}`, { method: "POST", headers, body: "{}" });
+              await render();
+            } catch (err) {
+              vscode.window.showErrorMessage(`nflow action failed: ${err.message}`);
+            }
+          }
+        });
+        void render();
+      },
+    })
+  );
+
   // 4. Utility commands
   context.subscriptions.push(
     vscode.commands.registerCommand("nflow.openStudio", () => {
