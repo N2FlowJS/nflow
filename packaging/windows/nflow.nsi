@@ -1,6 +1,6 @@
 ; NSIS installer script for nflow (Windows x86_64, per-user matching nbase)
 ; Build:
-;   makensis /DVERSION=2.4.2 /DSTAGEDIR=win64-stage /DOUTFILE=nflow-2.4.2-windows-x64-setup.exe packaging\windows\nflow.nsi
+;   makensis /DVERSION=2.4.3 /DSTAGEDIR=win64-stage /DOUTFILE=nflow-2.4.3-windows-x64-setup.exe packaging\windows\nflow.nsi
 
 !include "MUI2.nsh"
 !include "LogicLib.nsh"
@@ -10,7 +10,7 @@
 ${StrStr}
 
 !ifndef VERSION
-  !define VERSION "2.4.2"
+  !define VERSION "2.4.3"
 !endif
 !ifndef STAGEDIR
   !define STAGEDIR "win64-stage"

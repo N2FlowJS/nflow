@@ -317,12 +317,17 @@ inline void layout_controls(HWND hwnd, int w, int h) {
   if (s->btn_update) MoveWindow(s->btn_update, w - 182, 21, 90, 30, TRUE);
   if (s->btn_open_web) MoveWindow(s->btn_open_web, w - 294, 21, 104, 30, TRUE);
 
-  // Tab bar buttons
+  // Tab bar buttons (responsive width so Refresh/Clear Cache never overlap tabs)
+  const int right_actions_w = 200; // Refresh (80) + gap (8) + Clear Cache (96) + margin (16)
+  const int avail_tabs_w = cw - right_actions_w;
+  int tab_w = (avail_tabs_w - 4 * 6) / 5;
+  if (tab_w > 110) tab_w = 110;
+  if (tab_w < 74) tab_w = 74;
   for (int i = 0; i < 5; i++) {
-    if (s->tab_btns[i]) MoveWindow(s->tab_btns[i], 22 + i * 116, 76, 110, 30, TRUE);
+    if (s->tab_btns[i]) MoveWindow(s->tab_btns[i], 22 + i * (tab_w + 6), 76, tab_w, 30, TRUE);
   }
   if (s->btn_clear_cache) MoveWindow(s->btn_clear_cache, w - 118, 76, 96, 30, TRUE);
-  if (s->btn_refresh) MoveWindow(s->btn_refresh, w - 208, 76, 82, 30, TRUE);
+  if (s->btn_refresh) MoveWindow(s->btn_refresh, w - 206, 76, 80, 30, TRUE);
 
   const bool is_ov = (s->active_tab == 0);
   const bool is_list_tab = (s->active_tab == 1 || s->active_tab == 2 || s->active_tab == 3);
@@ -571,6 +576,12 @@ inline LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
       return 0;
     case WM_ERASEBKGND:
       return 1;
+    case WM_GETMINMAXINFO: {
+      MINMAXINFO *mmi = reinterpret_cast<MINMAXINFO *>(lp);
+      mmi->ptMinTrackSize.x = 860;
+      mmi->ptMinTrackSize.y = 560;
+      return 0;
+    }
     case WM_SIZE:
       layout_controls(hwnd, LOWORD(lp), HIWORD(lp));
       InvalidateRect(hwnd, nullptr, TRUE);
