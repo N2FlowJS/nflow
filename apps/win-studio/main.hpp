@@ -29,7 +29,8 @@ namespace win_studio {
 
 enum {
   WM_APP_UPD_CHECK_DONE = WM_APP + 10,
-  WM_APP_UPD_INSTALL_DONE = WM_APP + 11
+  WM_APP_UPD_INSTALL_DONE = WM_APP + 11,
+  WM_APP_REFRESH_DONE = WM_APP + 12
 };
 
 enum {
@@ -79,6 +80,7 @@ struct State {
   uint16_t port = 8787;
   bool dark = false;
   bool online = false;
+  bool refresh_busy = false;
   int active_tab = 0;
 
   std::string raw_health;
@@ -1013,6 +1015,40 @@ inline LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
       InvalidateRect(hwnd, nullptr, FALSE);
       return 0;
     }
+    case WM_APP_REFRESH_DONE: {
+      struct RefreshSnap {
+        bool online;
+        std::string raw_health, raw_stats, raw_providers, raw_traces, raw_prompts, raw_config;
+      };
+      RefreshSnap *snap = reinterpret_cast<RefreshSnap *>(lp);
+      if (snap && g_state) {
+        g_state->refresh_busy = false;
+        g_state->online = snap->online;
+        g_state->raw_health = std::move(snap->raw_health);
+        g_state->raw_stats = std::move(snap->raw_stats);
+        if (snap->online) {
+          g_state->raw_providers = std::move(snap->raw_providers);
+          g_state->raw_traces = std::move(snap->raw_traces);
+          g_state->raw_prompts = std::move(snap->raw_prompts);
+          g_state->raw_config = std::move(snap->raw_config);
+          g_state->kpi_requests = State::extract_num_str(g_state->raw_stats, "total_requests");
+          if (g_state->kpi_requests == "-") g_state->kpi_requests = State::extract_num_str(g_state->raw_stats, "requests_total");
+          g_state->kpi_cache_hit = State::extract_num_str(g_state->raw_stats, "cache_hit_rate");
+          if (g_state->kpi_cache_hit != "-") g_state->kpi_cache_hit += "%";
+          g_state->kpi_tokens = State::extract_num_str(g_state->raw_stats, "tokens_saved");
+          if (g_state->kpi_tokens == "-") g_state->kpi_tokens = State::extract_num_str(g_state->raw_stats, "prompt_tokens");
+          g_state->kpi_providers = std::to_string(State::split_json_objects(g_state->raw_providers).size());
+          g_state->status_msg = "Connected to " + g_state->url + "  |  Auto-refresh every 10s";
+        } else {
+          g_state->kpi_requests = g_state->kpi_cache_hit = g_state->kpi_tokens = g_state->kpi_providers = "-";
+          g_state->status_msg = "Gateway offline at " + g_state->url + "  |  Start nflowd.exe to connect";
+        }
+        g_state->render_active_tab();
+        InvalidateRect(hwnd, nullptr, TRUE);
+      }
+      delete snap;
+      return 0;
+    }
     case WM_TIMER:
       if (wp == ID_TIMER_STATS && g_state && g_state->active_tab == 0) {
         g_state->refresh();
@@ -1322,7 +1358,41 @@ inline int run_studio(HINSTANCE hinst) {
     ShowWindow(s.hwnd, SW_SHOWNORMAL);
     SetForegroundWindow(s.hwnd);
     UpdateWindow(s.hwnd);
-    s.refresh();
+    /* Non-blocking initial refresh so UI never shows "Not Responding" when nflowd is offline */
+    if (!s.refresh_busy) {
+      s.refresh_busy = true;
+      std::string h = s.host;
+      uint16_t p = s.port;
+      HWND target = s.hwnd;
+      std::thread([h, p, target]() {
+        struct RefreshSnap {
+          bool online;
+          std::string raw_health, raw_stats, raw_providers, raw_traces, raw_prompts, raw_config;
+        };
+        auto get_fast = [&](const char *path) -> std::string {
+          nflow_http_response_t res;
+          std::memset(&res, 0, sizeof(res));
+          nflow_status_t st = nflow_http_request(h.c_str(), p, "GET", path, nullptr, nullptr,
+                                                 "application/json", nullptr, 0, 1500, &res);
+          std::string out = (st == NFLOW_OK && res.body) ? std::string(res.body, res.body_len) : "";
+          nflow_http_response_free(&res);
+          return out;
+        };
+        RefreshSnap *snap = new RefreshSnap();
+        snap->raw_health = get_fast("/api/health/full");
+        snap->raw_stats = get_fast("/api/stats");
+        snap->online = !snap->raw_stats.empty();
+        if (snap->online) {
+          snap->raw_providers = get_fast("/api/providers");
+          snap->raw_traces = get_fast("/api/traces?limit=40");
+          snap->raw_prompts = get_fast("/api/prompts");
+          snap->raw_config = get_fast("/api/config");
+        }
+        if (!PostMessageW(target, WM_APP_REFRESH_DONE, 0, reinterpret_cast<LPARAM>(snap))) {
+          delete snap;
+        }
+      }).detach();
+    }
   }
   MSG msg;
   while (GetMessageW(&msg, nullptr, 0, 0)) {
