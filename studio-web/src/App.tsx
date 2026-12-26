@@ -45,6 +45,15 @@ export default function App() {
   const [evalInput, setEvalInput] = useState("Say hello in one word");
   const [evalModel, setEvalModel] = useState("default");
   const [evalOut, setEvalOut] = useState<string>("");
+  const [provName, setProvName] = useState("");
+  const [provPrefix, setProvPrefix] = useState("");
+  const [provUrl, setProvUrl] = useState("http://127.0.0.1:11434/v1");
+  const [provKey, setProvKey] = useState("");
+  const [probeOut, setProbeOut] = useState<string>("");
+  const [cmpA, setCmpA] = useState("default");
+  const [cmpB, setCmpB] = useState("default");
+  const [cmpInput, setCmpInput] = useState("Say hi in one word");
+  const [cmpOut, setCmpOut] = useState<string>("");
   const [mcpAgent, setMcpAgent] = useState<"vscode" | "antigravity" | "claude" | "codex" | "opencode">("vscode");
   const [mcpWin, setMcpWin] = useState(false);
   const [status, setStatus] = useState("Connecting...");
@@ -305,39 +314,101 @@ export default function App() {
         )}
 
         {tab === "providers" && (
-          <div className="space-y-3">
-            {providers.map((p) => (
-              <div
-                key={p.name}
-                className="flex flex-wrap items-center justify-between gap-3 rounded border border-l-4 border-slate-200 border-l-[#0b3c78] bg-white p-4"
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-l-4 border-slate-200 border-l-[#0b3c78] bg-white p-4">
+              <h2 className="text-xs font-bold uppercase tracking-wide text-slate-600">
+                Upstream Providers ({providers.length})
+              </h2>
+              <button
+                onClick={() =>
+                  void apiFetch(baseUrl, "/api/providers/health", undefined, apiKey).then((r) =>
+                    setProbeOut(JSON.stringify(r, null, 2))
+                  )
+                }
+                className="rounded border border-slate-300 px-3 py-1 text-xs font-semibold hover:bg-slate-50"
               >
-                <div>
-                  <div className="font-mono text-sm font-bold text-[#0b3c78]">
-                    {p.name} {p.is_default && <span className="ml-1 rounded bg-sky-50 px-1.5 py-0.5 text-[10px]">DEFAULT</span>}
+                Probe Health
+              </button>
+            </div>
+            {probeOut && (
+              <pre className="max-h-48 overflow-auto rounded border border-slate-200 bg-slate-50 p-3 font-mono text-xs">
+                {probeOut}
+              </pre>
+            )}
+            <div className="space-y-3">
+              {providers.map((p) => (
+                <div
+                  key={p.name}
+                  className="flex flex-wrap items-center justify-between gap-3 rounded border border-l-4 border-slate-200 border-l-[#0b3c78] bg-white p-4"
+                >
+                  <div>
+                    <div className="font-mono text-sm font-bold text-[#0b3c78]">
+                      {p.name} {p.is_default && <span className="ml-1 rounded bg-sky-50 px-1.5 py-0.5 text-[10px]">DEFAULT</span>}
+                    </div>
+                    <div className="font-mono text-xs text-slate-500">
+                      {p.host}:{p.port}{p.base_path} • reqs={p.req_count} • errs={p.err_count}
+                    </div>
                   </div>
-                  <div className="font-mono text-xs text-slate-500">
-                    {p.host}:{p.port}{p.base_path} • reqs={p.req_count} • errs={p.err_count}
-                  </div>
-                </div>
-                <div className="flex items-center gap-2">
-                  <span
-                    className={`rounded px-2 py-0.5 text-[11px] font-bold ${
-                      p.circuit_open ? "bg-red-100 text-red-700" : "bg-emerald-50 text-emerald-700"
-                    }`}
-                  >
-                    {p.circuit_open ? "CIRCUIT OPEN" : "CLOSED"}
-                  </span>
-                  {p.circuit_open && (
-                    <button
-                      onClick={() => void resetCircuit(p.name)}
-                      className="rounded bg-[#0b3c78] px-2.5 py-1 text-xs font-semibold text-white"
+                  <div className="flex items-center gap-2">
+                    <span
+                      className={`rounded px-2 py-0.5 text-[11px] font-bold ${
+                        p.circuit_open ? "bg-red-100 text-red-700" : "bg-emerald-50 text-emerald-700"
+                      }`}
                     >
-                      Reset CB
+                      {p.circuit_open ? "CIRCUIT OPEN" : "CLOSED"}
+                    </span>
+                    {p.circuit_open && (
+                      <button
+                        onClick={() => void resetCircuit(p.name)}
+                        className="rounded bg-[#0b3c78] px-2.5 py-1 text-xs font-semibold text-white"
+                      >
+                        Reset CB
+                      </button>
+                    )}
+                    <button
+                      onClick={() =>
+                        void apiFetch(baseUrl, `/api/providers/${encodeURIComponent(p.name)}`, { method: "DELETE" }, apiKey).then(refreshAll)
+                      }
+                      className="rounded border border-red-200 px-2 py-1 text-xs font-semibold text-red-600 hover:bg-red-50"
+                      title="Delete provider"
+                    >
+                      Delete
                     </button>
-                  )}
+                  </div>
                 </div>
+              ))}
+            </div>
+            <div className="space-y-3 rounded border border-l-4 border-slate-200 border-l-[#0b3c78] bg-white p-4">
+              <h3 className="text-xs font-bold uppercase tracking-wide text-slate-600">Add Provider</h3>
+              <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+                <input value={provName} onChange={(e) => setProvName(e.target.value)} placeholder="Name (e.g. ollama)" className="rounded border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs" />
+                <input value={provPrefix} onChange={(e) => setProvPrefix(e.target.value)} placeholder="Prefix (e.g. qwen-)" className="rounded border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs" />
+                <input value={provUrl} onChange={(e) => setProvUrl(e.target.value)} placeholder="http://127.0.0.1:11434/v1" className="rounded border border-slate-300 bg-slate-50 px-3 py-1.5 font-mono text-xs" />
+                <input value={provKey} onChange={(e) => setProvKey(e.target.value)} placeholder="API key (optional)" type="password" className="rounded border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs" />
               </div>
-            ))}
+              <button
+                onClick={() => {
+                  if (!provName.trim() || !provUrl.trim()) return;
+                  void apiFetch(
+                    baseUrl,
+                    "/api/providers",
+                    {
+                      method: "POST",
+                      body: JSON.stringify({ name: provName.trim(), model_prefix: provPrefix.trim(), url: provUrl.trim(), api_key: provKey }),
+                    },
+                    apiKey
+                  ).then(() => {
+                    setProvName("");
+                    setProvPrefix("");
+                    setProvKey("");
+                    return refreshAll();
+                  });
+                }}
+                className="rounded bg-[#0b3c78] px-3 py-1.5 text-xs font-semibold text-white"
+              >
+                Add Provider
+              </button>
+            </div>
           </div>
         )}
 
@@ -503,6 +574,27 @@ export default function App() {
                 Run Eval
               </button>
               {evalOut && <pre className="overflow-auto rounded bg-slate-50 p-3 font-mono text-xs">{evalOut}</pre>}
+              <hr className="border-slate-200" />
+              <h3 className="text-xs font-bold uppercase tracking-wide text-slate-600">A/B Model Compare</h3>
+              <div className="grid grid-cols-2 gap-2">
+                <input value={cmpA} onChange={(e) => setCmpA(e.target.value)} placeholder="Model A" className="rounded border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs" />
+                <input value={cmpB} onChange={(e) => setCmpB(e.target.value)} placeholder="Model B" className="rounded border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs" />
+              </div>
+              <input value={cmpInput} onChange={(e) => setCmpInput(e.target.value)} placeholder="Shared prompt input" className="w-full rounded border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs" />
+              <button
+                onClick={() =>
+                  void apiFetch(
+                    baseUrl,
+                    "/api/evals/compare",
+                    { method: "POST", body: JSON.stringify({ model_a: cmpA, model_b: cmpB, input: cmpInput }) },
+                    apiKey
+                  ).then((r) => setCmpOut(JSON.stringify(r, null, 2)))
+                }
+                className="rounded border border-[#0b3c78] px-3 py-1.5 text-xs font-semibold text-[#0b3c78] hover:bg-sky-50"
+              >
+                Compare A vs B
+              </button>
+              {cmpOut && <pre className="overflow-auto rounded bg-slate-50 p-3 font-mono text-xs">{cmpOut}</pre>}
             </div>
           </div>
         )}
