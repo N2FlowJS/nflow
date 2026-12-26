@@ -1304,25 +1304,43 @@ static void handle_check_update(int fd) {
 
 static void handle_install_update(int fd) {
   nflow_update_info_t info;
-  char err_buf[256] = {0};
+  char err_buf[640] = {0};
   if (!nflow_updater_check(&info, err_buf, sizeof(err_buf))) {
-    char eb[320];
-    int en = snprintf(eb, sizeof(eb), "{\"success\":false,\"error\":\"%s\"}", err_buf[0] ? err_buf : "update check failed");
+    char esc_err[1280] = {0};
+    nflow_json_escape(err_buf[0] ? err_buf : "update check failed", esc_err, sizeof(esc_err));
+    char eb[1408];
+    int en = snprintf(eb, sizeof(eb), "{\"success\":false,\"error\":\"%s\"}", esc_err);
     nflow_http_send_response(fd, 502, "Bad Gateway", "application/json", NULL, eb, (size_t)en);
     return;
   }
   if (!nflow_updater_install(&info, err_buf, sizeof(err_buf))) {
-    char eb[384];
+    char esc_err[1280] = {0};
+    nflow_json_escape(err_buf[0] ? err_buf : "update install failed", esc_err, sizeof(esc_err));
+    char eb[1536];
     int en = snprintf(eb, sizeof(eb), "{\"success\":false,\"error\":\"%s\",\"asset_name\":\"%s\"}",
-                      err_buf[0] ? err_buf : "update install failed", info.asset_name);
+                      esc_err, info.asset_name);
     nflow_http_send_response(fd, 500, "Internal Server Error", "application/json", NULL, eb, (size_t)en);
     return;
   }
-  char buf[512];
+  char saved_path[512] = {0};
+  const char *sp = strstr(err_buf, "saved to ");
+  if (sp) {
+    sp += 9;
+    const char *end = strchr(sp, ';');
+    size_t len = end ? (size_t)(end - sp) : strlen(sp);
+    if (len >= sizeof(saved_path)) len = sizeof(saved_path) - 1U;
+    memcpy(saved_path, sp, len);
+    saved_path[len] = '\0';
+  }
+  char esc_msg[1280] = {0}, esc_path[1024] = {0};
+  nflow_json_escape(err_buf, esc_msg, sizeof(esc_msg));
+  nflow_json_escape(saved_path, esc_path, sizeof(esc_path));
+  char buf[2688];
   int out_n = snprintf(
       buf, sizeof(buf),
-      "{\"success\":true,\"installed\":\"%s\",\"asset_name\":\"%s\",\"sha256_verified\":true}",
-      info.latest, info.asset_name);
+      "{\"success\":true,\"installed\":\"%s\",\"asset_name\":\"%s\",\"sha256_verified\":true,"
+      "\"manual_install\":%s,\"saved_path\":\"%s\",\"message\":\"%s\"}",
+      info.latest, info.asset_name, saved_path[0] ? "true" : "false", esc_path, esc_msg);
   nflow_http_send_response(fd, 200, "OK", "application/json", NULL, buf, (size_t)out_n);
 }
 

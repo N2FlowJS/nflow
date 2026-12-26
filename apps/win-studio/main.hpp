@@ -724,7 +724,8 @@ inline LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
           nflow_json_get_string(body.c_str(), "asset_name", asset, sizeof(asset));
           std::string msg = std::string("Update available: v" NFLOW_VERSION_STR " -> v") + latest +
                             (asset[0] ? (std::string("\nAsset: ") + asset) : "") +
-                            "\n\nDownload, verify SHA-256, and install automatically now?";
+                            "\n\nDownload and verify SHA-256 of the installer into your Downloads folder?\n"
+                            "You can run setup from there after verification completes.";
           std::wstring wmsg(msg.begin(), msg.end());
           if (MessageBoxW(hwnd, wmsg.c_str(), L"nflow Update Available", MB_YESNO | MB_ICONINFORMATION) == IDYES) {
             nflow_http_response_t ir;
@@ -734,10 +735,38 @@ inline LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             std::string ibody = (ist == NFLOW_OK && ir.body) ? std::string(ir.body, ir.body_len) : "";
             nflow_http_response_free(&ir);
             if (ibody.find("\"success\":true") != std::string::npos) {
-              MessageBoxW(hwnd, L"Verified SHA-256 and launched silent installer.\nRestart nflow Studio after setup completes.",
-                          L"nflow Update Started", MB_OK | MB_ICONINFORMATION);
-            } else if (url[0] != '\0') {
-              ShellExecuteA(hwnd, "open", url, nullptr, nullptr, SW_SHOWNORMAL);
+              char saved_path[512] = {0};
+              char imsg[640] = {0};
+              nflow_json_get_string(ibody.c_str(), "saved_path", saved_path, sizeof(saved_path));
+              nflow_json_get_string(ibody.c_str(), "message", imsg, sizeof(imsg));
+              if (saved_path[0] != '\0') {
+                std::string sp(saved_path);
+                std::string ok_msg = std::string("Verified SHA-256 and saved installer to:\n") + sp +
+                                     "\n\nFor Windows security, downloaded installers are not run silently.\n"
+                                     "Open the download folder now to run setup?";
+                std::wstring wok(ok_msg.begin(), ok_msg.end());
+                if (MessageBoxW(hwnd, wok.c_str(), L"nflow Update Downloaded",
+                                MB_YESNO | MB_ICONINFORMATION) == IDYES) {
+                  size_t slash = sp.find_last_of("\\/");
+                  std::string folder = (slash != std::string::npos) ? sp.substr(0, slash) : sp;
+                  ShellExecuteA(hwnd, "open", folder.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+                }
+              } else {
+                std::string ok_msg = imsg[0] ? std::string(imsg)
+                                             : std::string("Verified SHA-256 and applied update.");
+                std::wstring wok(ok_msg.begin(), ok_msg.end());
+                MessageBoxW(hwnd, wok.c_str(), L"nflow Update Complete", MB_OK | MB_ICONINFORMATION);
+              }
+            } else {
+              char ierr[512] = {0};
+              nflow_json_get_string(ibody.c_str(), "error", ierr, sizeof(ierr));
+              if (ierr[0] != '\0') {
+                std::string emsg = std::string("Update failed:\n") + ierr;
+                std::wstring werr(emsg.begin(), emsg.end());
+                MessageBoxW(hwnd, werr.c_str(), L"nflow Update Error", MB_OK | MB_ICONERROR);
+              } else if (url[0] != '\0') {
+                ShellExecuteA(hwnd, "open", url, nullptr, nullptr, SW_SHOWNORMAL);
+              }
             }
           }
         } else {
