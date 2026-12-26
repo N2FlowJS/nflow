@@ -4,9 +4,11 @@
 
 ## Installer Integration (Windows & Linux)
 
-### Windows (`windows\install.cmd` / `windows\install.ps1`)
+### Windows (`setup.exe` / ZIP + `install.cmd`)
 
-Download `nflow-v2.1.0-windows-x64.zip` from GitHub Releases, extract it, and run:
+Download **`nflow-<ver>-windows-x64-setup.exe`** (NSIS wizard) or **`nflow-<ver>-windows-x64.zip`** from GitHub Releases.
+
+For the portable ZIP, extract it and run:
 
 ```powershell
 # Interactive
@@ -29,9 +31,19 @@ nflow-mcp --version
 Get-Content "$env:LOCALAPPDATA\nflow\mcp.json"
 ```
 
-### Linux (`linux/install.sh`)
+### Linux (`.deb` / `.rpm` / `.tar.gz`)
 
-Download `nflow-v2.1.0-linux-x64.tar.gz`, extract it, and run:
+Install natively on Debian/Ubuntu or Fedora/RHEL (auto-creates `/etc/nflow/mcp.json` and enables `nflowd.service`):
+
+```bash
+# Debian / Ubuntu
+sudo dpkg -i nflow_*_amd64.deb
+
+# Fedora / RHEL
+sudo rpm -i nflow-*.x86_64.rpm
+```
+
+Or download `nflow-v2.1.0-linux-x64.tar.gz`, extract it, and run:
 
 ```bash
 # User install (~/.local/bin + ~/.config/nflow/mcp.json)

@@ -228,8 +228,8 @@ ctest --test-dir build --output-on-failure
 # Optional TLS + SQLite/WAL build
 cmake -S . -B build-full -DNFLOW_ENABLE_TLS=ON -DNFLOW_ENABLE_SQLITE=ON</code></pre>
       <div class="grid" style="margin-top:16px">
-        <div class="card"><h3>Linux Installer</h3><p>Download the release tarball and run <code>./linux/install.sh</code> (user-local) or <code>./linux/install.sh --system</code> (systemd). Auto-generates <code>mcp.json</code>.</p></div>
-        <div class="card"><h3>Windows Installer</h3><p>Extract the release zip and double-click <code>windows\install.cmd</code> (adds PATH, Start Menu, optional <code>-AutoStart</code>). Auto-generates <code>mcp.json</code>.</p></div>
+        <div class="card"><h3>Linux Installers</h3><p>Native <code>.deb</code>, <code>.rpm</code> &amp; <code>.tar.gz</code> (CPack) with systemd <code>nflowd.service</code>. Auto-generates <code>/etc/nflow/mcp.json</code>.</p></div>
+        <div class="card"><h3>Windows Installers</h3><p>NSIS <code>setup.exe</code> wizard &amp; portable <code>.zip</code> (adds PATH, Start Menu, auto-start). Auto-generates <code>mcp.json</code>.</p></div>
         <div class="card"><h3>MCP Server &amp; Studio</h3><p>Ships with <code>nflow-mcp</code> (14 JSON-RPC tools, <a href="https://github.com/N2FlowJS/nflow/blob/main/docs/mcp.md" target="_blank" rel="noopener">MCP Guide</a>) plus 3-platform Studio (Web, Linux GTK3, Win32).</p></div>
       </div>
     </section>

@@ -118,4 +118,41 @@ install(TARGETS nflowd nflow-cli nflow-mcp nflow_static
   RUNTIME DESTINATION bin
   ARCHIVE DESTINATION lib
 )
+if(NFLOW_BUILD_STUDIO)
+  install(TARGETS nflow_studio RUNTIME DESTINATION bin)
+endif()
 install(FILES include/nflow.h DESTINATION include)
+install(FILES providers.conf.example DESTINATION share/nflow)
+install(FILES README.md docs/mcp.md DESTINATION share/doc/nflow)
+if(NOT WIN32)
+  install(FILES packaging/nflowd.service DESTINATION lib/systemd/system)
+endif()
+
+set(CPACK_PACKAGE_NAME "nflow")
+set(CPACK_PACKAGE_VENDOR "n2flowjs")
+set(CPACK_PACKAGE_CONTACT "n2flowjs <opensource@n2flowjs.dev>")
+set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "Pure C11 AI Gateway, Semantic Cache, MCP Server & Eval Control Plane")
+set(CPACK_PACKAGE_VERSION "${PROJECT_VERSION}")
+set(CPACK_PACKAGE_FILE_NAME "nflow-${PROJECT_VERSION}-${CMAKE_SYSTEM_NAME}-${CMAKE_SYSTEM_PROCESSOR}")
+if(WIN32)
+  set(CPACK_GENERATOR "ZIP")
+else()
+  set(CPACK_GENERATOR "TGZ;DEB;RPM")
+  set(CPACK_DEBIAN_PACKAGE_MAINTAINER "n2flowjs <opensource@n2flowjs.dev>")
+  set(CPACK_DEBIAN_PACKAGE_SECTION "net")
+  set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS ON)
+  set(CPACK_DEBIAN_FILE_NAME DEB-DEFAULT)
+  file(COPY
+    "${CMAKE_CURRENT_SOURCE_DIR}/packaging/linux/postinst"
+    "${CMAKE_CURRENT_SOURCE_DIR}/packaging/linux/prerm"
+    DESTINATION "${CMAKE_CURRENT_BINARY_DIR}/packaging/linux"
+    FILE_PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE GROUP_READ GROUP_EXECUTE WORLD_READ WORLD_EXECUTE
+  )
+  set(CPACK_DEBIAN_PACKAGE_CONTROL_EXTRA
+    "${CMAKE_CURRENT_BINARY_DIR}/packaging/linux/postinst;${CMAKE_CURRENT_BINARY_DIR}/packaging/linux/prerm")
+  set(CPACK_RPM_PACKAGE_LICENSE "MIT")
+  set(CPACK_RPM_PACKAGE_GROUP "Applications/Internet")
+  set(CPACK_RPM_POST_INSTALL_SCRIPT_FILE "${CMAKE_CURRENT_BINARY_DIR}/packaging/linux/postinst")
+  set(CPACK_RPM_PRE_UNINSTALL_SCRIPT_FILE "${CMAKE_CURRENT_BINARY_DIR}/packaging/linux/prerm")
+endif()
+include(CPack)

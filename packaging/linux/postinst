@@ -1,0 +1,28 @@
+#!/bin/sh
+set -e
+
+mkdir -p /etc/nflow
+
+if [ ! -f /etc/nflow/providers.conf ] && [ -f /usr/local/share/nflow/providers.conf.example ]; then
+  cp /usr/local/share/nflow/providers.conf.example /etc/nflow/providers.conf
+fi
+
+if [ -x /usr/local/bin/nflow-mcp ] && [ ! -f /etc/nflow/mcp.json ]; then
+  cat > /etc/nflow/mcp.json <<'EOF'
+{
+  "mcpServers": {
+    "nflow": {
+      "command": "/usr/local/bin/nflow-mcp",
+      "args": ["--url", "http://127.0.0.1:8787"]
+    }
+  }
+}
+EOF
+fi
+
+if command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ]; then
+  systemctl daemon-reload >/dev/null 2>&1 || true
+  systemctl enable --now nflowd.service >/dev/null 2>&1 || true
+fi
+
+exit 0
