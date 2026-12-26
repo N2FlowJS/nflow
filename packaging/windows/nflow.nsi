@@ -68,17 +68,10 @@ Section "nflow (Gateway, Studio, CLI & MCP)" SecMain
   nsExec::ExecToLog 'taskkill /IM nflowd.exe /F'
   Sleep 1200
 
-  ; Clean up any previous .old files, then rename locked EXEs aside (NTFS allows rename even while AV/handle lingers)
-  Delete /REBOOTOK "$INSTDIR\bin\*.old"
-  IfFileExists "$INSTDIR\bin\nflowd.exe" 0 +2
-    Rename "$INSTDIR\bin\nflowd.exe" "$INSTDIR\bin\nflowd.exe.old"
-  IfFileExists "$INSTDIR\bin\nflow-studio.exe" 0 +2
-    Rename "$INSTDIR\bin\nflow-studio.exe" "$INSTDIR\bin\nflow-studio.exe.old"
-  IfFileExists "$INSTDIR\bin\nflow-cli.exe" 0 +2
-    Rename "$INSTDIR\bin\nflow-cli.exe" "$INSTDIR\bin\nflow-cli.exe.old"
-  IfFileExists "$INSTDIR\bin\nflow-mcp.exe" 0 +2
-    Rename "$INSTDIR\bin\nflow-mcp.exe" "$INSTDIR\bin\nflow-mcp.exe.old"
-  Delete /REBOOTOK "$INSTDIR\bin\*.old"
+  ; If already installed, run the existing uninstaller silently first (data\ & HKCU theme are preserved)
+  IfFileExists "$INSTDIR\uninstall.exe" 0 +3
+    ExecWait '"$INSTDIR\uninstall.exe" /S _?=$INSTDIR'
+    Sleep 800
 
   SetOutPath "$INSTDIR"
   SetOverwrite on
