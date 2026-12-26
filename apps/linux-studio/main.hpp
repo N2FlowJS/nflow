@@ -306,6 +306,19 @@ inline void on_toggle_gateway(GtkButton *, gpointer data) {
                     static_cast<GSpawnFlags>(G_SPAWN_SEARCH_PATH | G_SPAWN_DO_NOT_REAP_CHILD),
                     nullptr, nullptr, &pid, &err)) {
     s->gw_pid = pid;
+    g_child_watch_add(pid, [](GPid cpid, gint status, gpointer data) {
+      auto *st = static_cast<State *>(data);
+      g_spawn_close_pid(cpid);
+      if (st && st->gw_pid == cpid) {
+        st->gw_pid = 0;
+        st->gw_online = false;
+        if (st->gw_btn) gtk_button_set_label(GTK_BUTTON(st->gw_btn), "Start Gateway");
+        if (st->conn_badge) gtk_label_set_text(GTK_LABEL(st->conn_badge), "OFFLINE");
+        char msg[96];
+        std::snprintf(msg, sizeof(msg), "nflowd exited (status=%d).", status);
+        st->set_status(msg);
+      }
+    }, s);
     s->set_status("Starting nflowd on " + s->url + "...");
     g_timeout_add(650, [](gpointer p) -> gboolean {
       refresh_all(*static_cast<State *>(p));
