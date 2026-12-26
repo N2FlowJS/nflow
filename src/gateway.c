@@ -1,5 +1,4 @@
 #include "nflow.h"
-#include "agent_mcp_installer.h"
 #include "cache.h"
 #include "dashboard.h"
 #include "eval.h"
@@ -26,6 +25,7 @@ typedef int nflow_socklen_t;
 #define nflow_shutdown_sock(s) shutdown(s, SHUT_RDWR)
 typedef socklen_t nflow_socklen_t;
 #endif
+#include "agent_mcp_installer.h"
 #include <errno.h>
 #include "compat_thread.h"
 #include <stdatomic.h>
