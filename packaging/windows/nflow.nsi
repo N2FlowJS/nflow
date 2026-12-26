@@ -34,8 +34,14 @@ VIAddVersionKey "FileDescription" "nflow Setup (Pure C11 AI Gateway, Semantic Ca
 VIAddVersionKey "FileVersion" "${VERSION}.0"
 VIAddVersionKey "ProductVersion" "${VERSION}"
 
-!define MUI_ICON "${STAGEDIR}\share\nflow\nflow.ico"
-!define MUI_UNICON "${STAGEDIR}\share\nflow\nflow.ico"
+!define MUI_ICON "..\..\assets\nflow.ico"
+!define MUI_UNICON "..\..\assets\nflow.ico"
+!define MUI_HEADERIMAGE
+!define MUI_HEADERIMAGE_RIGHT
+!define MUI_HEADERIMAGE_BITMAP "header.bmp"
+!define MUI_HEADERIMAGE_UNBITMAP "header.bmp"
+!define MUI_WELCOMEFINISHPAGE_BITMAP "wizard.bmp"
+!define MUI_UNWELCOMEFINISHPAGE_BITMAP "wizard.bmp"
 !define MUI_ABORTWARNING
 !define MUI_WELCOMEPAGE_TITLE "Welcome to nflow ${VERSION} Setup"
 !define MUI_WELCOMEPAGE_TEXT "This wizard will install nflow (nflowd.exe, nflow-studio.exe, nflow-cli.exe, nflow-mcp.exe) for the current user, generate mcp.json, and add nflow to your User PATH.$\r$\n$\r$\nClick Next to continue."
