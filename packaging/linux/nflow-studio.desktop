@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=nflow Studio
+Comment=Pure C11 AI Gateway, Semantic Cache & Eval Control Plane Studio
+Exec=nflow-studio
+Icon=nflow-studio
+Terminal=false
+Categories=Development;Network;
