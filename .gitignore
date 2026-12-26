@@ -22,5 +22,5 @@ test_nflow
 .DS_Store
 
 # Web Studio
-studio-web/node_modules/
+studio-web/node_modules
 studio-web/dist/
