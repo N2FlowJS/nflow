@@ -1138,6 +1138,75 @@ static void handle_nbase_status(nflow_gateway_t *gw, int fd) {
   nflow_http_send_response(fd, 200, "OK", "application/json", NULL, buf, (size_t)n);
 }
 
+static void handle_check_update(int fd) {
+#ifdef _WIN32
+  FILE *fp = _popen(
+      "curl.exe -sfL --max-time 8 -H \"Accept: application/vnd.github+json\" "
+      "-H \"User-Agent: nflow-updater/" NFLOW_VERSION_STR "\" "
+      "\"https://api.github.com/repos/N2FlowJS/nflow/releases/latest\"",
+      "r");
+#else
+  FILE *fp = popen(
+      "curl -sfL --max-time 8 -H 'Accept: application/vnd.github+json' "
+      "-H 'User-Agent: nflow-updater/" NFLOW_VERSION_STR "' "
+      "'https://api.github.com/repos/N2FlowJS/nflow/releases/latest'",
+      "r");
+#endif
+  if (!fp) {
+    const char *err = "{\"error\":\"Failed to invoke curl for GitHub Release check\"}";
+    nflow_http_send_response(fd, 502, "Bad Gateway", "application/json", NULL, err, strlen(err));
+    return;
+  }
+  char *raw = (char *)malloc(65536);
+  if (!raw) {
+#ifdef _WIN32
+    _pclose(fp);
+#else
+    pclose(fp);
+#endif
+    const char *err = "{\"error\":\"Out of memory\"}";
+    nflow_http_send_response(fd, 500, "Internal Server Error", "application/json", NULL, err, strlen(err));
+    return;
+  }
+  size_t total = 0;
+  size_t n = 0;
+  while (total + 1 < 65536 && (n = fread(raw + total, 1, 65535 - total, fp)) > 0) {
+    total += n;
+  }
+  raw[total] = '\0';
+#ifdef _WIN32
+  int rc = _pclose(fp);
+#else
+  int rc = pclose(fp);
+#endif
+  char tag[64] = {0};
+  if (rc != 0 || total == 0 || !nflow_json_get_string(raw, "tag_name", tag, sizeof(tag))) {
+    free(raw);
+    const char *err = "{\"error\":\"Failed to fetch latest release from GitHub\"}";
+    nflow_http_send_response(fd, 502, "Bad Gateway", "application/json", NULL, err, strlen(err));
+    return;
+  }
+  free(raw);
+  const char *latest = (tag[0] == 'v' || tag[0] == 'V') ? (tag + 1) : tag;
+  bool avail = (strcmp(latest, NFLOW_VERSION_STR) != 0);
+  char buf[512];
+  int out_n = snprintf(
+      buf,
+      sizeof(buf),
+      "{\"current\":\"%s\",\"latest\":\"%s\",\"tag\":\"%s\",\"update_available\":%s,"
+      "\"url\":\"https://github.com/N2FlowJS/nflow/releases/tag/%s\","
+      "\"asset_linux\":\"nflow-%s-Linux-x86_64.tar.gz\","
+      "\"asset_windows\":\"nflow-%s-windows-x64-setup.exe\"}",
+      NFLOW_VERSION_STR,
+      latest,
+      tag,
+      avail ? "true" : "false",
+      tag,
+      latest,
+      latest);
+  nflow_http_send_response(fd, 200, "OK", "application/json", NULL, buf, (size_t)out_n);
+}
+
 static void handle_info(nflow_gateway_t *gw, int fd) {
   nflow_mutex_lock(&gw->cfg_mu);
   size_t pcnt = gw->cfg.provider_count;
@@ -1437,6 +1506,8 @@ static void handle_client(nflow_gateway_t *gw, int fd) {
     handle_health_full(gw, fd);
   } else if (strcmp(method, "GET") == 0 && strcmp(path, "/api/info") == 0) {
     handle_info(gw, fd);
+  } else if (strcmp(method, "GET") == 0 && strcmp(path, "/api/admin/update") == 0) {
+    handle_check_update(fd);
   } else if (strcmp(method, "GET") == 0 && strcmp(path, "/api/nbase/status") == 0) {
     handle_nbase_status(gw, fd);
   } else if (strcmp(method, "GET") == 0 && strcmp(path, "/api/stats") == 0) {

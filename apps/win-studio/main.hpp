@@ -30,7 +30,8 @@ enum {
   ID_BTN_CLEAR_CACHE = 103,
   ID_BTN_THEME = 104,
   ID_EDIT_URL = 105,
-  ID_EDIT_OUT = 106
+  ID_EDIT_OUT = 106,
+  ID_BTN_CHECK_UPDATE = 107
 };
 
 struct State {
@@ -93,8 +94,9 @@ inline LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
       s->edit_url = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"http://127.0.0.1:8787", WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL, 110, 14, 280, 24, hwnd, (HMENU)ID_EDIT_URL, nullptr, nullptr);
       CreateWindowExW(0, L"BUTTON", L"Refresh", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, 404, 13, 86, 26, hwnd, (HMENU)ID_BTN_REFRESH, nullptr, nullptr);
       CreateWindowExW(0, L"BUTTON", L"Open Web UI", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, 498, 13, 108, 26, hwnd, (HMENU)ID_BTN_OPEN_WEB, nullptr, nullptr);
-      CreateWindowExW(0, L"BUTTON", L"Clear Cache", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, 614, 13, 100, 26, hwnd, (HMENU)ID_BTN_CLEAR_CACHE, nullptr, nullptr);
-      s->btn_theme = CreateWindowExW(0, L"BUTTON", L"Dark", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, 722, 13, 72, 26, hwnd, (HMENU)ID_BTN_THEME, nullptr, nullptr);
+      CreateWindowExW(0, L"BUTTON", L"Clear Cache", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, 614, 13, 96, 26, hwnd, (HMENU)ID_BTN_CLEAR_CACHE, nullptr, nullptr);
+      CreateWindowExW(0, L"BUTTON", L"Update", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, 716, 13, 72, 26, hwnd, (HMENU)ID_BTN_CHECK_UPDATE, nullptr, nullptr);
+      s->btn_theme = CreateWindowExW(0, L"BUTTON", L"Dark", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, 794, 13, 62, 26, hwnd, (HMENU)ID_BTN_THEME, nullptr, nullptr);
       s->edit_out = CreateWindowExW(
           WS_EX_CLIENTEDGE,
           L"EDIT",
@@ -124,6 +126,25 @@ inline LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         (void)nflow_http_request(g_state->host.c_str(), g_state->port, "POST", "/api/cache/clear", nullptr, nullptr, "application/json", "{}", 2, 3000, &res);
         nflow_http_response_free(&res);
         g_state->refresh();
+      } else if (id == ID_BTN_CHECK_UPDATE) {
+        std::string body = g_state->http_get("/api/admin/update");
+        char latest[64] = {0}, url[256] = {0};
+        nflow_json_get_string(body.c_str(), "latest", latest, sizeof(latest));
+        nflow_json_get_string(body.c_str(), "url", url, sizeof(url));
+        if (latest[0] == '\0') {
+          MessageBoxW(hwnd, L"Could not check GitHub Releases.\nEnsure nflowd.exe is running and online.", L"nflow Update", MB_OK | MB_ICONWARNING);
+        } else if (body.find("\"update_available\":true") != std::string::npos) {
+          std::string msg = std::string("Update available: v" NFLOW_VERSION_STR " -> v") + latest +
+                            "\n\nOpen GitHub Releases to download setup.exe?";
+          std::wstring wmsg(msg.begin(), msg.end());
+          if (MessageBoxW(hwnd, wmsg.c_str(), L"nflow Update Available", MB_YESNO | MB_ICONINFORMATION) == IDYES && url[0] != '\0') {
+            ShellExecuteA(hwnd, "open", url, nullptr, nullptr, SW_SHOWNORMAL);
+          }
+        } else {
+          std::string msg = std::string("You are up to date (v" NFLOW_VERSION_STR ", latest: v") + latest + ").";
+          std::wstring wmsg(msg.begin(), msg.end());
+          MessageBoxW(hwnd, wmsg.c_str(), L"nflow Up To Date", MB_OK | MB_ICONINFORMATION);
+        }
       } else if (id == ID_BTN_THEME) {
         g_state->dark = !g_state->dark;
         g_state->theme.set_dark(g_state->dark);
@@ -166,7 +187,7 @@ inline int run_studio(HINSTANCE hinst) {
       L"NFlowStudioClass",
       L"nflow Studio — Service Admin (v" NFLOW_VERSION_STR L")",
       WS_OVERLAPPEDWINDOW | WS_VISIBLE,
-      CW_USEDEFAULT, CW_USEDEFAULT, 840, 560,
+      CW_USEDEFAULT, CW_USEDEFAULT, 886, 560,
       nullptr, nullptr, hinst, nullptr);
   if (!s.hwnd) {
     WSACleanup();

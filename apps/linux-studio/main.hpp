@@ -113,6 +113,39 @@ inline void on_refresh_all(GtkButton *, gpointer data) {
   refresh_all(*static_cast<State *>(data));
 }
 
+inline void on_check_update(GtkButton *, gpointer data) {
+  State *s = static_cast<State *>(data);
+  int code = 0;
+  std::string body = s->http_call("GET", "/api/admin/update", "", &code);
+  if (code != 200 || body.empty()) {
+    s->set_status("Update check failed (cannot reach GitHub Releases).");
+    GtkWidget *dlg = gtk_message_dialog_new(
+        GTK_WINDOW(s->window), GTK_DIALOG_MODAL, GTK_MESSAGE_WARNING, GTK_BUTTONS_OK,
+        "Could not check GitHub Releases.\nMake sure nflowd is running and online.");
+    gtk_dialog_run(GTK_DIALOG(dlg));
+    gtk_widget_destroy(dlg);
+    return;
+  }
+  char latest[64] = {0}, url[256] = {0}, avail_str[16] = {0};
+  nflow_json_get_string(body.c_str(), "latest", latest, sizeof(latest));
+  nflow_json_get_string(body.c_str(), "url", url, sizeof(url));
+  bool avail = body.find("\"update_available\":true") != std::string::npos;
+  (void)avail_str;
+  std::string msg = avail
+      ? ("Update available: v" NFLOW_VERSION_STR " -> v" + std::string(latest) +
+         "\n\nOpen GitHub Releases to download the new package?")
+      : ("You are up to date (v" NFLOW_VERSION_STR ", latest: v" + std::string(latest) + ").");
+  s->set_status(avail ? ("Update available: v" + std::string(latest)) : ("Up to date (v" NFLOW_VERSION_STR ")"));
+  GtkWidget *dlg = gtk_message_dialog_new(
+      GTK_WINDOW(s->window), GTK_DIALOG_MODAL, GTK_MESSAGE_INFO,
+      avail ? GTK_BUTTONS_YES_NO : GTK_BUTTONS_OK, "%s", msg.c_str());
+  gint resp = gtk_dialog_run(GTK_DIALOG(dlg));
+  gtk_widget_destroy(dlg);
+  if (avail && resp == GTK_RESPONSE_YES && url[0] != '\0') {
+    gtk_show_uri_on_window(GTK_WINDOW(s->window), url, GDK_CURRENT_TIME, nullptr);
+  }
+}
+
 inline void on_probe_providers(GtkButton *, gpointer data) {
   State *s = static_cast<State *>(data);
   set_text_view(s->prov_view, s->http_call("GET", "/api/providers/health"));
@@ -264,6 +297,10 @@ inline int run_studio(int argc, char **argv) {
   GtkWidget *ref_btn = gtk_button_new_with_label("Refresh");
   g_signal_connect(ref_btn, "clicked", G_CALLBACK(on_refresh_all), &s);
   gtk_box_pack_end(GTK_BOX(hdr), ref_btn, FALSE, FALSE, 0);
+
+  GtkWidget *upd_btn = gtk_button_new_with_label("Check Update");
+  g_signal_connect(upd_btn, "clicked", G_CALLBACK(on_check_update), &s);
+  gtk_box_pack_end(GTK_BOX(hdr), upd_btn, FALSE, FALSE, 0);
   gtk_box_pack_start(GTK_BOX(s.root_box), hdr, FALSE, FALSE, 0);
 
   s.notebook = gtk_notebook_new();
