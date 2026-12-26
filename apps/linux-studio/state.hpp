@@ -4,7 +4,9 @@
 #ifndef _WIN32
 
 #include <gtk/gtk.h>
+#include <sys/stat.h>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <string>
 
@@ -38,6 +40,7 @@ struct State {
   GtkWidget *ov_detail = nullptr;
 
   /* Providers widgets */
+  GtkWidget *prov_cards = nullptr;
   GtkWidget *prov_view = nullptr;
   GtkWidget *prov_name = nullptr;
   GtkWidget *prov_prefix = nullptr;
@@ -99,6 +102,81 @@ struct State {
     }
   }
 };
+
+inline std::string theme_conf_path() {
+  const char *home = std::getenv("HOME");
+  return home ? (std::string(home) + "/.config/nflow/studio.conf") : "";
+}
+
+inline bool load_dark_mode_pref() {
+  std::string p = theme_conf_path();
+  if (p.empty()) return false;
+  FILE *fp = std::fopen(p.c_str(), "r");
+  if (!fp) return false;
+  char line[64] = {0};
+  bool dark = false;
+  while (std::fgets(line, sizeof(line), fp)) {
+    if (std::strncmp(line, "dark_mode=1", 11) == 0) dark = true;
+    else if (std::strncmp(line, "dark_mode=0", 11) == 0) dark = false;
+  }
+  std::fclose(fp);
+  return dark;
+}
+
+inline void save_dark_mode_pref(bool dark) {
+  const char *home = std::getenv("HOME");
+  if (!home) return;
+  mkdir((std::string(home) + "/.config").c_str(), 0755);
+  mkdir((std::string(home) + "/.config/nflow").c_str(), 0755);
+  FILE *fp = std::fopen(theme_conf_path().c_str(), "w");
+  if (!fp) return;
+  std::fprintf(fp, "dark_mode=%d\n", dark ? 1 : 0);
+  std::fclose(fp);
+}
+
+inline std::string pretty_json(const std::string &src) {
+  std::string out;
+  out.reserve(src.size() + src.size() / 3);
+  int indent = 0;
+  bool in_str = false;
+  bool esc = false;
+  auto push_nl = [&]() {
+    out.push_back('\n');
+    for (int k = 0; k < indent; k++) out.append("  ");
+  };
+  for (size_t i = 0; i < src.size(); i++) {
+    char c = src[i];
+    if (esc) { out.push_back(c); esc = false; continue; }
+    if (in_str) {
+      out.push_back(c);
+      if (c == '\\') esc = true;
+      else if (c == '"') in_str = false;
+      continue;
+    }
+    if (c == '"') { in_str = true; out.push_back(c); }
+    else if (c == '{' || c == '[') {
+      out.push_back(c);
+      if (i + 1 < src.size() && src[i + 1] != '}' && src[i + 1] != ']') {
+        indent++;
+        push_nl();
+      }
+    } else if (c == '}' || c == ']') {
+      if (i > 0 && src[i - 1] != '{' && src[i - 1] != '[') {
+        if (indent > 0) indent--;
+        push_nl();
+      }
+      out.push_back(c);
+    } else if (c == ',') {
+      out.push_back(c);
+      push_nl();
+    } else if (c == ':') {
+      out.append(": ");
+    } else if (c != ' ' && c != '\t' && c != '\r' && c != '\n') {
+      out.push_back(c);
+    }
+  }
+  return out;
+}
 
 inline void set_text_view(GtkWidget *tv, const std::string &text) {
   if (!tv) return;

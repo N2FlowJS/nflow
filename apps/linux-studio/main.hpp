@@ -47,23 +47,155 @@ inline void refresh_overview(State &s) {
   gtk_label_set_text(GTK_LABEL(s.kpi_lat), b3);
   gtk_label_set_text(GTK_LABEL(s.kpi_spend), b4);
 
-  set_text_view(s.ov_detail, "Readiness (/api/health/full):\n" + hf + "\n\nStats (/api/stats):\n" + stats);
+  set_text_view(s.ov_detail, "Readiness (/api/health/full):\n" + pretty_json(hf) + "\n\nStats (/api/stats):\n" + pretty_json(stats));
   s.set_status("Connected to " + s.url + "  (rate_limited=" + std::to_string(rlim) + ")");
+}
+
+inline void clear_box_children(GtkWidget *box) {
+  if (!box) return;
+  GList *children = gtk_container_get_children(GTK_CONTAINER(box));
+  for (GList *it = children; it != nullptr; it = it->next) {
+    gtk_widget_destroy(GTK_WIDGET(it->data));
+  }
+  g_list_free(children);
+}
+
+inline void refresh_providers(State &s);
+
+struct ProvBtnCtx {
+  State *s;
+  std::string name;
+};
+
+inline void on_card_reset_cb(GtkButton *, gpointer data) {
+  auto *ctx = static_cast<ProvBtnCtx *>(data);
+  if (!ctx || !ctx->s) return;
+  std::string path = "/api/providers/" + ctx->name + "/reset-circuit";
+  ctx->s->http_call("POST", path.c_str(), "{}");
+  refresh_providers(*ctx->s);
+  ctx->s->set_status("Reset circuit breaker: " + ctx->name);
+}
+
+inline void on_card_delete_cb(GtkButton *, gpointer data) {
+  auto *ctx = static_cast<ProvBtnCtx *>(data);
+  if (!ctx || !ctx->s) return;
+  GtkWidget *dlg = gtk_message_dialog_new(
+      GTK_WINDOW(ctx->s->window), GTK_DIALOG_MODAL, GTK_MESSAGE_WARNING, GTK_BUTTONS_YES_NO,
+      "Delete provider '%s'?", ctx->name.c_str());
+  gint resp = gtk_dialog_run(GTK_DIALOG(dlg));
+  gtk_widget_destroy(dlg);
+  if (resp == GTK_RESPONSE_YES) {
+    std::string path = "/api/providers/" + ctx->name;
+    ctx->s->http_call("DELETE", path.c_str(), "");
+    refresh_providers(*ctx->s);
+    ctx->s->set_status("Deleted provider: " + ctx->name);
+  }
+}
+
+inline void free_prov_btn_ctx(gpointer data, GClosure *) {
+  delete static_cast<ProvBtnCtx *>(data);
 }
 
 inline void refresh_providers(State &s) {
   std::string body = s.http_call("GET", "/api/providers");
-  set_text_view(s.prov_view, body.empty() ? "No response from /api/providers" : body);
+  set_text_view(s.prov_view, body.empty() ? "No response from /api/providers" : pretty_json(body));
+  if (!s.prov_cards) return;
+  clear_box_children(s.prov_cards);
+  if (body.empty()) return;
+
+  size_t pos = body.find('[');
+  if (pos == std::string::npos) return;
+  pos++;
+  int count = 0;
+  while (pos < body.size()) {
+    size_t obj_start = body.find('{', pos);
+    if (obj_start == std::string::npos) break;
+    size_t obj_end = body.find('}', obj_start);
+    if (obj_end == std::string::npos) break;
+    std::string obj = body.substr(obj_start, obj_end - obj_start + 1);
+    pos = obj_end + 1;
+
+    char name[64] = {0}, prefix[64] = {0}, host[128] = {0}, bpath[128] = {0};
+    int64_t port = 0, reqs = 0, errs = 0;
+    bool is_default = false, is_open = false;
+    nflow_json_get_string(obj.c_str(), "name", name, sizeof(name));
+    nflow_json_get_string(obj.c_str(), "model_prefix", prefix, sizeof(prefix));
+    nflow_json_get_string(obj.c_str(), "host", host, sizeof(host));
+    nflow_json_get_string(obj.c_str(), "base_path", bpath, sizeof(bpath));
+    nflow_json_get_i64(obj.c_str(), "port", &port);
+    nflow_json_get_i64(obj.c_str(), "req_count", &reqs);
+    nflow_json_get_i64(obj.c_str(), "err_count", &errs);
+    nflow_json_get_bool(obj.c_str(), "is_default", &is_default);
+    nflow_json_get_bool(obj.c_str(), "circuit_open", &is_open);
+    if (name[0] == '\0') continue;
+    count++;
+
+    GtkWidget *card = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
+    ui::add_class(card, "nf-prov-card");
+    if (is_open) ui::add_class(card, "nf-prov-open");
+
+    GtkWidget *left = gtk_box_new(GTK_ORIENTATION_VERTICAL, 3);
+    GtkWidget *top = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
+    GtkWidget *lbl_n = gtk_label_new(name);
+    gtk_widget_set_halign(lbl_n, GTK_ALIGN_START);
+    ui::add_class(lbl_n, "nf-prov-name");
+    gtk_box_pack_start(GTK_BOX(top), lbl_n, FALSE, FALSE, 0);
+    if (is_default) {
+      GtkWidget *dtag = gtk_label_new("DEFAULT");
+      ui::add_class(dtag, "nf-pill-default");
+      gtk_box_pack_start(GTK_BOX(top), dtag, FALSE, FALSE, 0);
+    }
+    if (prefix[0] != '\0') {
+      GtkWidget *ptag = gtk_label_new(prefix);
+      ui::add_class(ptag, "nb-muted");
+      gtk_box_pack_start(GTK_BOX(top), ptag, FALSE, FALSE, 0);
+    }
+    char meta[320];
+    std::snprintf(meta, sizeof(meta), "%s:%lld%s  •  reqs=%lld  •  errs=%lld",
+                  host, (long long)port, bpath, (long long)reqs, (long long)errs);
+    GtkWidget *lbl_m = gtk_label_new(meta);
+    gtk_widget_set_halign(lbl_m, GTK_ALIGN_START);
+    ui::add_class(lbl_m, "nb-sub");
+    gtk_box_pack_start(GTK_BOX(left), top, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(left), lbl_m, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(card), left, TRUE, TRUE, 0);
+
+    GtkWidget *pill = gtk_label_new(is_open ? "CIRCUIT OPEN" : "CLOSED");
+    ui::add_class(pill, is_open ? "nf-pill-open" : "nf-pill-closed");
+    gtk_widget_set_valign(pill, GTK_ALIGN_CENTER);
+    gtk_box_pack_start(GTK_BOX(card), pill, FALSE, FALSE, 0);
+
+    GtkWidget *rst = gtk_button_new_with_label("Reset");
+    gtk_widget_set_valign(rst, GTK_ALIGN_CENTER);
+    auto *rctx = new ProvBtnCtx{&s, name};
+    g_signal_connect_data(rst, "clicked", G_CALLBACK(on_card_reset_cb), rctx, free_prov_btn_ctx, GConnectFlags(0));
+    gtk_box_pack_start(GTK_BOX(card), rst, FALSE, FALSE, 0);
+
+    GtkWidget *del = gtk_button_new_with_label("Delete");
+    ui::add_class(del, "nf-btn-danger");
+    gtk_widget_set_valign(del, GTK_ALIGN_CENTER);
+    auto *dctx = new ProvBtnCtx{&s, name};
+    g_signal_connect_data(del, "clicked", G_CALLBACK(on_card_delete_cb), dctx, free_prov_btn_ctx, GConnectFlags(0));
+    gtk_box_pack_start(GTK_BOX(card), del, FALSE, FALSE, 0);
+
+    gtk_box_pack_start(GTK_BOX(s.prov_cards), card, FALSE, FALSE, 0);
+  }
+  if (count == 0) {
+    GtkWidget *empty = gtk_label_new("No providers configured.");
+    ui::add_class(empty, "nb-muted");
+    gtk_box_pack_start(GTK_BOX(s.prov_cards), empty, FALSE, FALSE, 6);
+  }
+  gtk_widget_show_all(s.prov_cards);
 }
 
 inline void refresh_traces(State &s) {
   std::string body = s.http_call("GET", "/api/traces");
-  set_text_view(s.trace_view, body.empty() ? "No traces yet." : body);
+  set_text_view(s.trace_view, body.empty() ? "No traces yet." : pretty_json(body));
 }
 
 inline void refresh_prompts(State &s) {
   std::string body = s.http_call("GET", "/api/prompts");
-  set_text_view(s.prompt_view, body.empty() ? "No prompts yet." : body);
+  set_text_view(s.prompt_view, body.empty() ? "No prompts yet." : pretty_json(body));
 }
 
 inline void refresh_all(State &s) {
@@ -102,6 +234,7 @@ inline void on_toggle_theme(GtkButton *, gpointer data) {
     gtk_style_context_remove_class(ctx, "nb-dark");
     gtk_button_set_label(GTK_BUTTON(s->theme_btn), "Dark");
   }
+  save_dark_mode_pref(s->dark_mode);
 }
 
 inline void on_open_web(GtkButton *, gpointer data) {
@@ -277,12 +410,55 @@ inline int run_studio(int argc, char **argv) {
   }
 
   gtk_init(&argc, &argv);
+  s.dark_mode = load_dark_mode_pref();
   ui::register_bundled_fonts();
   ui::apply_theme_css();
 
+  /* Instant branded GTK3 Splash screen */
+  GtkWidget *splash = gtk_window_new(GTK_WINDOW_TOPLEVEL);
+  gtk_window_set_title(GTK_WINDOW(splash), "nflow Studio");
+  gtk_window_set_decorated(GTK_WINDOW(splash), FALSE);
+  gtk_window_set_position(GTK_WINDOW(splash), GTK_WIN_POS_CENTER);
+  gtk_window_set_default_size(GTK_WINDOW(splash), 420, 146);
+  if (s.dark_mode) ui::add_class(splash, "nb-dark");
+  GtkWidget *sroot = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+  GtkWidget *sstripe = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
+  GtkWidget *ss1 = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
+  GtkWidget *ss2 = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
+  ui::add_class(ss1, "nb-stripe-navy");
+  ui::add_class(ss2, "nb-stripe-red");
+  gtk_widget_set_size_request(ss2, 120, 4);
+  gtk_box_pack_start(GTK_BOX(sstripe), ss1, TRUE, TRUE, 0);
+  gtk_box_pack_end(GTK_BOX(sstripe), ss2, FALSE, FALSE, 0);
+  gtk_box_pack_start(GTK_BOX(sroot), sstripe, FALSE, FALSE, 0);
+  GtkWidget *sbox = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
+  gtk_widget_set_margin_start(sbox, 24);
+  gtk_widget_set_margin_end(sbox, 24);
+  gtk_widget_set_margin_top(sbox, 18);
+  gtk_widget_set_margin_bottom(sbox, 18);
+  GtkWidget *stitle = gtk_label_new("nflow Studio");
+  ui::add_class(stitle, "nb-title");
+  GtkWidget *ssub = gtk_label_new("v" NFLOW_VERSION_STR "  |  " NFLOW_COMPANY_NAME "  |  C11 AI Gateway");
+  ui::add_class(ssub, "nb-sub");
+  GtkWidget *srow = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+  gtk_widget_set_halign(srow, GTK_ALIGN_CENTER);
+  GtkWidget *sp = gtk_spinner_new();
+  gtk_spinner_start(GTK_SPINNER(sp));
+  GtkWidget *sm = gtk_label_new("Connecting to nflowd AI Gateway...");
+  gtk_box_pack_start(GTK_BOX(srow), sp, FALSE, FALSE, 0);
+  gtk_box_pack_start(GTK_BOX(srow), sm, FALSE, FALSE, 0);
+  gtk_box_pack_start(GTK_BOX(sbox), stitle, FALSE, FALSE, 0);
+  gtk_box_pack_start(GTK_BOX(sbox), ssub, FALSE, FALSE, 0);
+  gtk_box_pack_start(GTK_BOX(sbox), srow, FALSE, FALSE, 4);
+  gtk_box_pack_start(GTK_BOX(sroot), sbox, TRUE, TRUE, 0);
+  gtk_container_add(GTK_CONTAINER(splash), sroot);
+  gtk_widget_show_all(splash);
+  while (gtk_events_pending()) gtk_main_iteration();
+
   s.window = gtk_window_new(GTK_WINDOW_TOPLEVEL);
-  gtk_window_set_title(GTK_WINDOW(s.window), "nflow Studio — Service Admin (v" NFLOW_VERSION_STR ")");
+  gtk_window_set_title(GTK_WINDOW(s.window), "nflow Studio v" NFLOW_VERSION_STR " - " NFLOW_COMPANY_NAME);
   gtk_window_set_default_size(GTK_WINDOW(s.window), 980, 680);
+  if (s.dark_mode) ui::add_class(s.window, "nb-dark");
   {
     const char *home = std::getenv("HOME");
     std::string local_icon = home ? (std::string(home) + "/.local/share/icons/hicolor/256x256/apps/nflow-studio.png") : "";
@@ -324,7 +500,7 @@ inline int run_studio(int argc, char **argv) {
   GtkWidget *title = gtk_label_new("nflow Studio");
   gtk_widget_set_halign(title, GTK_ALIGN_START);
   ui::add_class(title, "nb-title");
-  GtkWidget *sub = gtk_label_new(("v" NFLOW_VERSION_STR "  |  C11 AI Gateway  |  " + s.url).c_str());
+  GtkWidget *sub = gtk_label_new(("v" NFLOW_VERSION_STR "  |  " NFLOW_COMPANY_NAME "  |  C11 AI Gateway  |  " + s.url).c_str());
   gtk_widget_set_halign(sub, GTK_ALIGN_START);
   ui::add_class(sub, "nb-sub");
   gtk_box_pack_start(GTK_BOX(title_box), title, FALSE, FALSE, 0);
@@ -341,7 +517,7 @@ inline int run_studio(int argc, char **argv) {
   g_signal_connect(open_btn, "clicked", G_CALLBACK(on_open_web), &s);
   gtk_box_pack_end(GTK_BOX(hdr), open_btn, FALSE, FALSE, 0);
 
-  s.theme_btn = gtk_button_new_with_label("Dark");
+  s.theme_btn = gtk_button_new_with_label(s.dark_mode ? "Light" : "Dark");
   g_signal_connect(s.theme_btn, "clicked", G_CALLBACK(on_toggle_theme), &s);
   gtk_box_pack_end(GTK_BOX(hdr), s.theme_btn, FALSE, FALSE, 0);
 
@@ -390,9 +566,17 @@ inline int run_studio(int argc, char **argv) {
   gtk_box_pack_start(GTK_BOX(p_bar), s.reset_name, TRUE, TRUE, 0);
   gtk_box_pack_start(GTK_BOX(p_bar), rst_btn, FALSE, FALSE, 0);
   gtk_box_pack_start(GTK_BOX(t_pv), p_bar, FALSE, FALSE, 0);
-  GtkWidget *pv_sw = make_readonly_text_view(220);
+
+  GtkWidget *cards_sw = gtk_scrolled_window_new(nullptr, nullptr);
+  gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(cards_sw), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
+  gtk_widget_set_size_request(cards_sw, -1, 180);
+  s.prov_cards = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);
+  gtk_container_add(GTK_CONTAINER(cards_sw), s.prov_cards);
+  gtk_box_pack_start(GTK_BOX(t_pv), cards_sw, TRUE, TRUE, 0);
+
+  GtkWidget *pv_sw = make_readonly_text_view(130);
   s.prov_view = gtk_bin_get_child(GTK_BIN(pv_sw));
-  gtk_box_pack_start(GTK_BOX(t_pv), pv_sw, TRUE, TRUE, 0);
+  gtk_box_pack_start(GTK_BOX(t_pv), pv_sw, FALSE, TRUE, 0);
   GtkWidget *add_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
   s.prov_name = gtk_entry_new(); gtk_entry_set_placeholder_text(GTK_ENTRY(s.prov_name), "name");
   s.prov_prefix = gtk_entry_new(); gtk_entry_set_placeholder_text(GTK_ENTRY(s.prov_prefix), "prefix");
@@ -492,11 +676,18 @@ inline int run_studio(int argc, char **argv) {
   ui::add_class(ftr, "nb-footer");
   s.status_label = gtk_label_new("Ready.");
   gtk_widget_set_halign(s.status_label, GTK_ALIGN_START);
+  GtkWidget *ftr_dev = gtk_label_new(NFLOW_COMPANY_NAME "  |  " NFLOW_LICENSE_NAME);
+  gtk_widget_set_halign(ftr_dev, GTK_ALIGN_END);
   gtk_box_pack_start(GTK_BOX(ftr), s.status_label, TRUE, TRUE, 0);
+  gtk_box_pack_end(GTK_BOX(ftr), ftr_dev, FALSE, FALSE, 0);
   gtk_box_pack_end(GTK_BOX(s.root_box), ftr, FALSE, FALSE, 0);
 
+  gtk_widget_destroy(splash);
   gtk_widget_show_all(s.window);
-  refresh_all(s);
+  g_idle_add([](gpointer data) -> gboolean {
+    refresh_all(*static_cast<State *>(data));
+    return G_SOURCE_REMOVE;
+  }, &s);
   g_timeout_add_seconds(10, on_auto_refresh, &s);
   gtk_main();
   return 0;
