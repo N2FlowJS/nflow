@@ -568,8 +568,8 @@ inline void paint_main(HWND hwnd) {
 
   SelectObject(hdc, s.theme.font_mono);
   SetTextColor(hdc, s.theme.muted);
-  char sub[160];
-  std::snprintf(sub, sizeof(sub), "v%s  |  C11 AI Gateway  |  %s:%u",
+  char sub[192];
+  std::snprintf(sub, sizeof(sub), "v%s  |  N2FlowJS  |  C11 AI Gateway  |  %s:%u",
                 NFLOW_VERSION_STR, s.host.c_str(), static_cast<unsigned int>(s.port));
   TextOutA(hdc, 64, 40, sub, static_cast<int>(std::strlen(sub)));
 
@@ -646,8 +646,10 @@ inline void paint_main(HWND hwnd) {
   FillRect(hdc, &ftr, s.theme.br_white);
   SelectObject(hdc, s.theme.font_ui);
   SetTextColor(hdc, s.theme.muted);
-  RECT frt = {20, cli.bottom - 27, cli.right - 20, cli.bottom};
-  DrawTextA(hdc, s.status_msg.c_str(), -1, &frt, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+  RECT frt = {20, cli.bottom - 27, cli.right - 180, cli.bottom};
+  DrawTextA(hdc, s.status_msg.c_str(), -1, &frt, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+  RECT fdev = {cli.right - 176, cli.bottom - 27, cli.right - 20, cli.bottom};
+  DrawTextA(hdc, "N2FlowJS  |  MIT License", -1, &fdev, DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
 
   SelectObject(hdc, old_font);
   EndPaint(hwnd, &ps);
@@ -1071,7 +1073,7 @@ inline int run_studio(HINSTANCE hinst) {
   s.hwnd = CreateWindowExW(
       0,
       L"NFlowStudioClass",
-      L"nflow Studio - Service Admin (v" NFLOW_VERSION_STR L")",
+      L"nflow Studio v" NFLOW_VERSION_STR L" - N2FlowJS",
       WS_OVERLAPPEDWINDOW,
       CW_USEDEFAULT, CW_USEDEFAULT, 980, 620,
       nullptr, nullptr, hinst, nullptr);
@@ -1116,12 +1118,15 @@ inline int run_studio(HINSTANCE hinst) {
                                 DEFAULT_PITCH | FF_SWISS, L"Segoe UI");
         HGDIOBJ old_f = SelectObject(hdc, f_t);
         SetTextColor(hdc, RGB(11, 60, 120));
-        RECT rt = {24, 30, cli.right - 24, 62};
-        DrawTextA(hdc, "nflow Studio", -1, &rt, DT_CENTER | DT_SINGLELINE | DT_VCENTER);
+        RECT rt = {24, 24, cli.right - 24, 54};
+        DrawTextA(hdc, "nflow Studio", -1, &rt, DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
         SelectObject(hdc, f_s);
         SetTextColor(hdc, RGB(100, 116, 139));
-        RECT rs = {24, 66, cli.right - 24, 92};
-        DrawTextA(hdc, "Connecting to nflowd AI Gateway...", -1, &rs, DT_CENTER | DT_SINGLELINE | DT_VCENTER);
+        RECT rv = {24, 54, cli.right - 24, 74};
+        DrawTextA(hdc, "v" NFLOW_VERSION_STR "  |  N2FlowJS  |  C11 AI Gateway", -1, &rv,
+                  DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
+        RECT rs = {24, 76, cli.right - 24, 98};
+        DrawTextA(hdc, "Connecting to nflowd AI Gateway...", -1, &rs, DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
         /* Sleek track + navy bar */
         HBRUSH br_tr = CreateSolidBrush(RGB(226, 232, 240));
         RECT rtr = {56, 108, cli.right - 56, 114};
