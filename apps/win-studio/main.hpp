@@ -551,6 +551,8 @@ inline LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_PAINT:
       paint_main(hwnd);
       return 0;
+    case WM_ERASEBKGND:
+      return 1;
     case WM_SIZE:
       layout_controls(hwnd, LOWORD(lp), HIWORD(lp));
       InvalidateRect(hwnd, nullptr, TRUE);
@@ -717,7 +719,6 @@ inline int run_studio(HINSTANCE hinst) {
         }
       }
     }
-    if (IsDialogMessageA(s.hwnd, &msg)) continue;
     TranslateMessage(&msg);
     DispatchMessageW(&msg);
   }

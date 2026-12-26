@@ -27,7 +27,7 @@
 
 typedef struct nflow_update_info {
   char current[32];
-  char latest[32];
+  char latest[64];
   char tag[64];
   char release_url[512];
   char asset_name[128];
@@ -207,11 +207,11 @@ static inline bool nflow_upd_find_asset(const char *json, const char *suffix, ch
 static inline bool nflow_updater_check(nflow_update_info_t *out, char *err_buf, size_t err_cap) {
   memset(out, 0, sizeof(*out));
   snprintf(out->current, sizeof(out->current), "%s", NFLOW_VERSION_STR);
-  const char *api_url = "https://api.github.com/repos/" NFLOW_UPDATE_DEFAULT_REPO "/releases/latest";
 
   char *raw = NULL;
   size_t raw_len = 0;
 #ifdef _WIN32
+  const char *api_url = "https://api.github.com/repos/" NFLOW_UPDATE_DEFAULT_REPO "/releases/latest";
   if (!nflow_upd_winhttp_get(api_url, NULL, &raw, &raw_len) || !raw) {
     if (err_buf && err_cap) snprintf(err_buf, err_cap, "WinHTTP failed to fetch GitHub release");
     return false;
