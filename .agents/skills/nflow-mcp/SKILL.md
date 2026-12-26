@@ -48,6 +48,7 @@ Environment variables: `NFLOW_URL` (default `http://127.0.0.1:8787`), `NFLOW_API
 | `nflow_clear_cache` | — | — | Clear the in-memory exact response cache (does not delete `nbase` semantic entries). |
 | `nflow_clear_traces` | — | — | Clear in-memory trace ring buffer and reset counters (`POST /api/traces/clear`). |
 | `nflow_get_config` | — | — | Read active gateway configuration (`GET /api/config`: budget, PII redaction, cache, rate limit). |
+| `nflow_get_info` | — | — | Read `nflowd` runtime info and compiled capabilities (`GET /api/info`: TLS, SQLite, version). |
 | `nflow_list_traces` | — | `limit` (int, default `20`) | List recent in-memory traces (`GET /api/traces?limit=`, works when `nbase` is offline). |
 
 ## 3. Common Agent Workflows

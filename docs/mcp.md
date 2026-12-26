@@ -104,13 +104,14 @@ Windows absolute path example:
 | `NFLOW_API_KEY` / `--api-key` | *(empty)* | Optional Bearer / `X-API-Key` |
 | `-v` / `--version` | — | Print `nflow-mcp <version>` |
 
-## Available Tools (14)
+## Available Tools (15)
 
 | Tool | Required Args | Optional Args | Purpose |
 | --- | --- | --- | --- |
 | `nflow_health` | — | — | Deep readiness probe (`GET /api/health/full`): `open_circuits`, `nbase_reachable`, `sqlite_enabled`. |
 | `nflow_stats` | — | — | KPIs: requests, cache hit rate, avg/min/max/p95 latency, daily spend. |
 | `nflow_get_config` | — | — | Active gateway config (`GET /api/config`: budget, redaction, cache, rate limit). |
+| `nflow_get_info` | — | — | Runtime info & compiled capabilities (`GET /api/info`: TLS, SQLite, version). |
 | `nflow_providers` | — | — | List configured LLM providers (masked keys) and circuit breaker states. |
 | `nflow_reset_circuit` | `name` | — | Reset an `OPEN` circuit breaker for a provider. |
 | `nflow_list_traces` | — | `limit` | List recent in-memory traces (`GET /api/traces?limit=`, works when `nbase` is offline). |

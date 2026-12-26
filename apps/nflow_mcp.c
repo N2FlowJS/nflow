@@ -65,6 +65,7 @@ static void handle_tools_list(const char *id_raw) {
       "{\"name\":\"nflow_clear_cache\",\"description\":\"Clear the exact in-memory response cache\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}},"
       "{\"name\":\"nflow_clear_traces\",\"description\":\"Clear in-memory trace buffer and reset counters\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}},"
       "{\"name\":\"nflow_get_config\",\"description\":\"Read active gateway configuration (budget, redaction, cache, rate limit)\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}},"
+      "{\"name\":\"nflow_get_info\",\"description\":\"Read nflowd runtime info and compiled capabilities (TLS, SQLite, version)\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}},"
       "{\"name\":\"nflow_list_traces\",\"description\":\"List recent in-memory traces (works even when nbase is offline)\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"limit\":{\"type\":\"integer\"}}}}"
       "]}}\n";
   printf(tools, id_raw);
@@ -159,6 +160,8 @@ static void handle_tools_call(const char *id_raw, const char *line) {
     call_http(id_raw, "POST", "/api/traces/clear", "{}");
   } else if (strcmp(name, "nflow_get_config") == 0) {
     call_http(id_raw, "GET", "/api/config", NULL);
+  } else if (strcmp(name, "nflow_get_info") == 0) {
+    call_http(id_raw, "GET", "/api/info", NULL);
   } else if (strcmp(name, "nflow_list_traces") == 0) {
     int64_t limit = 20;
     (void)nflow_json_get_i64(args, "limit", &limit);
