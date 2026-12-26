@@ -76,9 +76,29 @@ jobs:
             dist-win64/*.zip
             dist-win64/*.exe
 
+  package-vscode:
+    name: Package VS Code Extension (.vsix)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Validate and package .vsix
+        run: |
+          cd editors/vscode
+          node --check extension.js
+          npx --yes @vscode/vsce package --no-dependencies
+          ls -lh *.vsix
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vscode-extension
+          path: editors/vscode/*.vsix
+
   publish:
     name: Publish GitHub Release
-    needs: [build-linux, build-windows]
+    needs: [build-linux, build-windows, package-vscode]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
@@ -86,7 +106,7 @@ jobs:
           path: artifacts
           merge-multiple: true
       - name: Generate SHA256SUMS
-        run: cd artifacts && sha256sum *.tar.gz *.deb *.rpm *.zip *.exe > SHA256SUMS.txt && cat SHA256SUMS.txt
+        run: cd artifacts && sha256sum *.tar.gz *.deb *.rpm *.zip *.exe *.vsix > SHA256SUMS.txt && cat SHA256SUMS.txt
       - uses: softprops/action-gh-release@v2
         with:
           files: artifacts/*
