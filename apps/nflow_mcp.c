@@ -68,7 +68,8 @@ static void handle_tools_list(const char *id_raw) {
       "{\"name\":\"nflow_get_config\",\"description\":\"Read active gateway configuration (budget, redaction, cache, rate limit)\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}},"
       "{\"name\":\"nflow_get_info\",\"description\":\"Read nflowd runtime info and compiled capabilities (TLS, SQLite, version)\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}},"
       "{\"name\":\"nflow_list_traces\",\"description\":\"List recent in-memory traces (works even when nbase is offline)\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"limit\":{\"type\":\"integer\"}}}},"
-      "{\"name\":\"nflow_check_update\",\"description\":\"Check GitHub Releases for a newer nflow version\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}}"
+      "{\"name\":\"nflow_check_update\",\"description\":\"Check GitHub Releases for a newer nflow version\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}},"
+      "{\"name\":\"nflow_memory_recall\",\"description\":\"Recall agent memories stored in connected nbase via nflowd\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"query\":{\"type\":\"string\"},\"k\":{\"type\":\"integer\"}},\"required\":[\"query\"]}}"
       "]}}\n";
   printf(tools, id_raw);
   fflush(stdout);
@@ -178,6 +179,15 @@ static void handle_tools_call(const char *id_raw, const char *line) {
     call_http(id_raw, "GET", path, NULL);
   } else if (strcmp(name, "nflow_check_update") == 0) {
     call_http(id_raw, "GET", "/api/admin/update", NULL);
+  } else if (strcmp(name, "nflow_memory_recall") == 0) {
+    char q[512] = {0}, eq[1024], body[1280];
+    int64_t k = 5;
+    (void)nflow_json_get_string(args, "query", q, sizeof(q));
+    (void)nflow_json_get_i64(args, "k", &k);
+    if (k <= 0 || k > 50) k = 5;
+    nflow_json_escape(q, eq, sizeof(eq));
+    snprintf(body, sizeof(body), "{\"query\":\"%s\",\"k\":%lld}", eq, (long long)k);
+    call_http(id_raw, "POST", "/api/memory/recall", body);
   } else {
     write_tool_result(id_raw, "Unknown tool", true);
   }
