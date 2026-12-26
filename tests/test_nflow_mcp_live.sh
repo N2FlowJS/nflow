@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+NFLOWD_BIN="${1:?nflowd binary path required}"
+MCP_BIN="${2:?nflow-mcp binary path required}"
+
+PORT=18787
+TMP_DIR="$(mktemp -d /tmp/nflow-mcp-live.XXXXXX)"
+cleanup() {
+  if [[ -n "${PID:-}" ]]; then
+    kill "$PID" 2>/dev/null || true
+    wait "$PID" 2>/dev/null || true
+  fi
+  rm -rf "$TMP_DIR"
+}
+trap cleanup EXIT
+
+"$NFLOWD_BIN" --port "$PORT" --prompts-file "$TMP_DIR/prompts.tsv" --trace-log "$TMP_DIR/traces.jsonl" >/dev/null 2>&1 &
+PID=$!
+
+READY=0
+for _ in $(seq 1 50); do
+  if printf '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"nflow_health","arguments":{}}}\n' \
+    | "$MCP_BIN" --url "http://127.0.0.1:$PORT" | grep -q '"isError":false'; then
+    READY=1
+    break
+  fi
+  sleep 0.1
+done
+if [[ "$READY" -ne 1 ]]; then
+  echo "nflowd did not become ready on port $PORT" >&2
+  exit 1
+fi
+
+OUT="$(printf '%s\n' \
+  '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"nflow_health","arguments":{}}}' \
+  '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"nflow_stats","arguments":{}}}' \
+  '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"nflow_get_config","arguments":{}}}' \
+  '{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"nflow_providers","arguments":{}}}' \
+  '{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"nflow_list_prompts","arguments":{}}}' \
+  '{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"nflow_save_prompt","arguments":{"name":"ci_prompt","system":"Be concise","user_template":"Hi"}}}' \
+  '{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"nflow_list_prompts","arguments":{}}}' \
+  '{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"nflow_delete_prompt","arguments":{"name":"ci_prompt"}}}' \
+  '{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"nflow_list_traces","arguments":{"limit":5}}}' \
+  '{"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"nflow_clear_traces","arguments":{}}}' \
+  '{"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"nflow_clear_cache","arguments":{}}}' \
+  | "$MCP_BIN" --url "http://127.0.0.1:$PORT")"
+
+ERR_COUNT="$(printf '%s\n' "$OUT" | grep -c '"isError":true' || true)"
+OK_COUNT="$(printf '%s\n' "$OUT" | grep -c '"isError":false' || true)"
+if [[ "$ERR_COUNT" -ne 0 || "$OK_COUNT" -ne 11 ]]; then
+  echo "Expected 11 successful MCP calls, got ok=$OK_COUNT err=$ERR_COUNT" >&2
+  echo "$OUT" >&2
+  exit 1
+fi
+echo "nflow-mcp live integration test passed (11/11 calls)"
