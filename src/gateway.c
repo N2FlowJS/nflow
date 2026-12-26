@@ -292,6 +292,9 @@ static void handle_proxy_chat(
   (void)nflow_json_get_bool(body, "cache", &req_cache);
   bool req_stream = false;
   (void)nflow_json_get_bool(body, "stream", &req_stream);
+  bool req_memory = false;
+  (void)nflow_json_get_bool(body, "memory_agent", &req_memory);
+  int memory_hits = 0;
   if (req_stream) {
     req_cache = false;
   }
@@ -525,15 +528,41 @@ static void handle_proxy_chat(
     nflow_storage_save_trace_nbase(&cfg_snap, tid, &tr);
   }
 
-  char extra[224];
+  /* Optional Agent Memory pre-recall signal from nbase when memory_agent=true */
+  if (req_memory && is_chat && tr.prompt_preview[0] != '\0' && cfg_snap.nbase_port > 0) {
+    char esc_mq[512];
+    nflow_json_escape(tr.prompt_preview, esc_mq, sizeof(esc_mq));
+    char mreq[768];
+    int mrlen = snprintf(
+        mreq, sizeof(mreq),
+        "{\"query\":\"%s\",\"k\":3,\"filters\":{\"kind\":\"agent_memory\"},\"include_meta\":true,\"include_text\":true}",
+        esc_mq);
+    nflow_http_response_t mres;
+    if (nflow_http_request(
+            cfg_snap.nbase_host[0] ? cfg_snap.nbase_host : "127.0.0.1",
+            cfg_snap.nbase_port, "POST", "/api/search/text",
+            NULL, NULL, "application/json", mreq, mrlen > 0 ? (size_t)mrlen : 0, 1500, &mres) == NFLOW_OK) {
+      if (mres.status_code == 200 && mres.body) {
+        const char *p = mres.body;
+        while ((p = strstr(p, "\"id\":")) != NULL) {
+          memory_hits++;
+          p += 5;
+        }
+      }
+      nflow_http_response_free(&mres);
+    }
+  }
+
+  char extra[256];
   uint64_t rid = atomic_fetch_add(&gw->next_req_id, 1);
   snprintf(
       extra,
       sizeof(extra),
-      "X-NFlow-Cache: %s\r\nX-NFlow-Provider: %s\r\nX-Request-Id: req-%llu\r\n",
+      "X-NFlow-Cache: %s\r\nX-NFlow-Provider: %s\r\nX-Request-Id: req-%llu\r\nX-NFlow-Memory-Hits: %d\r\n",
       nflow_cache_status_str(tr.cache_status),
       used->name,
-      (unsigned long long)rid);
+      (unsigned long long)rid,
+      memory_hits);
   nflow_http_send_response(
       client_fd,
       res.status_code,
