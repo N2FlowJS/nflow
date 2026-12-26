@@ -204,6 +204,34 @@ inline void draw_owner_button(const DRAWITEMSTRUCT *dis, bool is_primary, const 
   SelectObject(hdc, old_font);
 }
 
+inline void apply_dark_scrollbar(HWND ctrl, bool dark) {
+  if (!ctrl) return;
+  typedef HRESULT(WINAPI * SetWindowThemeFn)(HWND, LPCWSTR, LPCWSTR);
+  static SetWindowThemeFn fn = []() -> SetWindowThemeFn {
+    HMODULE mod = LoadLibraryA("uxtheme.dll");
+    return mod ? reinterpret_cast<SetWindowThemeFn>(GetProcAddress(mod, "SetWindowTheme")) : nullptr;
+  }();
+  if (fn) {
+    fn(ctrl, dark ? L"DarkMode_Explorer" : L"Explorer", nullptr);
+  }
+  SetWindowPos(ctrl, nullptr, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED);
+}
+
+inline void draw_input_border(HDC hdc, HWND ctrl, HWND parent, const Theme &t) {
+  if (!ctrl || !IsWindowVisible(ctrl)) return;
+  RECT rc;
+  GetWindowRect(ctrl, &rc);
+  MapWindowPoints(HWND_DESKTOP, parent, reinterpret_cast<LPPOINT>(&rc), 2);
+  InflateRect(&rc, 1, 1);
+  HPEN pen = CreatePen(PS_SOLID, 1, t.dark ? RGB(51, 65, 85) : t.border);
+  HGDIOBJ old_p = SelectObject(hdc, pen);
+  HGDIOBJ old_b = SelectObject(hdc, GetStockObject(NULL_BRUSH));
+  Rectangle(hdc, rc.left, rc.top, rc.right, rc.bottom);
+  SelectObject(hdc, old_b);
+  SelectObject(hdc, old_p);
+  DeleteObject(pen);
+}
+
 inline HWND make_label(HWND parent, HINSTANCE hInst, const char *text, int x, int y, int w, int h,
                        HFONT font, DWORD extra_style = 0) {
   HWND ctrl = CreateWindowExA(0, "STATIC", text, WS_CHILD | extra_style, x, y, w, h, parent,

@@ -688,6 +688,14 @@ inline void paint_main(HWND hwnd) {
   RECT fdev = {cli.right - 176, cli.bottom - 27, cli.right - 20, cli.bottom};
   DrawTextA(hdc, NFLOW_COMPANY_NAME "  |  " NFLOW_LICENSE_NAME, -1, &fdev, DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
 
+  // Subtle flat borders around visible input controls (replaces harsh 3D CLIENTEDGE)
+  ui::draw_input_border(hdc, s.edit_upd_tag, hwnd, s.theme);
+  ui::draw_input_border(hdc, s.edit_prov_name, hwnd, s.theme);
+  ui::draw_input_border(hdc, s.edit_prov_prefix, hwnd, s.theme);
+  ui::draw_input_border(hdc, s.edit_prov_url, hwnd, s.theme);
+  ui::draw_input_border(hdc, s.edit_prov_key, hwnd, s.theme);
+  ui::draw_input_border(hdc, s.edit_url, hwnd, s.theme);
+
   SelectObject(hdc, old_font);
   EndPaint(hwnd, &ps);
 }
@@ -724,43 +732,49 @@ inline LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
       s->btn_clear_cache = ui::make_button(hwnd, hinst, ID_BTN_CLEAR_CACHE, "Clear Cache", 0, 0, 96, 30, s->theme.font_ui, WS_VISIBLE | BS_OWNERDRAW);
 
       s->lbl_url = ui::make_label(hwnd, hinst, "nflowd URL:", 0, 0, 92, 22, s->theme.font_bold);
-      s->edit_url = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"http://127.0.0.1:8787",
-                                    WS_CHILD | WS_TABSTOP | ES_AUTOHSCROLL, 0, 0, 280, 26,
+      s->edit_url = CreateWindowExW(0, L"EDIT", L"http://127.0.0.1:8787",
+                                    WS_CHILD | WS_TABSTOP | ES_AUTOHSCROLL, 0, 0, 280, 24,
                                     hwnd, (HMENU)ID_EDIT_URL, hinst, nullptr);
       SendMessageW(s->edit_url, WM_SETFONT, (WPARAM)s->theme.font_ui, TRUE);
+      SendMessageW(s->edit_url, 0x00D3 /*EM_SETMARGINS*/, 1 | 2, MAKELPARAM(6, 6));
       s->btn_apply_url = ui::make_button(hwnd, hinst, ID_BTN_APPLY_URL, "Apply", 0, 0, 72, 28, s->theme.font_bold, BS_OWNERDRAW);
       s->btn_copy_mcp = ui::make_button(hwnd, hinst, ID_BTN_COPY_MCP, "Copy MCP", 0, 0, 110, 28, s->theme.font_ui, BS_OWNERDRAW);
       s->btn_reset_cb = ui::make_button(hwnd, hinst, ID_BTN_RESET_CB, "Reset Circuit Breaker", 0, 0, 160, 28, s->theme.font_bold, BS_OWNERDRAW);
       s->btn_clear_traces = ui::make_button(hwnd, hinst, ID_BTN_CLEAR_TRACES, "Clear Traces", 0, 0, 160, 28, s->theme.font_ui, BS_OWNERDRAW);
 
-      s->edit_prov_name = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"",
-                                          WS_CHILD | ES_AUTOHSCROLL, 0, 0, 104, 26,
+      s->edit_prov_name = CreateWindowExW(0, L"EDIT", L"",
+                                          WS_CHILD | ES_AUTOHSCROLL, 0, 0, 104, 24,
                                           hwnd, (HMENU)ID_EDIT_PROV_NAME, hinst, nullptr);
       SendMessageW(s->edit_prov_name, WM_SETFONT, (WPARAM)s->theme.font_mono, TRUE);
+      SendMessageW(s->edit_prov_name, 0x00D3 /*EM_SETMARGINS*/, 1 | 2, MAKELPARAM(6, 6));
       SendMessageW(s->edit_prov_name, 0x1501 /*EM_SETCUEBANNER*/, TRUE, reinterpret_cast<LPARAM>(L"name"));
-      s->edit_prov_prefix = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"*",
-                                            WS_CHILD | ES_AUTOHSCROLL, 0, 0, 64, 26,
+      s->edit_prov_prefix = CreateWindowExW(0, L"EDIT", L"*",
+                                            WS_CHILD | ES_AUTOHSCROLL, 0, 0, 64, 24,
                                             hwnd, (HMENU)ID_EDIT_PROV_PREFIX, hinst, nullptr);
       SendMessageW(s->edit_prov_prefix, WM_SETFONT, (WPARAM)s->theme.font_mono, TRUE);
+      SendMessageW(s->edit_prov_prefix, 0x00D3 /*EM_SETMARGINS*/, 1 | 2, MAKELPARAM(6, 6));
       SendMessageW(s->edit_prov_prefix, 0x1501 /*EM_SETCUEBANNER*/, TRUE, reinterpret_cast<LPARAM>(L"prefix"));
-      s->edit_prov_url = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"http://127.0.0.1:11434/v1",
-                                         WS_CHILD | ES_AUTOHSCROLL, 0, 0, 260, 26,
+      s->edit_prov_url = CreateWindowExW(0, L"EDIT", L"http://127.0.0.1:11434/v1",
+                                         WS_CHILD | ES_AUTOHSCROLL, 0, 0, 260, 24,
                                          hwnd, (HMENU)ID_EDIT_PROV_URL, hinst, nullptr);
       SendMessageW(s->edit_prov_url, WM_SETFONT, (WPARAM)s->theme.font_mono, TRUE);
+      SendMessageW(s->edit_prov_url, 0x00D3 /*EM_SETMARGINS*/, 1 | 2, MAKELPARAM(6, 6));
       SendMessageW(s->edit_prov_url, 0x1501 /*EM_SETCUEBANNER*/, TRUE, reinterpret_cast<LPARAM>(L"http(s)://.../v1"));
-      s->edit_prov_key = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"",
-                                         WS_CHILD | ES_AUTOHSCROLL, 0, 0, 128, 26,
+      s->edit_prov_key = CreateWindowExW(0, L"EDIT", L"",
+                                         WS_CHILD | ES_AUTOHSCROLL, 0, 0, 128, 24,
                                          hwnd, (HMENU)ID_EDIT_PROV_KEY, hinst, nullptr);
       SendMessageW(s->edit_prov_key, WM_SETFONT, (WPARAM)s->theme.font_mono, TRUE);
+      SendMessageW(s->edit_prov_key, 0x00D3 /*EM_SETMARGINS*/, 1 | 2, MAKELPARAM(6, 6));
       SendMessageW(s->edit_prov_key, 0x1501 /*EM_SETCUEBANNER*/, TRUE, reinterpret_cast<LPARAM>(L"api_key (opt)"));
       s->btn_add_prov = ui::make_button(hwnd, hinst, ID_BTN_ADD_PROV, "Add Provider", 0, 0, 108, 28,
                                         s->theme.font_bold, BS_OWNERDRAW);
 
       s->btn_upd_check = ui::make_button(hwnd, hinst, ID_BTN_UPD_CHECK, "Check & Update", 0, 0, 130, 26, s->theme.font_bold, BS_OWNERDRAW);
-      s->edit_upd_tag = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"latest",
+      s->edit_upd_tag = CreateWindowExW(0, L"EDIT", L"latest",
                                         WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL,
-                                        0, 0, 150, 26, hwnd, (HMENU)ID_EDIT_UPD_TAG, hinst, nullptr);
+                                        0, 0, 150, 24, hwnd, (HMENU)ID_EDIT_UPD_TAG, hinst, nullptr);
       SendMessageW(s->edit_upd_tag, WM_SETFONT, (WPARAM)s->theme.font_mono, TRUE);
+      SendMessageW(s->edit_upd_tag, 0x00D3 /*EM_SETMARGINS*/, 1 | 2, MAKELPARAM(6, 6));
       s->lbl_upd_status = CreateWindowExW(0, L"STATIC", L"Not checked yet.",
                                           WS_CHILD | WS_VISIBLE | SS_LEFT | SS_ENDELLIPSIS,
                                           0, 0, 420, 22, hwnd, nullptr, hinst, nullptr);
@@ -1104,6 +1118,8 @@ inline LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         g_state->dark = !g_state->dark;
         g_state->theme.set_dark(g_state->dark);
         SetWindowTextA(g_state->btn_theme, g_state->dark ? "Light" : "Dark");
+        ui::apply_dark_scrollbar(g_state->edit_out, g_state->dark);
+        ui::apply_dark_scrollbar(g_state->list_items, g_state->dark);
         InvalidateRect(hwnd, nullptr, TRUE);
         if (g_state->list_items) InvalidateRect(g_state->list_items, nullptr, TRUE);
         if (g_state->edit_out) InvalidateRect(g_state->edit_out, nullptr, TRUE);
