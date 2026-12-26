@@ -156,6 +156,7 @@ inline int run_studio(HINSTANCE hinst) {
   wc.lpfnWndProc = wnd_proc;
   wc.hInstance = hinst;
   wc.lpszClassName = L"NFlowStudioClass";
+  wc.hIcon = LoadIconA(hinst, MAKEINTRESOURCEA(1));
   wc.hCursor = LoadCursor(nullptr, IDC_ARROW);
   wc.hbrBackground = (HBRUSH)(COLOR_WINDOW + 1);
   RegisterClassW(&wc);
@@ -170,6 +171,11 @@ inline int run_studio(HINSTANCE hinst) {
   if (!s.hwnd) {
     WSACleanup();
     return 1;
+  }
+  HICON hico = LoadIconA(hinst, MAKEINTRESOURCEA(1));
+  if (hico) {
+    SendMessageW(s.hwnd, WM_SETICON, ICON_BIG, (LPARAM)hico);
+    SendMessageW(s.hwnd, WM_SETICON, ICON_SMALL, (LPARAM)hico);
   }
   s.refresh();
   MSG msg;

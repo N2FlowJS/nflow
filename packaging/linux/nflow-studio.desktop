@@ -5,4 +5,5 @@ Comment=Pure C11 AI Gateway, Semantic Cache & Eval Control Plane Studio
 Exec=nflow-studio
 Icon=nflow-studio
 Terminal=false
+StartupWMClass=nflow-studio
 Categories=Development;Network;
