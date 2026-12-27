@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`nflow-cli` `metrics` & `providers-health` commands (`apps/nflow_cli.c`, `tests/test_nflow_cli.cmake`, `tests/test_nflow_cli_live.sh`)**: Added Prometheus scrape (`GET /metrics`) and live provider health probe (`GET /api/providers/health`) CLI commands, plus live loopback CTest (`nflow_cli_live`, 10/10 commands).
 
 ### Fixed
+- **Linux Studio dark primary WCAG AA color (`apps/linux-studio/components/ui.hpp`)**: Synced `window.nb-dark .nb-btn-primary` from `#0284c7` to `#0369a1` (`5.93:1` against `#ffffff`) to match `nui` WCAG 2.1 AA 14/14 contrast.
 - **`nflow-cli compare` JSON escaping & truncation guard (`apps/nflow_cli.c`, `tests/test_nflow.c`, `tests/test_nflow_cli_live.sh`)**: Escaped `model_a` and `model_b` via `nflow_json_escape()`, expanded the request buffer with truncation checking, and added `test_eval_batch_and_compare_json` covering `/api/evals/batch` and escaped `/api/evals/compare`.
 - **`nflow-cli` URL percent-encoding (`apps/nflow_cli.c`)**: Added RFC 3986 `url_encode_component()` for `search-traces <query>` and `reset-circuit <name>` so spaces, `&`, `#`, `+`, and special characters are safely encoded with bounds checking.
 

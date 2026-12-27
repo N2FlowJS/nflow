@@ -57,6 +57,22 @@ check_cmd '"name":"cli_test"' prompt-set cli_test 'Be "concise" & helpful'
 check_cmd '"cli_test"' prompts
 check_cmd '"system":"Be \"concise\" & helpful"' prompt-get cli_test
 check_cmd '"deleted":1' prompt-delete cli_test
+check_cmd_fail() {
+  local needle="$1"
+  shift
+  local out rc=0
+  out="$("$CLI_BIN" "$@" --url "$URL" 2>&1)" || rc=$?
+  if [[ "$rc" -eq 0 ]]; then
+    echo "FAIL: nflow-cli $* unexpectedly succeeded: $out" >&2
+    exit 1
+  fi
+  if [[ "$out" != *"$needle"* ]]; then
+    echo "FAIL: nflow-cli $* missing '$needle': $out" >&2
+    exit 1
+  fi
+}
+check_cmd_fail '"prompt not found"' prompt-get cli_test
+check_cmd_fail '"prompt not found"' prompt-delete 'missing prompt&x=1#frag'
 check_cmd '"items"' traces
 cat >"$TMP_DIR/suite.json" <<'EOF'
 {"cases":[{"model":"m1","input":"hi","expected_contains":"ok"}]}
