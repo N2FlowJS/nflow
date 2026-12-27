@@ -7,6 +7,10 @@
 #include <fontconfig/fontconfig.h>
 #include <unistd.h>
 
+#ifdef NFLOW_HAS_NUI
+#include "nui_gtk3.hpp"
+#endif
+
 #include <cstdlib>
 #include <string>
 #include <vector>
@@ -17,6 +21,10 @@ inline void register_bundled_fonts() {
   static bool loaded = false;
   if (loaded) return;
   loaded = true;
+#ifdef NFLOW_HAS_NUI
+  nui::gtk3::register_disk_fonts("nflow");
+  return;
+#else
   FcConfig *cfg = FcConfigGetCurrent();
   if (!cfg) return;
 
@@ -51,6 +59,7 @@ inline void register_bundled_fonts() {
       }
     }
   }
+#endif
 }
 
 inline void apply_theme_css() {

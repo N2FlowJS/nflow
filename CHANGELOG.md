@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Shared `nui` Design System Integration (`CMakeLists.txt`, `apps/linux-studio/components/ui.hpp`, `apps/win-studio/components/ui.hpp`)**: Auto-detect sibling `../nui/include` (or `NFLOW_NUI_INCLUDE_DIR`) when building `nflow-studio`; reuse `nui::gtk3::register_disk_fonts("nflow")` on Linux GTK3 and `nui_tokens.h` (`nui_palette_light()` / `nui_palette_dark()`) on Win32 while keeping standalone fallbacks intact for isolated CI builds.
 - **`nflow-cli` `metrics` & `providers-health` commands (`apps/nflow_cli.c`, `tests/test_nflow_cli.cmake`, `tests/test_nflow_cli_live.sh`)**: Added Prometheus scrape (`GET /metrics`) and live provider health probe (`GET /api/providers/health`) CLI commands, plus live loopback CTest (`nflow_cli_live`, 10/10 commands).
 
 ### Fixed

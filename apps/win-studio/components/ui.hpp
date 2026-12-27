@@ -8,6 +8,10 @@
 #endif
 #include <windows.h>
 
+#ifdef NFLOW_HAS_NUI
+#include "nui_tokens.h"
+#endif
+
 #include <cstdint>
 #include <cstring>
 #include <cwchar>
@@ -96,6 +100,18 @@ struct Theme {
 
   void set_dark(bool enable) {
     dark = enable;
+#ifdef NFLOW_HAS_NUI
+    const nui_palette_rgb_t p = dark ? nui_palette_dark() : nui_palette_light();
+    bg = RGB(p.bg.r, p.bg.g, p.bg.b);
+    white = RGB(p.surface.r, p.surface.g, p.surface.b);
+    border = RGB(p.border.r, p.border.g, p.border.b);
+    text = RGB(p.text.r, p.text.g, p.text.b);
+    muted = RGB(p.text_muted.r, p.text_muted.g, p.text_muted.b);
+    navy_text = RGB(p.accent_text.r, p.accent_text.g, p.accent_text.b);
+    green_bg = RGB(p.ok_bg.r, p.ok_bg.g, p.ok_bg.b);
+    green_bd = RGB(p.ok_border.r, p.ok_border.g, p.ok_border.b);
+    green_tx = RGB(p.ok_text.r, p.ok_text.g, p.ok_text.b);
+#else
     if (dark) {
       bg = RGB(11, 17, 32);
       white = RGB(17, 24, 39);
@@ -117,6 +133,7 @@ struct Theme {
       green_bd = RGB(110, 231, 183);
       green_tx = RGB(4, 120, 87);
     }
+#endif
     if (br_bg) DeleteObject(br_bg);
     if (br_white) DeleteObject(br_white);
     br_bg = CreateSolidBrush(bg);
