@@ -53,6 +53,10 @@ check_cmd 'nflow_requests_total' metrics
 check_cmd '"items"' providers
 check_cmd '"items"' providers-health
 "$CLI_BIN" reset-circuit ollama --url "$URL" >/dev/null
+check_cmd '"name":"cli_test"' prompt-set cli_test 'Be "concise" & helpful'
+check_cmd '"cli_test"' prompts
+check_cmd '"system":"Be \"concise\" & helpful"' prompt-get cli_test
+check_cmd '"deleted":1' prompt-delete cli_test
 check_cmd '"items"' traces
 cat >"$TMP_DIR/suite.json" <<'EOF'
 {"cases":[{"model":"m1","input":"hi","expected_contains":"ok"}]}
@@ -68,4 +72,4 @@ fi
 "$CLI_BIN" clear-cache --url "$URL" >/dev/null
 "$CLI_BIN" clear-traces --url "$URL" >/dev/null
 
-echo "nflow-cli live integration test passed (11/11 commands)"
+echo "nflow-cli live integration test passed (15/15 commands)"

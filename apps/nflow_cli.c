@@ -23,6 +23,9 @@ static void usage(const char *prog) {
       "  %s providers-health [--url <url>]\n"
       "  %s reset-circuit <name> [--url <url>] [--api-key <key>]\n"
       "  %s prompts [--url <url>]\n"
+      "  %s prompt-set <name> <system> [--url <url>] [--api-key <key>]\n"
+      "  %s prompt-get <name> [--url <url>]\n"
+      "  %s prompt-delete <name> [--url <url>] [--api-key <key>]\n"
       "  %s traces [--url <url>]\n"
       "  %s search-traces <query> [--url <url>]\n"
       "  %s export-traces [--url <url>]\n"
@@ -31,6 +34,9 @@ static void usage(const char *prog) {
       "  %s eval <suite.json> [--url <url>] [--api-key <key>] [--min-pass-rate <0..1>]\n"
       "  %s compare <model_a> <model_b> <input> <expected> [--url <url>] [--api-key <key>]\n",
       NFLOW_VERSION_STR,
+      prog,
+      prog,
+      prog,
       prog,
       prog,
       prog,
@@ -197,6 +203,53 @@ int main(int argc, char **argv) {
     } else {
       printf("%s\n", res.body ? res.body : "");
       exit_code = res.status_code == 200 ? 0 : 1;
+    }
+  } else if (strcmp(cmd, "prompt-set") == 0 && argc >= 4) {
+    char ename[256], esys[2048], body[2400];
+    nflow_json_escape(argv[2], ename, sizeof(ename));
+    nflow_json_escape(argv[3], esys, sizeof(esys));
+    int n = snprintf(body, sizeof(body), "{\"name\":\"%s\",\"system\":\"%s\"}", ename, esys);
+    if (argv[2][0] == '\0' || n < 0 || (size_t)n >= sizeof(body)) {
+      fprintf(stderr, "Invalid or too-large prompt payload\n");
+      exit_code = 1;
+    } else if (nflow_http_request(host, port, "POST", "/api/prompts", api_key, NULL, "application/json", body, (size_t)n, 5000, &res) != NFLOW_OK) {
+      fprintf(stderr, "Failed to reach %s/api/prompts\n", url);
+      exit_code = 1;
+    } else {
+      printf("%s\n", res.body ? res.body : "");
+      exit_code = (res.status_code == 200 || res.status_code == 201) ? 0 : 1;
+    }
+  } else if (strcmp(cmd, "prompt-get") == 0 && argc >= 3) {
+    char enc[256];
+    char path[320];
+    if (argv[2][0] == '\0' || !url_encode_component(argv[2], enc, sizeof(enc))) {
+      fprintf(stderr, "Invalid or too-long prompt name: %s\n", argv[2]);
+      exit_code = 1;
+    } else {
+      snprintf(path, sizeof(path), "/api/prompts/%s", enc);
+      if (nflow_http_request(host, port, "GET", path, api_key, NULL, "application/json", NULL, 0, 5000, &res) != NFLOW_OK) {
+        fprintf(stderr, "Failed to reach %s%s\n", url, path);
+        exit_code = 1;
+      } else {
+        printf("%s\n", res.body ? res.body : "");
+        exit_code = res.status_code == 200 ? 0 : 1;
+      }
+    }
+  } else if (strcmp(cmd, "prompt-delete") == 0 && argc >= 3) {
+    char enc[256];
+    char path[320];
+    if (argv[2][0] == '\0' || !url_encode_component(argv[2], enc, sizeof(enc))) {
+      fprintf(stderr, "Invalid or too-long prompt name: %s\n", argv[2]);
+      exit_code = 1;
+    } else {
+      snprintf(path, sizeof(path), "/api/prompts/%s", enc);
+      if (nflow_http_request(host, port, "DELETE", path, api_key, NULL, "application/json", NULL, 0, 5000, &res) != NFLOW_OK) {
+        fprintf(stderr, "Failed to reach %s%s\n", url, path);
+        exit_code = 1;
+      } else {
+        printf("%s\n", res.body ? res.body : "");
+        exit_code = res.status_code == 200 ? 0 : 1;
+      }
     }
   } else if (strcmp(cmd, "traces") == 0) {
     if (nflow_http_request(host, port, "GET", "/api/traces", api_key, NULL, "application/json", NULL, 0, 5000, &res) != NFLOW_OK) {
