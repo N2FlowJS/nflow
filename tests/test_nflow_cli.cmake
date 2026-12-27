@@ -82,4 +82,14 @@ if(LONG_SRCH_RC EQUAL 0 OR NOT LONG_SRCH_ERR MATCHES "Search query too long")
   message(FATAL_ERROR "Expected search-traces encoded overflow rejection: ${LONG_SRCH_RC} ${LONG_SRCH_ERR}")
 endif()
 
+execute_process(COMMAND "${PROG}" eval "nonexistent_suite_xyz.json" RESULT_VARIABLE MISS_EVAL_RC ERROR_VARIABLE MISS_EVAL_ERR)
+if(MISS_EVAL_RC EQUAL 0 OR NOT MISS_EVAL_ERR MATCHES "Cannot read eval suite")
+  message(FATAL_ERROR "Expected eval missing file rejection: ${MISS_EVAL_RC} ${MISS_EVAL_ERR}")
+endif()
+
+execute_process(COMMAND "${PROG}" health --url "http://" RESULT_VARIABLE BAD_URL_RC ERROR_VARIABLE BAD_URL_ERR)
+if(BAD_URL_RC EQUAL 0 OR NOT BAD_URL_ERR MATCHES "Invalid --url")
+  message(FATAL_ERROR "Expected invalid --url rejection: ${BAD_URL_RC} ${BAD_URL_ERR}")
+endif()
+
 message(STATUS "nflow-cli smoke test passed (${VER_OUT})")
