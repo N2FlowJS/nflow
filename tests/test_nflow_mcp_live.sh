@@ -55,4 +55,34 @@ if [[ "$ERR_COUNT" -ne 0 || "$OK_COUNT" -ne 13 ]]; then
   echo "$OUT" >&2
   exit 1
 fi
-echo "nflow-mcp live integration test passed (13/13 calls)"
+
+kill "$PID" 2>/dev/null || true
+wait "$PID" 2>/dev/null || true
+PID=""
+
+# Verify --api-key authentication and trailing-slash --url on protected nflowd
+PORT_AUTH=18789
+"$NFLOWD_BIN" --port "$PORT_AUTH" --api-key "mcp-secret" --prompts-file "$TMP_DIR/prompts.tsv" --trace-log "$TMP_DIR/traces.jsonl" >/dev/null 2>&1 &
+PID=$!
+AUTH_READY=0
+for _ in $(seq 1 50); do
+  if printf '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"nflow_clear_cache","arguments":{}}}\n' \
+    | "$MCP_BIN" --url "http://127.0.0.1:$PORT_AUTH/" --api-key "mcp-secret" | grep -q '"isError":false'; then
+    AUTH_READY=1
+    break
+  fi
+  sleep 0.1
+done
+if [[ "$AUTH_READY" -ne 1 ]]; then
+  echo "Authenticated nflowd did not become ready on port $PORT_AUTH" >&2
+  exit 1
+fi
+
+UNAUTH_OUT="$(printf '{"jsonrpc":"2.0","id":99,"method":"tools/call","params":{"name":"nflow_clear_cache","arguments":{}}}\n' \
+  | "$MCP_BIN" --url "http://127.0.0.1:$PORT_AUTH/")"
+if [[ "$UNAUTH_OUT" != *'"isError":true'* || "$UNAUTH_OUT" != *'unauthorized'* ]]; then
+  echo "Expected missing --api-key call to fail on protected nflowd: $UNAUTH_OUT" >&2
+  exit 1
+fi
+
+echo "nflow-mcp live integration test passed (15/15 calls)"

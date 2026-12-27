@@ -56,4 +56,19 @@ if(NOT MCP_OUT MATCHES "\"id\":5,\"error\":\\{\"code\":-32601")
   message(FATAL_ERROR "Missing -32601 method-not-found response in output:\n${MCP_OUT}")
 endif()
 
+execute_process(COMMAND "${PROG}" --url "http://" RESULT_VARIABLE BAD_URL_RC ERROR_VARIABLE BAD_URL_ERR)
+if(BAD_URL_RC EQUAL 0 OR NOT BAD_URL_ERR MATCHES "Invalid --url")
+  message(FATAL_ERROR "Expected invalid --url rejection: ${BAD_URL_RC} ${BAD_URL_ERR}")
+endif()
+
+execute_process(COMMAND "${PROG}" --url "http://127.0.0.1:70000" RESULT_VARIABLE BAD_PORT_RC ERROR_VARIABLE BAD_PORT_ERR)
+if(BAD_PORT_RC EQUAL 0 OR NOT BAD_PORT_ERR MATCHES "Invalid --url")
+  message(FATAL_ERROR "Expected out-of-range --url port rejection: ${BAD_PORT_RC} ${BAD_PORT_ERR}")
+endif()
+
+execute_process(COMMAND "${PROG}" --api-key RESULT_VARIABLE MISS_KEY_RC ERROR_VARIABLE MISS_KEY_ERR)
+if(MISS_KEY_RC EQUAL 0 OR NOT MISS_KEY_ERR MATCHES "Missing value for --api-key")
+  message(FATAL_ERROR "Expected missing --api-key value rejection: ${MISS_KEY_RC} ${MISS_KEY_ERR}")
+endif()
+
 message(STATUS "nflow-mcp smoke test passed (${VER_OUT}, ${TOOL_COUNT} tools)")

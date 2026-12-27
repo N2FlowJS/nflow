@@ -200,16 +200,27 @@ int main(int argc, char **argv) {
 #endif
   const char *env_url = getenv("NFLOW_URL");
   if (env_url && env_url[0] != '\0') {
-    (void)nflow_parse_http_url(env_url, g_host, sizeof(g_host), &g_port, NULL, 0);
+    if (!nflow_parse_http_url(env_url, g_host, sizeof(g_host), &g_port, NULL, 0)) {
+      fprintf(stderr, "Invalid NFLOW_URL: %s\n", env_url);
+      return 1;
+    }
   }
   const char *env_key = getenv("NFLOW_API_KEY");
   if (env_key && env_key[0] != '\0') {
     snprintf(g_api_key, sizeof(g_api_key), "%s", env_key);
   }
   for (int i = 1; i < argc; i++) {
-    if (strcmp(argv[i], "--url") == 0 && i + 1 < argc) {
-      (void)nflow_parse_http_url(argv[++i], g_host, sizeof(g_host), &g_port, NULL, 0);
-    } else if (strcmp(argv[i], "--api-key") == 0 && i + 1 < argc) {
+    if (strcmp(argv[i], "--url") == 0) {
+      if (i + 1 >= argc || !nflow_parse_http_url(argv[i + 1], g_host, sizeof(g_host), &g_port, NULL, 0)) {
+        fprintf(stderr, "Invalid --url: %s\n", (i + 1 < argc) ? argv[i + 1] : "");
+        return 1;
+      }
+      i++;
+    } else if (strcmp(argv[i], "--api-key") == 0) {
+      if (i + 1 >= argc) {
+        fprintf(stderr, "Missing value for --api-key\n");
+        return 1;
+      }
       snprintf(g_api_key, sizeof(g_api_key), "%s", argv[++i]);
     } else if (strcmp(argv[i], "-v") == 0 || strcmp(argv[i], "--version") == 0) {
       printf("nflow-mcp %s\n", NFLOW_VERSION_STR);
