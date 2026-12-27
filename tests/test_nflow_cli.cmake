@@ -71,4 +71,15 @@ if(ESC_CMP_RC EQUAL 0 OR NOT ESC_CMP_ERR MATCHES "Compare payload invalid or too
   message(FATAL_ERROR "Expected compare escaped-buffer truncation rejection: ${ESC_CMP_RC} ${ESC_CMP_ERR}")
 endif()
 
+execute_process(COMMAND "${PROG}" reset-circuit "" RESULT_VARIABLE EMPTY_RST_RC ERROR_VARIABLE EMPTY_RST_ERR)
+if(EMPTY_RST_RC EQUAL 0 OR NOT EMPTY_RST_ERR MATCHES "Invalid or too-long provider name")
+  message(FATAL_ERROR "Expected reset-circuit empty provider rejection: ${EMPTY_RST_RC} ${EMPTY_RST_ERR}")
+endif()
+
+string(REPEAT " " 180 SPACES_Q)
+execute_process(COMMAND "${PROG}" search-traces "${SPACES_Q}" RESULT_VARIABLE LONG_SRCH_RC ERROR_VARIABLE LONG_SRCH_ERR)
+if(LONG_SRCH_RC EQUAL 0 OR NOT LONG_SRCH_ERR MATCHES "Search query too long")
+  message(FATAL_ERROR "Expected search-traces encoded overflow rejection: ${LONG_SRCH_RC} ${LONG_SRCH_ERR}")
+endif()
+
 message(STATUS "nflow-cli smoke test passed (${VER_OUT})")
