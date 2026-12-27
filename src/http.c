@@ -734,6 +734,27 @@ void nflow_http_send_response(
   }
 }
 
+static bool parse_strict_port(const char *s, uint16_t *out) {
+  if (!s || *s == '\0') {
+    return false;
+  }
+  unsigned long val = 0UL;
+  for (const char *p = s; *p != '\0'; p++) {
+    if (*p < '0' || *p > '9') {
+      return false;
+    }
+    val = val * 10UL + (unsigned long)(*p - '0');
+    if (val > 65535UL) {
+      return false;
+    }
+  }
+  if (val == 0UL) {
+    return false;
+  }
+  *out = (uint16_t)val;
+  return true;
+}
+
 bool nflow_parse_http_url(
     const char *url,
     char *host,
@@ -762,34 +783,36 @@ bool nflow_parse_http_url(
   memcpy(hp, p, hp_len);
   hp[hp_len] = '\0';
 
+  const char *host_src = hp;
   if (hp[0] == '[') {
     char *rbracket = strchr(hp + 1, ']');
     if (!rbracket || rbracket == hp + 1) {
       return false;
     }
     *rbracket = '\0';
+    host_src = hp + 1;
     if (rbracket[1] == ':') {
-      int parsed = atoi(rbracket + 2);
-      *port = (parsed > 0 && parsed <= 65535) ? (uint16_t)parsed : def_port;
+      if (!parse_strict_port(rbracket + 2, port)) {
+        return false;
+      }
     } else if (rbracket[1] == '\0') {
       *port = def_port;
     } else {
       return false;
     }
-    strncpy(host, hp + 1, host_cap - 1);
-    host[host_cap - 1] = '\0';
   } else {
     char *colon = strrchr(hp, ':');
     if (colon) {
       *colon = '\0';
-      int parsed = atoi(colon + 1);
-      *port = (parsed > 0 && parsed <= 65535) ? (uint16_t)parsed : def_port;
+      if (!parse_strict_port(colon + 1, port)) {
+        return false;
+      }
     } else {
       *port = def_port;
     }
-    strncpy(host, hp, host_cap - 1);
-    host[host_cap - 1] = '\0';
   }
+  strncpy(host, host_src, host_cap - 1);
+  host[host_cap - 1] = '\0';
   if (path && path_cap > 0) {
     if (slash) {
       strncpy(path, slash, path_cap - 1);

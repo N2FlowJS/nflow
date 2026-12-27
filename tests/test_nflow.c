@@ -1081,7 +1081,18 @@ static void test_parse_http_url_ipv6(void) {
   CHECK(nflow_parse_http_url("https://[2001:db8::1]:8443", host, sizeof(host), &port, path, sizeof(path)));
   CHECK(strcmp(host, "2001:db8::1") == 0 && port == 8443 && strcmp(path, "") == 0);
 
+  CHECK(nflow_parse_http_url("https://[::1]/v1", host, sizeof(host), &port, path, sizeof(path)));
+  CHECK(strcmp(host, "::1") == 0 && port == 443 && strcmp(path, "/v1") == 0);
+
+  CHECK(nflow_parse_http_url("https://api.example.com/v1", host, sizeof(host), &port, path, sizeof(path)));
+  CHECK(strcmp(host, "api.example.com") == 0 && port == 443 && strcmp(path, "/v1") == 0);
+
   CHECK(!nflow_parse_http_url("http://[::1", host, sizeof(host), &port, path, sizeof(path)));
   CHECK(!nflow_parse_http_url("http://[]:8787", host, sizeof(host), &port, path, sizeof(path)));
   CHECK(!nflow_parse_http_url("http://[::1]abc:8787", host, sizeof(host), &port, path, sizeof(path)));
+  CHECK(!nflow_parse_http_url("http://127.0.0.1:0/health", host, sizeof(host), &port, path, sizeof(path)));
+  CHECK(!nflow_parse_http_url("http://127.0.0.1:65536/health", host, sizeof(host), &port, path, sizeof(path)));
+  CHECK(!nflow_parse_http_url("http://[::1]:70000/health", host, sizeof(host), &port, path, sizeof(path)));
+  CHECK(!nflow_parse_http_url("http://127.0.0.1:abc/health", host, sizeof(host), &port, path, sizeof(path)));
+  CHECK(!nflow_parse_http_url("http://127.0.0.1:/health", host, sizeof(host), &port, path, sizeof(path)));
 }

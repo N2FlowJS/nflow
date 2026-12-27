@@ -92,4 +92,14 @@ if(BAD_URL_RC EQUAL 0 OR NOT BAD_URL_ERR MATCHES "Invalid --url")
   message(FATAL_ERROR "Expected invalid --url rejection: ${BAD_URL_RC} ${BAD_URL_ERR}")
 endif()
 
+execute_process(COMMAND "${PROG}" health --url "http://127.0.0.1:70000" RESULT_VARIABLE BAD_PORT_RC ERROR_VARIABLE BAD_PORT_ERR)
+if(BAD_PORT_RC EQUAL 0 OR NOT BAD_PORT_ERR MATCHES "Invalid --url")
+  message(FATAL_ERROR "Expected out-of-range port --url rejection: ${BAD_PORT_RC} ${BAD_PORT_ERR}")
+endif()
+
+execute_process(COMMAND "${PROG}" health --url "http://[::1" RESULT_VARIABLE BAD_V6_RC ERROR_VARIABLE BAD_V6_ERR)
+if(BAD_V6_RC EQUAL 0 OR NOT BAD_V6_ERR MATCHES "Invalid --url")
+  message(FATAL_ERROR "Expected malformed IPv6 --url rejection: ${BAD_V6_RC} ${BAD_V6_ERR}")
+endif()
+
 message(STATUS "nflow-cli smoke test passed (${VER_OUT})")
