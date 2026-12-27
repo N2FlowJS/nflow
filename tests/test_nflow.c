@@ -305,6 +305,7 @@ static void test_redact_metrics_and_budget_guardrail(void);
 static void test_eval_batch_and_compare_json(void);
 static void test_gateway_bind_host_ipv6_and_invalid(void);
 static void test_parse_http_url_ipv6(void);
+static void test_config_ipv6_save_load_and_env_bounds(void);
 
 int main(void) {
   printf("nflow v%s C11 test suite\n", NFLOW_VERSION_STR);
@@ -327,6 +328,7 @@ int main(void) {
   RUN_TEST(test_eval_batch_and_compare_json);
   RUN_TEST(test_gateway_bind_host_ipv6_and_invalid);
   RUN_TEST(test_parse_http_url_ipv6);
+  RUN_TEST(test_config_ipv6_save_load_and_env_bounds);
   printf("Summary: %d passed, 0 failed\n", g_pass);
   return 0;
 }
@@ -1106,4 +1108,50 @@ static void test_parse_http_url_ipv6(void) {
   CHECK(strcmp(dec, "a b c") == 0);
   CHECK(!nflow_url_decode_component("%ZZ", 3U, dec, sizeof(dec), false));
   CHECK(!nflow_url_decode_component("%00", 3U, dec, sizeof(dec), false));
+}
+
+static void test_config_ipv6_save_load_and_env_bounds(void) {
+  const char *path = "/tmp/test_nflow_ipv6_providers.conf";
+  nflow_config_t cfg;
+  nflow_config_init_default(&cfg);
+  cfg.provider_count = 0;
+
+  nflow_provider_t v6p;
+  memset(&v6p, 0, sizeof(v6p));
+  strncpy(v6p.name, "v6local", sizeof(v6p.name) - 1);
+  strncpy(v6p.model_prefix, "v6-", sizeof(v6p.model_prefix) - 1);
+  strncpy(v6p.host, "::1", sizeof(v6p.host) - 1);
+  v6p.port = 9443;
+  strncpy(v6p.base_path, "/v1/chat", sizeof(v6p.base_path) - 1);
+  v6p.use_tls = true;
+  v6p.is_default = true;
+  CHECK(nflow_config_add_provider(&cfg, &v6p) == NFLOW_OK);
+  CHECK(nflow_config_save_file(&cfg, path) == NFLOW_OK);
+
+  nflow_config_t loaded;
+  nflow_config_init_default(&loaded);
+  CHECK(nflow_config_load_file(&loaded, path) == NFLOW_OK);
+  remove(path);
+
+  const nflow_provider_t *got = nflow_config_match_provider(&loaded, "v6-model");
+  CHECK(got != NULL && strcmp(got->name, "v6local") == 0);
+  CHECK(strcmp(got->host, "::1") == 0 && got->port == 9443 && got->use_tls);
+  CHECK(strcmp(got->base_path, "/v1/chat") == 0);
+
+  setenv("NFLOW_PORT", "70000", 1);
+  setenv("NFLOW_DAILY_BUDGET_USD", "nan", 1);
+  setenv("NFLOW_RATE_LIMIT_RPS", "bad", 1);
+  setenv("NFLOW_UPSTREAM_URL", "https://[::1]:8443/v1", 1);
+  nflow_config_t env_cfg;
+  nflow_config_init_default(&env_cfg);
+  CHECK(nflow_config_load_env(&env_cfg) == NFLOW_OK);
+  CHECK(env_cfg.listen_port == 8787);
+  CHECK(env_cfg.daily_budget_usd == 0.0);
+  CHECK(env_cfg.rate_limit_rps == 0U);
+  CHECK(env_cfg.provider_count > 0);
+  CHECK(strcmp(env_cfg.providers[0].host, "::1") == 0 && env_cfg.providers[0].port == 8443 && env_cfg.providers[0].use_tls);
+  unsetenv("NFLOW_PORT");
+  unsetenv("NFLOW_DAILY_BUDGET_USD");
+  unsetenv("NFLOW_RATE_LIMIT_RPS");
+  unsetenv("NFLOW_UPSTREAM_URL");
 }

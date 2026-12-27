@@ -122,4 +122,13 @@ check_cmd '"cleared":true' clear-cache --api-key "cli-secret"
 check_cmd_fail 'unauthorized' clear-cache --api-key "wrong-secret"
 check_cmd_fail 'unauthorized' clear-cache
 
-echo "nflow-cli live integration test passed (23/23 checks)"
+# Verify nflowd rejects invalid/out-of-range CLI arguments cleanly
+for bad_args in "--port 70000" "--port 0" "--port" "--upstream not-a-url" "--semantic-threshold 1.5"; do
+  # shellcheck disable=SC2086
+  if "$NFLOWD_BIN" $bad_args >/dev/null 2>&1; then
+    echo "FAIL: nflowd unexpectedly accepted: $bad_args" >&2
+    exit 1
+  fi
+done
+
+echo "nflow-cli live integration test passed (28/28 checks)"
