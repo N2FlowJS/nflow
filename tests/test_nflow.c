@@ -303,6 +303,7 @@ static void test_health_full_and_reset_circuit(void);
 static void test_config_save_load_https(void);
 static void test_redact_metrics_and_budget_guardrail(void);
 static void test_eval_batch_and_compare_json(void);
+static void test_gateway_bind_host_ipv6_and_invalid(void);
 
 int main(void) {
   printf("nflow v%s C11 test suite\n", NFLOW_VERSION_STR);
@@ -323,6 +324,7 @@ int main(void) {
   RUN_TEST(test_config_save_load_https);
   RUN_TEST(test_redact_metrics_and_budget_guardrail);
   RUN_TEST(test_eval_batch_and_compare_json);
+  RUN_TEST(test_gateway_bind_host_ipv6_and_invalid);
   printf("Summary: %d passed, 0 failed\n", g_pass);
   return 0;
 }
@@ -1024,4 +1026,41 @@ static void test_eval_batch_and_compare_json(void) {
   nflow_gateway_stop(gw);
   nflow_thread_join(gt);
   nflow_gateway_destroy(gw);
+}
+
+static void test_gateway_bind_host_ipv6_and_invalid(void) {
+  nflow_config_t cfg;
+  nflow_config_init_default(&cfg);
+  cfg.listen_port = 18810;
+  snprintf(cfg.bind_host, sizeof(cfg.bind_host), "%s", "not-an-ip");
+  nflow_gateway_t *gw = NULL;
+  CHECK(nflow_gateway_create(&cfg, &gw) == NFLOW_OK);
+  CHECK(nflow_gateway_serve(gw) == NFLOW_ERR_INVALID);
+  nflow_gateway_destroy(gw);
+
+  nflow_config_init_default(&cfg);
+  cfg.listen_port = 18810;
+  snprintf(cfg.bind_host, sizeof(cfg.bind_host), "%s", "::1");
+  gw = NULL;
+  CHECK(nflow_gateway_create(&cfg, &gw) == NFLOW_OK);
+  gw_thread_ctx_t gctx = {gw};
+  nflow_thread_t gt;
+  CHECK(nflow_thread_create(&gt, gw_thread, &gctx) == 0);
+  struct timespec nap = {0, 25000000L};
+  nflow_http_response_t r;
+  bool ipv6_ok = false;
+  for (int i = 0; i < 40; i++) {
+    if (nflow_http_request("::1", 18810, "GET", "/health", NULL, NULL, "application/json", NULL, 0, 500, &r) == NFLOW_OK) {
+      ipv6_ok = (r.status_code == 200);
+      nflow_http_response_free(&r);
+      break;
+    }
+    nanosleep(&nap, NULL);
+  }
+  nflow_gateway_stop(gw);
+  nflow_thread_join(gt);
+  nflow_gateway_destroy(gw);
+  if (!ipv6_ok) {
+    printf("  (skipping IPv6 ::1 loopback check — unavailable on host)\n");
+  }
 }

@@ -1763,22 +1763,41 @@ nflow_status_t nflow_gateway_serve(nflow_gateway_t *gw) {
   if (!gw) {
     return NFLOW_ERR_INVALID;
   }
-  int fd = (int)socket(AF_INET, SOCK_STREAM, 0);
+  const char *host = gw->cfg.bind_host[0] ? gw->cfg.bind_host : "127.0.0.1";
+  struct sockaddr_storage ss;
+  memset(&ss, 0, sizeof(ss));
+  nflow_socklen_t ss_len = 0;
+  int family = AF_INET;
+
+  struct sockaddr_in addr4;
+  memset(&addr4, 0, sizeof(addr4));
+  struct sockaddr_in6 addr6;
+  memset(&addr6, 0, sizeof(addr6));
+
+  if (inet_pton(AF_INET, host, &addr4.sin_addr) == 1) {
+    addr4.sin_family = AF_INET;
+    addr4.sin_port = htons(gw->cfg.listen_port);
+    memcpy(&ss, &addr4, sizeof(addr4));
+    ss_len = (nflow_socklen_t)sizeof(addr4);
+    family = AF_INET;
+  } else if (inet_pton(AF_INET6, host, &addr6.sin6_addr) == 1) {
+    addr6.sin6_family = AF_INET6;
+    addr6.sin6_port = htons(gw->cfg.listen_port);
+    memcpy(&ss, &addr6, sizeof(addr6));
+    ss_len = (nflow_socklen_t)sizeof(addr6);
+    family = AF_INET6;
+  } else {
+    return NFLOW_ERR_INVALID;
+  }
+
+  int fd = (int)socket(family, SOCK_STREAM, 0);
   if (fd < 0) {
     return NFLOW_ERR_IO;
   }
   int opt = 1;
   setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, (const char *)&opt, sizeof(opt));
 
-  struct sockaddr_in addr;
-  memset(&addr, 0, sizeof(addr));
-  addr.sin_family = AF_INET;
-  addr.sin_port = htons(gw->cfg.listen_port);
-  if (inet_pton(AF_INET, gw->cfg.bind_host, &addr.sin_addr) <= 0) {
-    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-  }
-
-  if (bind(fd, (struct sockaddr *)&addr, sizeof(addr)) < 0) {
+  if (bind(fd, (struct sockaddr *)&ss, ss_len) < 0) {
     nflow_close_sock(fd);
     return NFLOW_ERR_IO;
   }
@@ -1798,7 +1817,7 @@ nflow_status_t nflow_gateway_serve(nflow_gateway_t *gw) {
   gw->listen_fd = fd;
   atomic_store(&gw->running, true);
   while (atomic_load(&gw->running)) {
-    struct sockaddr_in cli;
+    struct sockaddr_storage cli;
     nflow_socklen_t clen = sizeof(cli);
     int cfd = (int)accept(fd, (struct sockaddr *)&cli, &clen);
     if (cfd < 0) {
