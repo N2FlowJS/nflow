@@ -762,16 +762,34 @@ bool nflow_parse_http_url(
   memcpy(hp, p, hp_len);
   hp[hp_len] = '\0';
 
-  char *colon = strrchr(hp, ':');
-  if (colon) {
-    *colon = '\0';
-    int parsed = atoi(colon + 1);
-    *port = (parsed > 0 && parsed <= 65535) ? (uint16_t)parsed : def_port;
+  if (hp[0] == '[') {
+    char *rbracket = strchr(hp + 1, ']');
+    if (!rbracket || rbracket == hp + 1) {
+      return false;
+    }
+    *rbracket = '\0';
+    if (rbracket[1] == ':') {
+      int parsed = atoi(rbracket + 2);
+      *port = (parsed > 0 && parsed <= 65535) ? (uint16_t)parsed : def_port;
+    } else if (rbracket[1] == '\0') {
+      *port = def_port;
+    } else {
+      return false;
+    }
+    strncpy(host, hp + 1, host_cap - 1);
+    host[host_cap - 1] = '\0';
   } else {
-    *port = def_port;
+    char *colon = strrchr(hp, ':');
+    if (colon) {
+      *colon = '\0';
+      int parsed = atoi(colon + 1);
+      *port = (parsed > 0 && parsed <= 65535) ? (uint16_t)parsed : def_port;
+    } else {
+      *port = def_port;
+    }
+    strncpy(host, hp, host_cap - 1);
+    host[host_cap - 1] = '\0';
   }
-  strncpy(host, hp, host_cap - 1);
-  host[host_cap - 1] = '\0';
   if (path && path_cap > 0) {
     if (slash) {
       strncpy(path, slash, path_cap - 1);

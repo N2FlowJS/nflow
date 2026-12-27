@@ -304,6 +304,7 @@ static void test_config_save_load_https(void);
 static void test_redact_metrics_and_budget_guardrail(void);
 static void test_eval_batch_and_compare_json(void);
 static void test_gateway_bind_host_ipv6_and_invalid(void);
+static void test_parse_http_url_ipv6(void);
 
 int main(void) {
   printf("nflow v%s C11 test suite\n", NFLOW_VERSION_STR);
@@ -325,6 +326,7 @@ int main(void) {
   RUN_TEST(test_redact_metrics_and_budget_guardrail);
   RUN_TEST(test_eval_batch_and_compare_json);
   RUN_TEST(test_gateway_bind_host_ipv6_and_invalid);
+  RUN_TEST(test_parse_http_url_ipv6);
   printf("Summary: %d passed, 0 failed\n", g_pass);
   return 0;
 }
@@ -1063,4 +1065,23 @@ static void test_gateway_bind_host_ipv6_and_invalid(void) {
   if (!ipv6_ok) {
     printf("  (skipping IPv6 ::1 loopback check — unavailable on host)\n");
   }
+}
+
+static void test_parse_http_url_ipv6(void) {
+  char host[128];
+  char path[128];
+  uint16_t port = 0;
+
+  CHECK(nflow_parse_http_url("http://[::1]:8787/health", host, sizeof(host), &port, path, sizeof(path)));
+  CHECK(strcmp(host, "::1") == 0 && port == 8787 && strcmp(path, "/health") == 0);
+
+  CHECK(nflow_parse_http_url("http://[::1]/v1/models", host, sizeof(host), &port, path, sizeof(path)));
+  CHECK(strcmp(host, "::1") == 0 && port == 80 && strcmp(path, "/v1/models") == 0);
+
+  CHECK(nflow_parse_http_url("https://[2001:db8::1]:8443", host, sizeof(host), &port, path, sizeof(path)));
+  CHECK(strcmp(host, "2001:db8::1") == 0 && port == 8443 && strcmp(path, "") == 0);
+
+  CHECK(!nflow_parse_http_url("http://[::1", host, sizeof(host), &port, path, sizeof(path)));
+  CHECK(!nflow_parse_http_url("http://[]:8787", host, sizeof(host), &port, path, sizeof(path)));
+  CHECK(!nflow_parse_http_url("http://[::1]abc:8787", host, sizeof(host), &port, path, sizeof(path)));
 }
