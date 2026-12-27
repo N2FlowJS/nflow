@@ -3,6 +3,7 @@
 #include "eval.h"
 #include "http.h"
 #include "json.h"
+#include "nflow_updater.h"
 #include "redact.h"
 #include "storage.h"
 #include "trace.h"
@@ -306,6 +307,7 @@ static void test_eval_batch_and_compare_json(void);
 static void test_gateway_bind_host_ipv6_and_invalid(void);
 static void test_parse_http_url_ipv6(void);
 static void test_config_ipv6_save_load_and_env_bounds(void);
+static void test_updater_validators(void);
 
 int main(void) {
   printf("nflow v%s C11 test suite\n", NFLOW_VERSION_STR);
@@ -329,6 +331,7 @@ int main(void) {
   RUN_TEST(test_gateway_bind_host_ipv6_and_invalid);
   RUN_TEST(test_parse_http_url_ipv6);
   RUN_TEST(test_config_ipv6_save_load_and_env_bounds);
+  RUN_TEST(test_updater_validators);
   printf("Summary: %d passed, 0 failed\n", g_pass);
   return 0;
 }
@@ -1154,4 +1157,62 @@ static void test_config_ipv6_save_load_and_env_bounds(void) {
   unsetenv("NFLOW_DAILY_BUDGET_USD");
   unsetenv("NFLOW_RATE_LIMIT_RPS");
   unsetenv("NFLOW_UPSTREAM_URL");
+}
+
+static void test_updater_validators(void) {
+  CHECK(nflow_upd_valid_repo("N2FlowJS/nflow"));
+  CHECK(nflow_upd_valid_repo("N2FlowJS/.github"));
+  CHECK(!nflow_upd_valid_repo(NULL));
+  CHECK(!nflow_upd_valid_repo(""));
+  CHECK(!nflow_upd_valid_repo("../evil"));
+  CHECK(!nflow_upd_valid_repo("./evil"));
+  CHECK(!nflow_upd_valid_repo("org/."));
+  CHECK(!nflow_upd_valid_repo("org/.."));
+  CHECK(!nflow_upd_valid_repo("bad/repo/x"));
+  CHECK(!nflow_upd_valid_repo("no_slash"));
+
+  CHECK(nflow_upd_valid_tag("v2.4.34"));
+  CHECK(nflow_upd_valid_tag("v2.4.34-rc.1"));
+  CHECK(!nflow_upd_valid_tag(NULL));
+  CHECK(!nflow_upd_valid_tag(""));
+  CHECK(!nflow_upd_valid_tag("."));
+  CHECK(!nflow_upd_valid_tag("../tag"));
+  CHECK(!nflow_upd_valid_tag("bad/tag"));
+  CHECK(!nflow_upd_valid_tag("$(whoami)"));
+  CHECK(!nflow_upd_valid_tag("v12345678901234567890123456789012345678901234567890123456789012345"));
+
+  CHECK(nflow_upd_valid_asset("nflow-2.4.34-windows-x64-setup.exe"));
+  CHECK(!nflow_upd_valid_asset(NULL));
+  CHECK(!nflow_upd_valid_asset(""));
+  CHECK(!nflow_upd_valid_asset("."));
+  CHECK(!nflow_upd_valid_asset("../evil.exe"));
+  CHECK(!nflow_upd_valid_asset("sub/file.exe"));
+
+  CHECK(nflow_upd_valid_url("https://github.com/N2FlowJS/nflow/releases/latest"));
+  CHECK(nflow_upd_valid_url("https://objects.githubusercontent.com/github-production-release-asset/foo"));
+  CHECK(nflow_upd_valid_url("https://release-assets.githubusercontent.com/github-production-release-asset/bar"));
+  CHECK(!nflow_upd_valid_url("http://github.com/N2FlowJS/nflow"));
+  CHECK(!nflow_upd_valid_url("https://evil.example.com/N2FlowJS/nflow"));
+  CHECK(!nflow_upd_valid_url("https://github.com/N2FlowJS/nflow?x=$(id)"));
+
+  CHECK(nflow_upd_cmp_semver("v2.4.34", "2.4.33") > 0);
+  CHECK(nflow_upd_cmp_semver("2.4.34", "v2.4.34") == 0);
+
+  nflow_update_info_t info;
+  char err[256] = {0};
+  CHECK(!nflow_updater_check_tag("N2FlowJS/nflow", "v1.0.0", NULL, err, sizeof(err)));
+  CHECK(!nflow_updater_check_tag("../evil", "latest", &info, err, sizeof(err)));
+  CHECK(strstr(err, "invalid repository format") != NULL);
+  CHECK(!nflow_updater_check_tag("./evil", "v1.0.0", &info, err, sizeof(err)));
+  CHECK(!nflow_updater_check_tag("org/.", "v1.0.0", &info, err, sizeof(err)));
+  CHECK(!nflow_updater_check_tag("N2FlowJS/nflow", ".", &info, err, sizeof(err)));
+  CHECK(strstr(err, "invalid release tag") != NULL);
+  CHECK(!nflow_updater_check_tag("N2FlowJS/nflow", "../evil", &info, err, sizeof(err)));
+
+  memset(&info, 0, sizeof(info));
+  snprintf(info.asset_name, sizeof(info.asset_name), ".");
+  snprintf(info.download_url, sizeof(info.download_url), "https://github.com/N2FlowJS/nflow/releases/download/v1/a");
+  snprintf(info.checksums_url, sizeof(info.checksums_url), "https://github.com/N2FlowJS/nflow/releases/download/v1/SHA256SUMS.txt");
+  CHECK(!nflow_updater_install(&info, err, sizeof(err)));
+  CHECK(strstr(err, "missing valid asset") != NULL);
 }

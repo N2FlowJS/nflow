@@ -36,10 +36,35 @@ typedef struct nflow_update_info {
   bool update_available;
 } nflow_update_info_t;
 
+static inline bool nflow_upd_valid_repo(const char *repo) {
+  if (!repo || repo[0] == '\0' || strlen(repo) > 120U || strstr(repo, "..") != NULL) return false;
+  const char *slash = strchr(repo, '/');
+  if (!slash || slash == repo || slash[1] == '\0' || strchr(slash + 1, '/') != NULL) return false;
+  if ((slash - repo == 1 && repo[0] == '.') || strcmp(slash + 1, ".") == 0) return false;
+  for (const char *p = repo; *p != '\0'; p++) {
+    if (*p == '/') continue;
+    unsigned char ch = (unsigned char)*p;
+    if (!(isalnum(ch) || ch == '.' || ch == '_' || ch == '-')) return false;
+  }
+  return true;
+}
+
+static inline bool nflow_upd_valid_tag(const char *tag) {
+  if (!tag || tag[0] == '\0' || strcmp(tag, ".") == 0 || strlen(tag) > 64U || strstr(tag, "..") != NULL) {
+    return false;
+  }
+  for (const char *p = tag; *p != '\0'; p++) {
+    unsigned char ch = (unsigned char)*p;
+    if (!(isalnum(ch) || ch == '.' || ch == '_' || ch == '-')) return false;
+  }
+  return true;
+}
+
 static inline bool nflow_upd_valid_url(const char *url) {
   if (!url || url[0] == '\0' || strlen(url) > 500U) return false;
   if (strncmp(url, "https://github.com/", 19U) != 0 &&
       strncmp(url, "https://objects.githubusercontent.com/", 38U) != 0 &&
+      strncmp(url, "https://release-assets.githubusercontent.com/", 45U) != 0 &&
       strncmp(url, "https://api.github.com/", 23U) != 0) {
     return false;
   }
@@ -55,7 +80,9 @@ static inline bool nflow_upd_valid_url(const char *url) {
 }
 
 static inline bool nflow_upd_valid_asset(const char *name) {
-  if (!name || name[0] == '\0' || strlen(name) > 120U || strstr(name, "..") != NULL) return false;
+  if (!name || name[0] == '\0' || strcmp(name, ".") == 0 || strlen(name) > 120U || strstr(name, "..") != NULL) {
+    return false;
+  }
   for (const char *p = name; *p != '\0'; p++) {
     unsigned char ch = (unsigned char)*p;
     if (!(isalnum(ch) || ch == '.' || ch == '_' || ch == '-')) return false;
@@ -273,9 +300,14 @@ static inline bool nflow_upd_find_asset(const char *json, const char *suffix, ch
 
 static inline bool nflow_updater_check_tag(const char *repo, const char *req_tag,
                                            nflow_update_info_t *out, char *err_buf, size_t err_cap) {
+  if (!out) return false;
   memset(out, 0, sizeof(*out));
   snprintf(out->current, sizeof(out->current), "%s", NFLOW_VERSION_STR);
   const char *r = (repo && repo[0] != '\0') ? repo : NFLOW_UPDATE_DEFAULT_REPO;
+  if (!nflow_upd_valid_repo(r)) {
+    if (err_buf && err_cap) snprintf(err_buf, err_cap, "invalid repository format (expected owner/name)");
+    return false;
+  }
   const char *t = (req_tag && req_tag[0] != '\0') ? req_tag : "latest";
   bool is_latest = (strcmp(t, "latest") == 0);
 
@@ -283,12 +315,9 @@ static inline bool nflow_updater_check_tag(const char *repo, const char *req_tag
   if (is_latest) {
     snprintf(api_url, sizeof(api_url), "https://api.github.com/repos/%s/releases/latest", r);
   } else {
-    for (const char *p = t; *p != '\0'; p++) {
-      unsigned char ch = (unsigned char)*p;
-      if (!(isalnum(ch) || ch == '.' || ch == '_' || ch == '-')) {
-        if (err_buf && err_cap) snprintf(err_buf, err_cap, "invalid release tag");
-        return false;
-      }
+    if (!nflow_upd_valid_tag(t)) {
+      if (err_buf && err_cap) snprintf(err_buf, err_cap, "invalid release tag");
+      return false;
     }
     snprintf(api_url, sizeof(api_url), "https://api.github.com/repos/%s/releases/tags/%s", r, t);
   }
