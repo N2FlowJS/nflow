@@ -823,3 +823,75 @@ bool nflow_parse_http_url(
   }
   return host[0] != '\0';
 }
+
+bool nflow_url_encode_component(const char *src, char *dst, size_t dst_cap) {
+  static const char k_hex[] = "0123456789ABCDEF";
+  if (!src || !dst || dst_cap == 0U) {
+    return false;
+  }
+  size_t pos = 0U;
+  for (const unsigned char *p = (const unsigned char *)src; *p != '\0'; p++) {
+    unsigned char ch = *p;
+    bool unreserved = ((ch >= 'A' && ch <= 'Z') ||
+                       (ch >= 'a' && ch <= 'z') ||
+                       (ch >= '0' && ch <= '9') ||
+                       ch == '-' || ch == '_' || ch == '.' || ch == '~');
+    if (unreserved) {
+      if (pos + 2U > dst_cap) {
+        return false;
+      }
+      dst[pos++] = (char)ch;
+    } else {
+      if (pos + 4U > dst_cap) {
+        return false;
+      }
+      dst[pos++] = '%';
+      dst[pos++] = k_hex[(ch >> 4U) & 0x0FU];
+      dst[pos++] = k_hex[ch & 0x0FU];
+    }
+  }
+  dst[pos] = '\0';
+  return true;
+}
+
+static int hex_nibble(char c) {
+  if (c >= '0' && c <= '9') return c - '0';
+  if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+  if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+  return -1;
+}
+
+bool nflow_url_decode_component(const char *src, size_t src_len, char *dst, size_t dst_cap, bool plus_as_space) {
+  if (!src || !dst || dst_cap == 0U) {
+    return false;
+  }
+  size_t pos = 0U;
+  for (size_t i = 0U; i < src_len && src[i] != '\0'; i++) {
+    if (pos + 1U >= dst_cap) {
+      return false;
+    }
+    char ch = src[i];
+    if (ch == '%') {
+      if (i + 2U >= src_len) {
+        return false;
+      }
+      int hi = hex_nibble(src[i + 1U]);
+      int lo = hex_nibble(src[i + 2U]);
+      if (hi < 0 || lo < 0) {
+        return false;
+      }
+      unsigned char decoded = (unsigned char)((hi << 4) | lo);
+      if (decoded == 0U) {
+        return false;
+      }
+      dst[pos++] = (char)decoded;
+      i += 2U;
+    } else if (plus_as_space && ch == '+') {
+      dst[pos++] = ' ';
+    } else {
+      dst[pos++] = ch;
+    }
+  }
+  dst[pos] = '\0';
+  return true;
+}

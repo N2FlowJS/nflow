@@ -56,59 +56,6 @@ static void usage(const char *prog) {
       prog);
 }
 
-static bool url_encode_component(const char *src, char *dst, size_t dst_cap) {
-  static const char k_hex[] = "0123456789ABCDEF";
-  if (!src || !dst || dst_cap == 0U) {
-    return false;
-  }
-  size_t pos = 0U;
-  for (const unsigned char *p = (const unsigned char *)src; *p != '\0'; p++) {
-    unsigned char ch = *p;
-    bool unreserved = ((ch >= 'A' && ch <= 'Z') ||
-                       (ch >= 'a' && ch <= 'z') ||
-                       (ch >= '0' && ch <= '9') ||
-                       ch == '-' || ch == '_' || ch == '.' || ch == '~');
-    if (unreserved) {
-      if (pos + 2U > dst_cap) {
-        return false;
-      }
-      dst[pos++] = (char)ch;
-    } else {
-      if (pos + 4U > dst_cap) {
-        return false;
-      }
-      dst[pos++] = '%';
-      dst[pos++] = k_hex[(ch >> 4U) & 0x0FU];
-      dst[pos++] = k_hex[ch & 0x0FU];
-    }
-  }
-  dst[pos] = '\0';
-  return true;
-}
-
-static bool json_escape_exact(const char *src, char *dst, size_t dst_cap) {
-  if (!src || !dst || dst_cap <= 7U) {
-    return false;
-  }
-  size_t need = 0U;
-  for (const unsigned char *p = (const unsigned char *)src; *p != '\0'; p++) {
-    unsigned char c = *p;
-    if (c == '"' || c == '\\' || c == '\b' || c == '\f' ||
-        c == '\n' || c == '\r' || c == '\t') {
-      need += 2U;
-    } else if (c < 0x20U) {
-      need += 6U;
-    } else {
-      need += 1U;
-    }
-    if (need + 6U >= dst_cap) {
-      return false;
-    }
-  }
-  (void)nflow_json_escape(src, dst, dst_cap);
-  return true;
-}
-
 static char *read_entire_file(const char *path, size_t *out_len) {
   FILE *fp = fopen(path, "rb");
   if (!fp) return NULL;
@@ -190,7 +137,7 @@ int main(int argc, char **argv) {
   } else if (strcmp(cmd, "reset-circuit") == 0 && argc >= 3) {
     char enc[256];
     char path[320];
-    if (argv[2][0] == '\0' || !url_encode_component(argv[2], enc, sizeof(enc))) {
+    if (argv[2][0] == '\0' || !nflow_url_encode_component(argv[2], enc, sizeof(enc))) {
       fprintf(stderr, "Invalid or too-long provider name: %s\n", argv[2]);
       exit_code = 1;
     } else {
@@ -233,8 +180,8 @@ int main(int argc, char **argv) {
     size_t sys_len = strlen(argv[3]);
     int n = -1;
     bool ok = (name_len > 0U && name_len < 64U && sys_len < 1024U &&
-               json_escape_exact(argv[2], ename, sizeof(ename)) &&
-               json_escape_exact(argv[3], esys, sizeof(esys)));
+               nflow_json_escape_exact(argv[2], ename, sizeof(ename)) &&
+               nflow_json_escape_exact(argv[3], esys, sizeof(esys)));
     if (ok) {
       n = snprintf(body, sizeof(body), "{\"name\":\"%s\",\"system\":\"%s\"}", ename, esys);
     }
@@ -251,7 +198,7 @@ int main(int argc, char **argv) {
   } else if (strcmp(cmd, "prompt-get") == 0 && argc >= 3) {
     char enc[256];
     char path[320];
-    if (argv[2][0] == '\0' || !url_encode_component(argv[2], enc, sizeof(enc))) {
+    if (argv[2][0] == '\0' || !nflow_url_encode_component(argv[2], enc, sizeof(enc))) {
       fprintf(stderr, "Invalid or too-long prompt name: %s\n", argv[2]);
       exit_code = 1;
     } else {
@@ -267,7 +214,7 @@ int main(int argc, char **argv) {
   } else if (strcmp(cmd, "prompt-delete") == 0 && argc >= 3) {
     char enc[256];
     char path[320];
-    if (argv[2][0] == '\0' || !url_encode_component(argv[2], enc, sizeof(enc))) {
+    if (argv[2][0] == '\0' || !nflow_url_encode_component(argv[2], enc, sizeof(enc))) {
       fprintf(stderr, "Invalid or too-long prompt name: %s\n", argv[2]);
       exit_code = 1;
     } else {
@@ -291,7 +238,7 @@ int main(int argc, char **argv) {
   } else if (strcmp(cmd, "search-traces") == 0 && argc >= 3) {
     char enc[512];
     char path[576];
-    if (!url_encode_component(argv[2], enc, sizeof(enc))) {
+    if (!nflow_url_encode_component(argv[2], enc, sizeof(enc))) {
       fprintf(stderr, "Search query too long\n");
       exit_code = 1;
     } else {
@@ -383,10 +330,10 @@ int main(int argc, char **argv) {
     char ema[256], emb[256], ein[1024], eexp[512], body[2304];
     int n = -1;
     bool ok = (argv[2][0] != '\0' && argv[3][0] != '\0' &&
-               json_escape_exact(argv[2], ema, sizeof(ema)) &&
-               json_escape_exact(argv[3], emb, sizeof(emb)) &&
-               json_escape_exact(argv[4], ein, sizeof(ein)) &&
-               json_escape_exact(argv[5], eexp, sizeof(eexp)));
+               nflow_json_escape_exact(argv[2], ema, sizeof(ema)) &&
+               nflow_json_escape_exact(argv[3], emb, sizeof(emb)) &&
+               nflow_json_escape_exact(argv[4], ein, sizeof(ein)) &&
+               nflow_json_escape_exact(argv[5], eexp, sizeof(eexp)));
     if (ok) {
       n = snprintf(
           body,

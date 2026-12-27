@@ -97,4 +97,10 @@ bool nflow_parse_http_url(
     char *path,
     size_t path_cap);
 
+/* RFC 3986 percent-encoding for URL path/query components. */
+bool nflow_url_encode_component(const char *src, char *dst, size_t dst_cap);
+
+/* Decodes %XX percent-encoded URL components (rejecting embedded NUL / invalid escapes). */
+bool nflow_url_decode_component(const char *src, size_t src_len, char *dst, size_t dst_cap, bool plus_as_space);
+
 #endif /* NFLOW_HTTP_H */

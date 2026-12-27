@@ -42,6 +42,10 @@ OUT="$(printf '%s\n' \
   '{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"nflow_list_prompts","arguments":{}}}' \
   '{"jsonrpc":"2.0","id":13,"method":"tools/call","params":{"name":"nflow_get_prompt","arguments":{"name":"ci_prompt"}}}' \
   '{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"nflow_delete_prompt","arguments":{"name":"ci_prompt"}}}' \
+  '{"jsonrpc":"2.0","id":14,"method":"tools/call","params":{"name":"nflow_save_prompt","arguments":{"name":"mcp & prompt","system":"Quote \"ok\" & keep"}}}' \
+  '{"jsonrpc":"2.0","id":15,"method":"tools/call","params":{"name":"nflow_get_prompt","arguments":{"name":"mcp & prompt"}}}' \
+  '{"jsonrpc":"2.0","id":16,"method":"tools/call","params":{"name":"nflow_delete_prompt","arguments":{"name":"mcp & prompt"}}}' \
+  '{"jsonrpc":"2.0","id":17,"method":"tools/call","params":{"name":"nflow_compare_models","arguments":{"model_a":"m\"a","model_b":"m\\b","input":"hi \"mcp\"","expected_contains":"ok"}}}' \
   '{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"nflow_list_traces","arguments":{"limit":5}}}' \
   '{"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"nflow_clear_traces","arguments":{}}}' \
   '{"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"nflow_clear_cache","arguments":{}}}' \
@@ -50,8 +54,8 @@ OUT="$(printf '%s\n' \
 
 ERR_COUNT="$(printf '%s\n' "$OUT" | grep -c '"isError":true' || true)"
 OK_COUNT="$(printf '%s\n' "$OUT" | grep -c '"isError":false' || true)"
-if [[ "$ERR_COUNT" -ne 0 || "$OK_COUNT" -ne 13 ]]; then
-  echo "Expected 13 successful MCP calls, got ok=$OK_COUNT err=$ERR_COUNT" >&2
+if [[ "$ERR_COUNT" -ne 0 || "$OK_COUNT" -ne 17 ]]; then
+  echo "Expected 17 successful MCP calls, got ok=$OK_COUNT err=$ERR_COUNT" >&2
   echo "$OUT" >&2
   exit 1
 fi

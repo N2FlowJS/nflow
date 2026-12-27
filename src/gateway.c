@@ -166,11 +166,14 @@ static void query_param(const char *path, const char *key, char *out, size_t out
     size_t plen = amp ? (size_t)(amp - q) : strlen(q);
     if (plen > klen + 1 && strncmp(q, key, klen) == 0 && q[klen] == '=') {
       size_t vlen = plen - klen - 1;
-      if (vlen >= out_cap) {
-        vlen = out_cap - 1;
+      const char *val = q + klen + 1;
+      if (!nflow_url_decode_component(val, vlen, out, out_cap, true)) {
+        if (vlen >= out_cap) {
+          vlen = out_cap - 1;
+        }
+        memcpy(out, val, vlen);
+        out[vlen] = '\0';
       }
-      memcpy(out, q + klen + 1, vlen);
-      out[vlen] = '\0';
       return;
     }
     if (!amp) {
@@ -1684,12 +1687,20 @@ static void handle_client(nflow_gateway_t *gw, int fd) {
              strlen(path) > 29 && strcmp(path + strlen(path) - 14, "/reset-circuit") == 0) {
     char pname[64];
     size_t plen = strlen(path) - 15 - 14;
-    if (plen >= sizeof(pname)) plen = sizeof(pname) - 1;
-    memcpy(pname, path + 15, plen);
-    pname[plen] = '\0';
-    handle_provider_reset_circuit(gw, fd, pname);
+    if (nflow_url_decode_component(path + 15, plen, pname, sizeof(pname), false)) {
+      handle_provider_reset_circuit(gw, fd, pname);
+    } else {
+      const char *bad = "{\"error\":\"invalid provider name\"}";
+      nflow_http_send_response(fd, 400, "Bad Request", "application/json", NULL, bad, strlen(bad));
+    }
   } else if (strcmp(method, "DELETE") == 0 && strncmp(path, "/api/providers/", 15) == 0) {
-    handle_providers_delete(gw, fd, path + 15);
+    char pname[64];
+    if (nflow_url_decode_component(path + 15, strlen(path + 15), pname, sizeof(pname), false)) {
+      handle_providers_delete(gw, fd, pname);
+    } else {
+      const char *bad = "{\"error\":\"invalid provider name\"}";
+      nflow_http_send_response(fd, 400, "Bad Request", "application/json", NULL, bad, strlen(bad));
+    }
   } else if (strcmp(method, "GET") == 0 && strcmp(path, "/v1/models") == 0) {
     handle_v1_models(gw, fd);
   } else if (strcmp(method, "GET") == 0 && strcmp(path, "/api/traces/search") == 0) {
@@ -1709,9 +1720,21 @@ static void handle_client(nflow_gateway_t *gw, int fd) {
   } else if (strcmp(method, "GET") == 0 && strcmp(path, "/api/prompts") == 0) {
     handle_prompts_get(gw, fd);
   } else if (strcmp(method, "GET") == 0 && strncmp(path, "/api/prompts/", 13) == 0) {
-    handle_prompt_latest(gw, fd, path + 13);
+    char pname[128];
+    if (nflow_url_decode_component(path + 13, strlen(path + 13), pname, sizeof(pname), false)) {
+      handle_prompt_latest(gw, fd, pname);
+    } else {
+      const char *bad = "{\"error\":\"invalid prompt name\"}";
+      nflow_http_send_response(fd, 400, "Bad Request", "application/json", NULL, bad, strlen(bad));
+    }
   } else if (strcmp(method, "DELETE") == 0 && strncmp(path, "/api/prompts/", 13) == 0) {
-    handle_prompt_delete(gw, fd, path + 13);
+    char pname[128];
+    if (nflow_url_decode_component(path + 13, strlen(path + 13), pname, sizeof(pname), false)) {
+      handle_prompt_delete(gw, fd, pname);
+    } else {
+      const char *bad = "{\"error\":\"invalid prompt name\"}";
+      nflow_http_send_response(fd, 400, "Bad Request", "application/json", NULL, bad, strlen(bad));
+    }
   } else if (strcmp(method, "POST") == 0 && strcmp(path, "/api/prompts") == 0) {
     handle_prompts_post(gw, fd, body ? body : "");
   } else if (strcmp(method, "POST") == 0 && strcmp(path, "/api/evals/run") == 0) {

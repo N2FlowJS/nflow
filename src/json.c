@@ -59,6 +59,29 @@ size_t nflow_json_escape(const char *src, char *dst, size_t dst_cap) {
   return j;
 }
 
+bool nflow_json_escape_exact(const char *src, char *dst, size_t dst_cap) {
+  if (!src || !dst || dst_cap <= 7U) {
+    return false;
+  }
+  size_t need = 0U;
+  for (const unsigned char *p = (const unsigned char *)src; *p != '\0'; p++) {
+    unsigned char c = *p;
+    if (c == '"' || c == '\\' || c == '\b' || c == '\f' ||
+        c == '\n' || c == '\r' || c == '\t') {
+      need += 2U;
+    } else if (c < 0x20U) {
+      need += 6U;
+    } else {
+      need += 1U;
+    }
+    if (need + 6U >= dst_cap) {
+      return false;
+    }
+  }
+  (void)nflow_json_escape(src, dst, dst_cap);
+  return true;
+}
+
 static const char *find_json_key(const char *json, const char *key, const char **start_from) {
   if (!json || !key) {
     return NULL;

@@ -1095,4 +1095,15 @@ static void test_parse_http_url_ipv6(void) {
   CHECK(!nflow_parse_http_url("http://[::1]:70000/health", host, sizeof(host), &port, path, sizeof(path)));
   CHECK(!nflow_parse_http_url("http://127.0.0.1:abc/health", host, sizeof(host), &port, path, sizeof(path)));
   CHECK(!nflow_parse_http_url("http://127.0.0.1:/health", host, sizeof(host), &port, path, sizeof(path)));
+
+  char enc[128];
+  char dec[128];
+  CHECK(nflow_url_encode_component("mcp & prompt#1/v2", enc, sizeof(enc)));
+  CHECK(strcmp(enc, "mcp%20%26%20prompt%231%2Fv2") == 0);
+  CHECK(nflow_url_decode_component(enc, strlen(enc), dec, sizeof(dec), false));
+  CHECK(strcmp(dec, "mcp & prompt#1/v2") == 0);
+  CHECK(nflow_url_decode_component("a+b%20c", 7U, dec, sizeof(dec), true));
+  CHECK(strcmp(dec, "a b c") == 0);
+  CHECK(!nflow_url_decode_component("%ZZ", 3U, dec, sizeof(dec), false));
+  CHECK(!nflow_url_decode_component("%00", 3U, dec, sizeof(dec), false));
 }

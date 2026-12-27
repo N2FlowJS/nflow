@@ -22,6 +22,9 @@ file(WRITE "${REQ_FILE}"
   "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"ping\"}\n"
   "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/list\"}\n"
   "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"tools/call\",\"params\":{\"name\":\"nflow_nonexistent\",\"arguments\":{}}}\n"
+  "{\"jsonrpc\":\"2.0\",\"id\":6,\"method\":\"tools/call\",\"params\":{\"name\":\"nflow_get_prompt\",\"arguments\":{}}}\n"
+  "{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"tools/call\",\"params\":{\"name\":\"nflow_save_prompt\",\"arguments\":{\"name\":\"\",\"system\":\"ok\"}}}\n"
+  "{\"jsonrpc\":\"2.0\",\"id\":8,\"method\":\"tools/call\",\"params\":{\"name\":\"nflow_memory_recall\",\"arguments\":{\"query\":\"\"}}}\n"
   "{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"unknown/method\"}\n"
 )
 
@@ -54,6 +57,15 @@ if(NOT MCP_OUT MATCHES "\"id\":4,\"result\":\\{\"content\":\\[\\{\"type\":\"text
 endif()
 if(NOT MCP_OUT MATCHES "\"id\":5,\"error\":\\{\"code\":-32601")
   message(FATAL_ERROR "Missing -32601 method-not-found response in output:\n${MCP_OUT}")
+endif()
+if(NOT MCP_OUT MATCHES "\"id\":6,.*Invalid or missing prompt name")
+  message(FATAL_ERROR "Missing empty prompt name rejection in output:\n${MCP_OUT}")
+endif()
+if(NOT MCP_OUT MATCHES "\"id\":7,.*Invalid or too-large prompt payload")
+  message(FATAL_ERROR "Missing invalid prompt payload rejection in output:\n${MCP_OUT}")
+endif()
+if(NOT MCP_OUT MATCHES "\"id\":8,.*Invalid or too-large recall query")
+  message(FATAL_ERROR "Missing empty recall query rejection in output:\n${MCP_OUT}")
 endif()
 
 execute_process(COMMAND "${PROG}" --url "http://" RESULT_VARIABLE BAD_URL_RC ERROR_VARIABLE BAD_URL_ERR)

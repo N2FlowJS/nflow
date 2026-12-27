@@ -105,62 +105,103 @@ static void handle_tools_call(const char *id_raw, const char *line) {
   } else if (strcmp(name, "nflow_providers") == 0) {
     call_http(id_raw, "GET", "/api/providers", NULL);
   } else if (strcmp(name, "nflow_reset_circuit") == 0) {
-    char pname[64] = {0};
+    char pname[64] = {0}, enc[192], path[256];
     (void)nflow_json_get_string(args, "name", pname, sizeof(pname));
-    char path[160];
-    snprintf(path, sizeof(path), "/api/providers/%s/reset-circuit", pname);
+    if (pname[0] == '\0' || !nflow_url_encode_component(pname, enc, sizeof(enc))) {
+      write_tool_result(id_raw, "Invalid or missing provider name", true);
+      return;
+    }
+    snprintf(path, sizeof(path), "/api/providers/%s/reset-circuit", enc);
     call_http(id_raw, "POST", path, "{}");
   } else if (strcmp(name, "nflow_search_traces") == 0) {
-    char q[256] = {0};
+    char q[256] = {0}, enc[768], path[832];
     int64_t k = 20;
     (void)nflow_json_get_string(args, "query", q, sizeof(q));
     (void)nflow_json_get_i64(args, "k", &k);
-    char path[384];
-    snprintf(path, sizeof(path), "/api/traces/search?q=%s&k=%lld", q, (long long)(k > 0 ? k : 20));
+    if (q[0] == '\0' || !nflow_url_encode_component(q, enc, sizeof(enc))) {
+      write_tool_result(id_raw, "Invalid or missing search query", true);
+      return;
+    }
+    snprintf(path, sizeof(path), "/api/traces/search?q=%s&k=%lld", enc, (long long)(k > 0 ? k : 20));
     call_http(id_raw, "GET", path, NULL);
   } else if (strcmp(name, "nflow_list_prompts") == 0) {
     call_http(id_raw, "GET", "/api/prompts", NULL);
   } else if (strcmp(name, "nflow_get_prompt") == 0) {
-    char pn[64] = {0}, path[160];
+    char pn[64] = {0}, enc[192], path[256];
     (void)nflow_json_get_string(args, "name", pn, sizeof(pn));
-    snprintf(path, sizeof(path), "/api/prompts/%s", pn);
+    if (pn[0] == '\0' || !nflow_url_encode_component(pn, enc, sizeof(enc))) {
+      write_tool_result(id_raw, "Invalid or missing prompt name", true);
+      return;
+    }
+    snprintf(path, sizeof(path), "/api/prompts/%s", enc);
     call_http(id_raw, "GET", path, NULL);
   } else if (strcmp(name, "nflow_save_prompt") == 0) {
     char pn[64] = {0}, ps[1024] = {0}, pu[1024] = {0};
-    char epn[128], eps[2048], epu[2048], body[4608];
+    char epn[192], eps[2048], epu[2048], body[4608];
     (void)nflow_json_get_string(args, "name", pn, sizeof(pn));
     (void)nflow_json_get_string(args, "system", ps, sizeof(ps));
     (void)nflow_json_get_string(args, "user_template", pu, sizeof(pu));
-    nflow_json_escape(pn, epn, sizeof(epn));
-    nflow_json_escape(ps, eps, sizeof(eps));
-    nflow_json_escape(pu, epu, sizeof(epu));
-    snprintf(body, sizeof(body), "{\"name\":\"%s\",\"system\":\"%s\",\"user_template\":\"%s\"}", epn, eps, epu);
+    int n = -1;
+    bool ok = (pn[0] != '\0' &&
+               nflow_json_escape_exact(pn, epn, sizeof(epn)) &&
+               nflow_json_escape_exact(ps, eps, sizeof(eps)) &&
+               nflow_json_escape_exact(pu, epu, sizeof(epu)));
+    if (ok) {
+      n = snprintf(body, sizeof(body), "{\"name\":\"%s\",\"system\":\"%s\",\"user_template\":\"%s\"}", epn, eps, epu);
+    }
+    if (!ok || n < 0 || (size_t)n >= sizeof(body)) {
+      write_tool_result(id_raw, "Invalid or too-large prompt payload", true);
+      return;
+    }
     call_http(id_raw, "POST", "/api/prompts", body);
   } else if (strcmp(name, "nflow_delete_prompt") == 0) {
-    char pn[64] = {0}, path[160];
+    char pn[64] = {0}, enc[192], path[256];
     (void)nflow_json_get_string(args, "name", pn, sizeof(pn));
-    snprintf(path, sizeof(path), "/api/prompts/%s", pn);
+    if (pn[0] == '\0' || !nflow_url_encode_component(pn, enc, sizeof(enc))) {
+      write_tool_result(id_raw, "Invalid or missing prompt name", true);
+      return;
+    }
+    snprintf(path, sizeof(path), "/api/prompts/%s", enc);
     call_http(id_raw, "DELETE", path, NULL);
   } else if (strcmp(name, "nflow_run_eval") == 0) {
     char model[64] = "default", input[1024] = {0}, exp[256] = {0};
-    char ein[2048], eexp[512], body[3072];
+    char emodel[192], ein[2048], eexp[512], body[3072];
     (void)nflow_json_get_string(args, "model", model, sizeof(model));
     (void)nflow_json_get_string(args, "input", input, sizeof(input));
     (void)nflow_json_get_string(args, "expected_contains", exp, sizeof(exp));
-    nflow_json_escape(input, ein, sizeof(ein));
-    nflow_json_escape(exp, eexp, sizeof(eexp));
-    snprintf(body, sizeof(body), "{\"case_id\":\"mcp\",\"model\":\"%s\",\"input\":\"%s\",\"expected_contains\":\"%s\"}", model, ein, eexp);
+    int n = -1;
+    bool ok = (model[0] != '\0' && input[0] != '\0' &&
+               nflow_json_escape_exact(model, emodel, sizeof(emodel)) &&
+               nflow_json_escape_exact(input, ein, sizeof(ein)) &&
+               nflow_json_escape_exact(exp, eexp, sizeof(eexp)));
+    if (ok) {
+      n = snprintf(body, sizeof(body), "{\"case_id\":\"mcp\",\"model\":\"%s\",\"input\":\"%s\",\"expected_contains\":\"%s\"}", emodel, ein, eexp);
+    }
+    if (!ok || n < 0 || (size_t)n >= sizeof(body)) {
+      write_tool_result(id_raw, "Invalid or too-large eval payload", true);
+      return;
+    }
     call_http(id_raw, "POST", "/api/evals/run", body);
   } else if (strcmp(name, "nflow_compare_models") == 0) {
     char ma[64] = "default", mb[64] = "default", input[1024] = {0}, exp[256] = {0};
-    char ein[2048], eexp[512], body[3072];
+    char ema[192], emb[192], ein[2048], eexp[512], body[3328];
     (void)nflow_json_get_string(args, "model_a", ma, sizeof(ma));
     (void)nflow_json_get_string(args, "model_b", mb, sizeof(mb));
     (void)nflow_json_get_string(args, "input", input, sizeof(input));
     (void)nflow_json_get_string(args, "expected_contains", exp, sizeof(exp));
-    nflow_json_escape(input, ein, sizeof(ein));
-    nflow_json_escape(exp, eexp, sizeof(eexp));
-    snprintf(body, sizeof(body), "{\"model_a\":\"%s\",\"model_b\":\"%s\",\"input\":\"%s\",\"expected_contains\":\"%s\"}", ma, mb, ein, eexp);
+    int n = -1;
+    bool ok = (ma[0] != '\0' && mb[0] != '\0' && input[0] != '\0' &&
+               nflow_json_escape_exact(ma, ema, sizeof(ema)) &&
+               nflow_json_escape_exact(mb, emb, sizeof(emb)) &&
+               nflow_json_escape_exact(input, ein, sizeof(ein)) &&
+               nflow_json_escape_exact(exp, eexp, sizeof(eexp)));
+    if (ok) {
+      n = snprintf(body, sizeof(body), "{\"model_a\":\"%s\",\"model_b\":\"%s\",\"input\":\"%s\",\"expected_contains\":\"%s\"}", ema, emb, ein, eexp);
+    }
+    if (!ok || n < 0 || (size_t)n >= sizeof(body)) {
+      write_tool_result(id_raw, "Invalid or too-large compare payload", true);
+      return;
+    }
     call_http(id_raw, "POST", "/api/evals/compare", body);
   } else if (strcmp(name, "nflow_clear_cache") == 0) {
     call_http(id_raw, "POST", "/api/cache/clear", "{}");
@@ -185,8 +226,15 @@ static void handle_tools_call(const char *id_raw, const char *line) {
     (void)nflow_json_get_string(args, "query", q, sizeof(q));
     (void)nflow_json_get_i64(args, "k", &k);
     if (k <= 0 || k > 50) k = 5;
-    nflow_json_escape(q, eq, sizeof(eq));
-    snprintf(body, sizeof(body), "{\"query\":\"%s\",\"k\":%lld}", eq, (long long)k);
+    int n = -1;
+    bool ok = (q[0] != '\0' && nflow_json_escape_exact(q, eq, sizeof(eq)));
+    if (ok) {
+      n = snprintf(body, sizeof(body), "{\"query\":\"%s\",\"k\":%lld}", eq, (long long)k);
+    }
+    if (!ok || n < 0 || (size_t)n >= sizeof(body)) {
+      write_tool_result(id_raw, "Invalid or too-large recall query", true);
+      return;
+    }
     call_http(id_raw, "POST", "/api/memory/recall", body);
   } else {
     write_tool_result(id_raw, "Unknown tool", true);
