@@ -46,13 +46,14 @@ check_cmd() {
   fi
 }
 
+check_cmd '"status"' health-full
 check_cmd '"version"' info
 check_cmd '"listen_port"' config
 check_cmd '"total_requests"' stats
 check_cmd 'nflow_requests_total' metrics
 check_cmd '"items"' providers
 check_cmd '"items"' providers-health
-"$CLI_BIN" reset-circuit ollama --url "$URL" >/dev/null
+check_cmd '"reset":true' reset-circuit ollama
 check_cmd '"name":"cli_test"' prompt-set cli_test 'Be "concise" & helpful'
 check_cmd '"cli_test"' prompts
 check_cmd '"system":"Be \"concise\" & helpful"' prompt-get cli_test
@@ -71,14 +72,20 @@ check_cmd_fail() {
     exit 1
   fi
 }
+check_cmd_fail 'provider' reset-circuit 'missing prov&x=1#frag'
 check_cmd_fail '"prompt not found"' prompt-get cli_test
 check_cmd_fail '"prompt not found"' prompt-delete 'missing prompt&x=1#frag'
 check_cmd_fail 'Invalid or too-large prompt payload' prompt-set '' 'ok'
 check_cmd '"items"' traces
+"$CLI_BIN" export-traces --url "$URL" >/dev/null
 cat >"$TMP_DIR/suite.json" <<'EOF'
 {"cases":[{"model":"m1","input":"hi","expected_contains":"ok"}]}
 EOF
 check_cmd '"pass_rate"' eval "$TMP_DIR/suite.json"
+cat >"$TMP_DIR/suite_fail.json" <<'EOF'
+{"cases":[{"model":"m1","input":"hi","expected_contains":"__nope__"}]}
+EOF
+check_cmd_fail 'Eval gate failed' eval "$TMP_DIR/suite_fail.json" --min-pass-rate 0.9
 check_cmd '"winner"' compare 'm"1' 'm\2' 'hi "there"' 'ok'
 # search-traces requires a live nbase backend; accept either results or offline backend error cleanly
 SEARCH_OUT="$("$CLI_BIN" search-traces "hello world&x=1#frag" --url "$URL" 2>&1 || true)"
@@ -86,7 +93,7 @@ if [[ "$SEARCH_OUT" != *'"results"'* && "$SEARCH_OUT" != *'nbase trace search un
   echo "FAIL: nflow-cli search-traces unexpected output: $SEARCH_OUT" >&2
   exit 1
 fi
-"$CLI_BIN" clear-cache --url "$URL" >/dev/null
-"$CLI_BIN" clear-traces --url "$URL" >/dev/null
+check_cmd '"cleared":true' clear-cache
+check_cmd '"cleared":true' clear-traces
 
-echo "nflow-cli live integration test passed (15/15 commands)"
+echo "nflow-cli live integration test passed (20/20 checks)"
