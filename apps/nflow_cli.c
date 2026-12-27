@@ -298,18 +298,23 @@ int main(int argc, char **argv) {
     }
     free(suite);
   } else if (strcmp(cmd, "compare") == 0 && argc >= 6) {
-    char ein[1024], eexp[512], body[2048];
+    char ema[256], emb[256], ein[1024], eexp[512], body[2304];
+    nflow_json_escape(argv[2], ema, sizeof(ema));
+    nflow_json_escape(argv[3], emb, sizeof(emb));
     nflow_json_escape(argv[4], ein, sizeof(ein));
     nflow_json_escape(argv[5], eexp, sizeof(eexp));
     int n = snprintf(
         body,
         sizeof(body),
         "{\"model_a\":\"%s\",\"model_b\":\"%s\",\"input\":\"%s\",\"expected_contains\":\"%s\"}",
-        argv[2],
-        argv[3],
+        ema,
+        emb,
         ein,
         eexp);
-    if (nflow_http_request(host, port, "POST", "/api/evals/compare", api_key, NULL, "application/json", body, (size_t)n, 60000, &res) != NFLOW_OK) {
+    if (n < 0 || (size_t)n >= sizeof(body)) {
+      fprintf(stderr, "Compare payload too large\n");
+      exit_code = 1;
+    } else if (nflow_http_request(host, port, "POST", "/api/evals/compare", api_key, NULL, "application/json", body, (size_t)n, 60000, &res) != NFLOW_OK) {
       fprintf(stderr, "Compare request failed\n");
       exit_code = 1;
     } else {

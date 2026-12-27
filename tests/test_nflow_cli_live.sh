@@ -54,6 +54,11 @@ check_cmd '"items"' providers
 check_cmd '"items"' providers-health
 "$CLI_BIN" reset-circuit ollama --url "$URL" >/dev/null
 check_cmd '"items"' traces
+cat >"$TMP_DIR/suite.json" <<'EOF'
+{"cases":[{"model":"m1","input":"hi","expected_contains":"ok"}]}
+EOF
+check_cmd '"pass_rate"' eval "$TMP_DIR/suite.json"
+check_cmd '"winner"' compare 'm"1' 'm\2' 'hi "there"' 'ok'
 # search-traces requires a live nbase backend; accept either results or offline backend error cleanly
 SEARCH_OUT="$("$CLI_BIN" search-traces "hello world&x=1#frag" --url "$URL" 2>&1 || true)"
 if [[ "$SEARCH_OUT" != *'"results"'* && "$SEARCH_OUT" != *'nbase trace search unavailable'* ]]; then

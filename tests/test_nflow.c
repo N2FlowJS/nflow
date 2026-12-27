@@ -302,6 +302,7 @@ static void test_nbase_trace_search(void);
 static void test_health_full_and_reset_circuit(void);
 static void test_config_save_load_https(void);
 static void test_redact_metrics_and_budget_guardrail(void);
+static void test_eval_batch_and_compare_json(void);
 
 int main(void) {
   printf("nflow v%s C11 test suite\n", NFLOW_VERSION_STR);
@@ -321,6 +322,7 @@ int main(void) {
   RUN_TEST(test_health_full_and_reset_circuit);
   RUN_TEST(test_config_save_load_https);
   RUN_TEST(test_redact_metrics_and_budget_guardrail);
+  RUN_TEST(test_eval_batch_and_compare_json);
   printf("Summary: %d passed, 0 failed\n", g_pass);
   return 0;
 }
@@ -985,4 +987,41 @@ static void test_redact_metrics_and_budget_guardrail(void) {
   close(paid_m.fd);
   close(free_m.fd);
   CHECK(paid_m.hits == 1 && free_m.hits == 1);
+}
+
+static void test_eval_batch_and_compare_json(void) {
+  nflow_config_t cfg;
+  nflow_config_init_default(&cfg);
+  cfg.listen_port = 18809;
+
+  nflow_gateway_t *gw = NULL;
+  CHECK(nflow_gateway_create(&cfg, &gw) == NFLOW_OK);
+  gw_thread_ctx_t gctx = {gw};
+  nflow_thread_t gt;
+  CHECK(nflow_thread_create(&gt, gw_thread, &gctx) == 0);
+  struct timespec nap = {0, 50000000L};
+  nanosleep(&nap, NULL);
+
+  const char *suite =
+      "{\"cases\":[{\"model\":\"m1\",\"input\":\"hello\",\"expected_contains\":\"hello\"},"
+      "{\"model\":\"m1\",\"input\":\"hello\",\"expected_contains\":\"__nope__\"}]}";
+  nflow_http_response_t r;
+  CHECK(nflow_http_request("127.0.0.1", 18809, "POST", "/api/evals/batch", NULL, NULL,
+                           "application/json", suite, strlen(suite), 3000, &r) == NFLOW_OK);
+  CHECK(r.status_code == 200);
+  CHECK(r.body && strstr(r.body, "\"total\":2") != NULL);
+  CHECK(strstr(r.body, "\"pass_rate\":") != NULL);
+  nflow_http_response_free(&r);
+
+  const char *cmp_escaped =
+      "{\"model_a\":\"m\\\"1\",\"model_b\":\"m\\\\2\",\"input\":\"hi \\\"there\\\"\",\"expected_contains\":\"hello\"}";
+  CHECK(nflow_http_request("127.0.0.1", 18809, "POST", "/api/evals/compare", NULL, NULL,
+                           "application/json", cmp_escaped, strlen(cmp_escaped), 3000, &r) == NFLOW_OK);
+  CHECK(r.status_code == 200);
+  CHECK(r.body && strstr(r.body, "\"winner\":") != NULL);
+  nflow_http_response_free(&r);
+
+  nflow_gateway_stop(gw);
+  nflow_thread_join(gt);
+  nflow_gateway_destroy(gw);
 }
