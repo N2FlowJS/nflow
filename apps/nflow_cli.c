@@ -86,6 +86,29 @@ static bool url_encode_component(const char *src, char *dst, size_t dst_cap) {
   return true;
 }
 
+static bool json_escape_exact(const char *src, char *dst, size_t dst_cap) {
+  if (!src || !dst || dst_cap <= 7U) {
+    return false;
+  }
+  size_t need = 0U;
+  for (const unsigned char *p = (const unsigned char *)src; *p != '\0'; p++) {
+    unsigned char c = *p;
+    if (c == '"' || c == '\\' || c == '\b' || c == '\f' ||
+        c == '\n' || c == '\r' || c == '\t') {
+      need += 2U;
+    } else if (c < 0x20U) {
+      need += 6U;
+    } else {
+      need += 1U;
+    }
+    if (need + 6U >= dst_cap) {
+      return false;
+    }
+  }
+  (void)nflow_json_escape(src, dst, dst_cap);
+  return true;
+}
+
 static char *read_entire_file(const char *path, size_t *out_len) {
   FILE *fp = fopen(path, "rb");
   if (!fp) return NULL;
@@ -208,12 +231,14 @@ int main(int argc, char **argv) {
     char ename[256], esys[2048], body[2400];
     size_t name_len = strlen(argv[2]);
     size_t sys_len = strlen(argv[3]);
-    nflow_json_escape(argv[2], ename, sizeof(ename));
-    nflow_json_escape(argv[3], esys, sizeof(esys));
-    int n = snprintf(body, sizeof(body), "{\"name\":\"%s\",\"system\":\"%s\"}", ename, esys);
-    if (name_len == 0U || name_len >= 64U || sys_len >= 1024U ||
-        strlen(ename) + 1U >= sizeof(ename) || strlen(esys) + 1U >= sizeof(esys) ||
-        n < 0 || (size_t)n >= sizeof(body)) {
+    int n = -1;
+    bool ok = (name_len > 0U && name_len < 64U && sys_len < 1024U &&
+               json_escape_exact(argv[2], ename, sizeof(ename)) &&
+               json_escape_exact(argv[3], esys, sizeof(esys)));
+    if (ok) {
+      n = snprintf(body, sizeof(body), "{\"name\":\"%s\",\"system\":\"%s\"}", ename, esys);
+    }
+    if (!ok || n < 0 || (size_t)n >= sizeof(body)) {
       fprintf(stderr, "Invalid or too-large prompt payload\n");
       exit_code = 1;
     } else if (nflow_http_request(host, port, "POST", "/api/prompts", api_key, NULL, "application/json", body, (size_t)n, 5000, &res) != NFLOW_OK) {
@@ -356,20 +381,24 @@ int main(int argc, char **argv) {
     free(suite);
   } else if (strcmp(cmd, "compare") == 0 && argc >= 6) {
     char ema[256], emb[256], ein[1024], eexp[512], body[2304];
-    nflow_json_escape(argv[2], ema, sizeof(ema));
-    nflow_json_escape(argv[3], emb, sizeof(emb));
-    nflow_json_escape(argv[4], ein, sizeof(ein));
-    nflow_json_escape(argv[5], eexp, sizeof(eexp));
-    int n = snprintf(
-        body,
-        sizeof(body),
-        "{\"model_a\":\"%s\",\"model_b\":\"%s\",\"input\":\"%s\",\"expected_contains\":\"%s\"}",
-        ema,
-        emb,
-        ein,
-        eexp);
-    if (n < 0 || (size_t)n >= sizeof(body)) {
-      fprintf(stderr, "Compare payload too large\n");
+    int n = -1;
+    bool ok = (argv[2][0] != '\0' && argv[3][0] != '\0' &&
+               json_escape_exact(argv[2], ema, sizeof(ema)) &&
+               json_escape_exact(argv[3], emb, sizeof(emb)) &&
+               json_escape_exact(argv[4], ein, sizeof(ein)) &&
+               json_escape_exact(argv[5], eexp, sizeof(eexp)));
+    if (ok) {
+      n = snprintf(
+          body,
+          sizeof(body),
+          "{\"model_a\":\"%s\",\"model_b\":\"%s\",\"input\":\"%s\",\"expected_contains\":\"%s\"}",
+          ema,
+          emb,
+          ein,
+          eexp);
+    }
+    if (!ok || n < 0 || (size_t)n >= sizeof(body)) {
+      fprintf(stderr, "Compare payload invalid or too large\n");
       exit_code = 1;
     } else if (nflow_http_request(host, port, "POST", "/api/evals/compare", api_key, NULL, "application/json", body, (size_t)n, 60000, &res) != NFLOW_OK) {
       fprintf(stderr, "Compare request failed\n");

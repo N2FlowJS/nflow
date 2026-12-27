@@ -60,4 +60,15 @@ if(EMPTY_DEL_RC EQUAL 0 OR NOT EMPTY_DEL_ERR MATCHES "Invalid or too-long prompt
   message(FATAL_ERROR "Expected prompt-delete empty name rejection: ${EMPTY_DEL_RC} ${EMPTY_DEL_ERR}")
 endif()
 
+execute_process(COMMAND "${PROG}" compare "" "m2" "hi" "ok" RESULT_VARIABLE EMPTY_CMP_RC ERROR_VARIABLE EMPTY_CMP_ERR)
+if(EMPTY_CMP_RC EQUAL 0 OR NOT EMPTY_CMP_ERR MATCHES "Compare payload invalid or too large")
+  message(FATAL_ERROR "Expected compare empty model rejection: ${EMPTY_CMP_RC} ${EMPTY_CMP_ERR}")
+endif()
+
+string(REPEAT "\"" 140 QUOTES_MOD)
+execute_process(COMMAND "${PROG}" compare "${QUOTES_MOD}" "m2" "hi" "ok" RESULT_VARIABLE ESC_CMP_RC ERROR_VARIABLE ESC_CMP_ERR)
+if(ESC_CMP_RC EQUAL 0 OR NOT ESC_CMP_ERR MATCHES "Compare payload invalid or too large")
+  message(FATAL_ERROR "Expected compare escaped-buffer truncation rejection: ${ESC_CMP_RC} ${ESC_CMP_ERR}")
+endif()
+
 message(STATUS "nflow-cli smoke test passed (${VER_OUT})")
