@@ -18,7 +18,9 @@ static void usage(const char *prog) {
       "  %s info [--url <url>]\n"
       "  %s config [--url <url>]\n"
       "  %s stats [--url <url>]\n"
+      "  %s metrics [--url <url>]\n"
       "  %s providers [--url <url>]\n"
+      "  %s providers-health [--url <url>]\n"
       "  %s reset-circuit <name> [--url <url>] [--api-key <key>]\n"
       "  %s prompts [--url <url>]\n"
       "  %s traces [--url <url>]\n"
@@ -43,7 +45,39 @@ static void usage(const char *prog) {
       prog,
       prog,
       prog,
+      prog,
+      prog,
       prog);
+}
+
+static bool url_encode_component(const char *src, char *dst, size_t dst_cap) {
+  static const char k_hex[] = "0123456789ABCDEF";
+  if (!src || !dst || dst_cap == 0U) {
+    return false;
+  }
+  size_t pos = 0U;
+  for (const unsigned char *p = (const unsigned char *)src; *p != '\0'; p++) {
+    unsigned char ch = *p;
+    bool unreserved = ((ch >= 'A' && ch <= 'Z') ||
+                       (ch >= 'a' && ch <= 'z') ||
+                       (ch >= '0' && ch <= '9') ||
+                       ch == '-' || ch == '_' || ch == '.' || ch == '~');
+    if (unreserved) {
+      if (pos + 2U > dst_cap) {
+        return false;
+      }
+      dst[pos++] = (char)ch;
+    } else {
+      if (pos + 4U > dst_cap) {
+        return false;
+      }
+      dst[pos++] = '%';
+      dst[pos++] = k_hex[(ch >> 4U) & 0x0FU];
+      dst[pos++] = k_hex[ch & 0x0FU];
+    }
+  }
+  dst[pos] = '\0';
+  return true;
 }
 
 static char *read_entire_file(const char *path, size_t *out_len) {
@@ -125,14 +159,20 @@ int main(int argc, char **argv) {
       exit_code = res.status_code == 200 ? 0 : 1;
     }
   } else if (strcmp(cmd, "reset-circuit") == 0 && argc >= 3) {
-    char path[160];
-    snprintf(path, sizeof(path), "/api/providers/%s/reset-circuit", argv[2]);
-    if (nflow_http_request(host, port, "POST", path, api_key, NULL, "application/json", "{}", 2, 5000, &res) != NFLOW_OK) {
-      fprintf(stderr, "Failed to reach %s%s\n", url, path);
+    char enc[256];
+    char path[320];
+    if (argv[2][0] == '\0' || !url_encode_component(argv[2], enc, sizeof(enc))) {
+      fprintf(stderr, "Invalid or too-long provider name: %s\n", argv[2]);
       exit_code = 1;
     } else {
-      printf("%s\n", res.body ? res.body : "");
-      exit_code = res.status_code == 200 ? 0 : 1;
+      snprintf(path, sizeof(path), "/api/providers/%s/reset-circuit", enc);
+      if (nflow_http_request(host, port, "POST", path, api_key, NULL, "application/json", "{}", 2, 5000, &res) != NFLOW_OK) {
+        fprintf(stderr, "Failed to reach %s%s\n", url, path);
+        exit_code = 1;
+      } else {
+        printf("%s\n", res.body ? res.body : "");
+        exit_code = res.status_code == 200 ? 0 : 1;
+      }
     }
   } else if (strcmp(cmd, "info") == 0) {
     if (nflow_http_request(host, port, "GET", "/api/info", api_key, NULL, "application/json", NULL, 0, 5000, &res) != NFLOW_OK) {
@@ -167,10 +207,32 @@ int main(int argc, char **argv) {
       exit_code = res.status_code == 200 ? 0 : 1;
     }
   } else if (strcmp(cmd, "search-traces") == 0 && argc >= 3) {
-    char path[384];
-    snprintf(path, sizeof(path), "/api/traces/search?q=%s", argv[2]);
-    if (nflow_http_request(host, port, "GET", path, api_key, NULL, "application/json", NULL, 0, 5000, &res) != NFLOW_OK) {
-      fprintf(stderr, "Failed to reach %s%s\n", url, path);
+    char enc[512];
+    char path[576];
+    if (!url_encode_component(argv[2], enc, sizeof(enc))) {
+      fprintf(stderr, "Search query too long\n");
+      exit_code = 1;
+    } else {
+      snprintf(path, sizeof(path), "/api/traces/search?q=%s", enc);
+      if (nflow_http_request(host, port, "GET", path, api_key, NULL, "application/json", NULL, 0, 5000, &res) != NFLOW_OK) {
+        fprintf(stderr, "Failed to reach %s%s\n", url, path);
+        exit_code = 1;
+      } else {
+        printf("%s\n", res.body ? res.body : "");
+        exit_code = res.status_code == 200 ? 0 : 1;
+      }
+    }
+  } else if (strcmp(cmd, "metrics") == 0) {
+    if (nflow_http_request(host, port, "GET", "/metrics", api_key, NULL, "text/plain", NULL, 0, 5000, &res) != NFLOW_OK) {
+      fprintf(stderr, "Failed to reach %s/metrics\n", url);
+      exit_code = 1;
+    } else {
+      printf("%s\n", res.body ? res.body : "");
+      exit_code = res.status_code == 200 ? 0 : 1;
+    }
+  } else if (strcmp(cmd, "providers-health") == 0) {
+    if (nflow_http_request(host, port, "GET", "/api/providers/health", api_key, NULL, "application/json", NULL, 0, 10000, &res) != NFLOW_OK) {
+      fprintf(stderr, "Failed to reach %s/api/providers/health\n", url);
       exit_code = 1;
     } else {
       printf("%s\n", res.body ? res.body : "");

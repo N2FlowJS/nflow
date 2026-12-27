@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **`nflow-cli` `metrics` & `providers-health` commands (`apps/nflow_cli.c`, `tests/test_nflow_cli.cmake`, `tests/test_nflow_cli_live.sh`)**: Added Prometheus scrape (`GET /metrics`) and live provider health probe (`GET /api/providers/health`) CLI commands, plus live loopback CTest (`nflow_cli_live`, 10/10 commands).
+
+### Fixed
+- **`nflow-cli` URL percent-encoding (`apps/nflow_cli.c`)**: Added RFC 3986 `url_encode_component()` for `search-traces <query>` and `reset-circuit <name>` so spaces, `&`, `#`, `+`, and special characters are safely encoded with bounds checking.
+
 ### Testing
 - Expand C11 regression test coverage in `tests/test_nflow.c` (`test_redact_metrics_and_budget_guardrail`) for:
   - PII/secret redaction edge cases (`nflow_redact_pii`: `NULL`/empty/zero-capacity guards, clean passthrough, `AIza`/`ghp_`/`sk-` keys, `Bearer [REDACTED]`, tagged subdomain emails, and hyphenated/spaced phone and card numbers).

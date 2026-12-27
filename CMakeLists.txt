@@ -169,6 +169,10 @@ if(NFLOW_BUILD_TESTS)
       NAME nflow_mcp_live
       COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_nflow_mcp_live.sh $<TARGET_FILE:nflowd> $<TARGET_FILE:nflow-mcp>
     )
+    add_test(
+      NAME nflow_cli_live
+      COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_nflow_cli_live.sh $<TARGET_FILE:nflowd> $<TARGET_FILE:nflow-cli>
+    )
   endif()
 endif()
 
