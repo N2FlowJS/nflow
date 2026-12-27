@@ -96,4 +96,30 @@ fi
 check_cmd '"cleared":true' clear-cache
 check_cmd '"cleared":true' clear-traces
 
-echo "nflow-cli live integration test passed (20/20 checks)"
+kill "$PID" 2>/dev/null || true
+wait "$PID" 2>/dev/null || true
+PID=""
+
+# Verify --api-key enforcement (valid key succeeds, wrong/missing key exits non-zero with unauthorized)
+PORT_AUTH=18790
+"$NFLOWD_BIN" --port "$PORT_AUTH" --api-key "cli-secret" --prompts-file "$TMP_DIR/prompts.tsv" --trace-log "$TMP_DIR/traces.jsonl" >/dev/null 2>&1 &
+PID=$!
+AUTH_READY=0
+for _ in $(seq 1 50); do
+  if "$CLI_BIN" health --url "http://127.0.0.1:$PORT_AUTH" >/dev/null 2>&1; then
+    AUTH_READY=1
+    break
+  fi
+  sleep 0.1
+done
+if [[ "$AUTH_READY" -ne 1 ]]; then
+  echo "Authenticated nflowd did not become ready on port $PORT_AUTH" >&2
+  exit 1
+fi
+
+URL="http://127.0.0.1:$PORT_AUTH"
+check_cmd '"cleared":true' clear-cache --api-key "cli-secret"
+check_cmd_fail 'unauthorized' clear-cache --api-key "wrong-secret"
+check_cmd_fail 'unauthorized' clear-cache
+
+echo "nflow-cli live integration test passed (23/23 checks)"

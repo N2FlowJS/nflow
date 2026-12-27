@@ -98,12 +98,29 @@ int main(int argc, char **argv) {
   double min_pass = 0.0;
 
   for (int i = 2; i < argc; i++) {
-    if (strcmp(argv[i], "--url") == 0 && i + 1 < argc) {
+    if (strcmp(argv[i], "--url") == 0) {
+      if (i + 1 >= argc) {
+        fprintf(stderr, "Missing value for --url\n");
+        return 1;
+      }
       url = argv[++i];
-    } else if (strcmp(argv[i], "--api-key") == 0 && i + 1 < argc) {
+    } else if (strcmp(argv[i], "--api-key") == 0) {
+      if (i + 1 >= argc) {
+        fprintf(stderr, "Missing value for --api-key\n");
+        return 1;
+      }
       api_key = argv[++i];
-    } else if (strcmp(argv[i], "--min-pass-rate") == 0 && i + 1 < argc) {
-      min_pass = strtod(argv[++i], NULL);
+    } else if (strcmp(argv[i], "--min-pass-rate") == 0) {
+      if (i + 1 >= argc) {
+        fprintf(stderr, "Missing value for --min-pass-rate\n");
+        return 1;
+      }
+      char *end = NULL;
+      min_pass = strtod(argv[++i], &end);
+      if (end == argv[i] || *end != '\0' || min_pass < 0.0 || min_pass > 1.0) {
+        fprintf(stderr, "Invalid --min-pass-rate (must be 0..1): %s\n", argv[i]);
+        return 1;
+      }
     }
   }
 

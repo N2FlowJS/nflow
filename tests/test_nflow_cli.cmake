@@ -102,4 +102,19 @@ if(BAD_V6_RC EQUAL 0 OR NOT BAD_V6_ERR MATCHES "Invalid --url")
   message(FATAL_ERROR "Expected malformed IPv6 --url rejection: ${BAD_V6_RC} ${BAD_V6_ERR}")
 endif()
 
+execute_process(COMMAND "${PROG}" health --url RESULT_VARIABLE MISS_URL_RC ERROR_VARIABLE MISS_URL_ERR)
+if(MISS_URL_RC EQUAL 0 OR NOT MISS_URL_ERR MATCHES "Missing value for --url")
+  message(FATAL_ERROR "Expected missing --url value rejection: ${MISS_URL_RC} ${MISS_URL_ERR}")
+endif()
+
+execute_process(COMMAND "${PROG}" health --api-key RESULT_VARIABLE MISS_KEY_RC ERROR_VARIABLE MISS_KEY_ERR)
+if(MISS_KEY_RC EQUAL 0 OR NOT MISS_KEY_ERR MATCHES "Missing value for --api-key")
+  message(FATAL_ERROR "Expected missing --api-key value rejection: ${MISS_KEY_RC} ${MISS_KEY_ERR}")
+endif()
+
+execute_process(COMMAND "${PROG}" eval x.json --min-pass-rate 1.5 RESULT_VARIABLE BAD_RATE_RC ERROR_VARIABLE BAD_RATE_ERR)
+if(BAD_RATE_RC EQUAL 0 OR NOT BAD_RATE_ERR MATCHES "Invalid --min-pass-rate")
+  message(FATAL_ERROR "Expected out-of-range --min-pass-rate rejection: ${BAD_RATE_RC} ${BAD_RATE_ERR}")
+endif()
+
 message(STATUS "nflow-cli smoke test passed (${VER_OUT})")
