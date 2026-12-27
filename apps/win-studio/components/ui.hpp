@@ -23,6 +23,7 @@ namespace win_studio::ui {
 struct Theme {
   COLORREF navy = RGB(11, 60, 120);
   COLORREF navy_text = RGB(11, 60, 120);
+  COLORREF primary = RGB(11, 60, 120);
   COLORREF accent = RGB(220, 38, 38);
   COLORREF bg = RGB(243, 245, 248);
   COLORREF border = RGB(213, 220, 230);
@@ -108,6 +109,7 @@ struct Theme {
     text = RGB(p.text.r, p.text.g, p.text.b);
     muted = RGB(p.text_muted.r, p.text_muted.g, p.text_muted.b);
     navy_text = RGB(p.accent_text.r, p.accent_text.g, p.accent_text.b);
+    primary = RGB(p.primary.r, p.primary.g, p.primary.b);
     green_bg = RGB(p.ok_bg.r, p.ok_bg.g, p.ok_bg.b);
     green_bd = RGB(p.ok_border.r, p.ok_border.g, p.ok_border.b);
     green_tx = RGB(p.ok_text.r, p.ok_text.g, p.ok_text.b);
@@ -119,6 +121,7 @@ struct Theme {
       text = RGB(226, 232, 240);
       muted = RGB(148, 163, 184);
       navy_text = RGB(125, 211, 252);
+      primary = RGB(3, 105, 161);
       green_bg = RGB(6, 78, 59);
       green_bd = RGB(5, 150, 105);
       green_tx = RGB(110, 231, 183);
@@ -129,6 +132,7 @@ struct Theme {
       text = RGB(30, 41, 59);
       muted = RGB(100, 116, 139);
       navy_text = RGB(11, 60, 120);
+      primary = RGB(11, 60, 120);
       green_bg = RGB(236, 253, 245);
       green_bd = RGB(110, 231, 183);
       green_tx = RGB(4, 120, 87);

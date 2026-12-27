@@ -946,7 +946,7 @@ inline LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         if (it.is_default && (text_left + tsz.cx + 66 < text_right)) {
           RECT dr = {text_left + tsz.cx + 8, card.top + 11, text_left + tsz.cx + 64, card.top + 29};
           COLORREF dbg = t.dark ? RGB(12, 74, 110) : RGB(240, 249, 255);
-          COLORREF dbd = t.dark ? RGB(2, 132, 199) : RGB(186, 230, 253);
+          COLORREF dbd = t.dark ? t.primary : RGB(186, 230, 253);
           COLORREF dtx = t.dark ? RGB(186, 230, 253) : RGB(11, 60, 120);
           HBRUSH dbr = CreateSolidBrush(dbg);
           HPEN dpen = CreatePen(PS_SOLID, 1, dbd);
