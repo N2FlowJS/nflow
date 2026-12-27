@@ -23,7 +23,7 @@ execute_process(
 if(NOT HELP_RC EQUAL 0)
   message(FATAL_ERROR "nflow-cli --help failed with exit code ${HELP_RC}")
 endif()
-foreach(CMD health health-full info config stats metrics providers providers-health reset-circuit prompts traces search-traces export-traces clear-traces clear-cache eval compare)
+foreach(CMD health health-full info config stats metrics providers providers-health reset-circuit prompts prompt-set prompt-get prompt-delete traces search-traces export-traces clear-traces clear-cache eval compare)
   if(NOT HELP_OUT MATCHES "${CMD}")
     message(FATAL_ERROR "Missing command '${CMD}' in --help output:\n${HELP_OUT}")
   endif()
@@ -37,6 +37,27 @@ execute_process(
 )
 if(NOARG_RC EQUAL 0)
   message(FATAL_ERROR "Expected non-zero exit code when invoked without arguments")
+endif()
+
+execute_process(COMMAND "${PROG}" prompt-set "" "ok" RESULT_VARIABLE EMPTY_SET_RC ERROR_VARIABLE EMPTY_SET_ERR)
+if(EMPTY_SET_RC EQUAL 0 OR NOT EMPTY_SET_ERR MATCHES "Invalid or too-large prompt payload")
+  message(FATAL_ERROR "Expected prompt-set empty name rejection: ${EMPTY_SET_RC} ${EMPTY_SET_ERR}")
+endif()
+
+string(REPEAT "a" 1100 LONG_SYS)
+execute_process(COMMAND "${PROG}" prompt-set "too_long" "${LONG_SYS}" RESULT_VARIABLE LONG_SET_RC ERROR_VARIABLE LONG_SET_ERR)
+if(LONG_SET_RC EQUAL 0 OR NOT LONG_SET_ERR MATCHES "Invalid or too-large prompt payload")
+  message(FATAL_ERROR "Expected prompt-set oversized system rejection: ${LONG_SET_RC} ${LONG_SET_ERR}")
+endif()
+
+execute_process(COMMAND "${PROG}" prompt-get "" RESULT_VARIABLE EMPTY_GET_RC ERROR_VARIABLE EMPTY_GET_ERR)
+if(EMPTY_GET_RC EQUAL 0 OR NOT EMPTY_GET_ERR MATCHES "Invalid or too-long prompt name")
+  message(FATAL_ERROR "Expected prompt-get empty name rejection: ${EMPTY_GET_RC} ${EMPTY_GET_ERR}")
+endif()
+
+execute_process(COMMAND "${PROG}" prompt-delete "" RESULT_VARIABLE EMPTY_DEL_RC ERROR_VARIABLE EMPTY_DEL_ERR)
+if(EMPTY_DEL_RC EQUAL 0 OR NOT EMPTY_DEL_ERR MATCHES "Invalid or too-long prompt name")
+  message(FATAL_ERROR "Expected prompt-delete empty name rejection: ${EMPTY_DEL_RC} ${EMPTY_DEL_ERR}")
 endif()
 
 message(STATUS "nflow-cli smoke test passed (${VER_OUT})")

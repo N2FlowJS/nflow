@@ -73,6 +73,7 @@ check_cmd_fail() {
 }
 check_cmd_fail '"prompt not found"' prompt-get cli_test
 check_cmd_fail '"prompt not found"' prompt-delete 'missing prompt&x=1#frag'
+check_cmd_fail 'Invalid or too-large prompt payload' prompt-set '' 'ok'
 check_cmd '"items"' traces
 cat >"$TMP_DIR/suite.json" <<'EOF'
 {"cases":[{"model":"m1","input":"hi","expected_contains":"ok"}]}

@@ -206,10 +206,14 @@ int main(int argc, char **argv) {
     }
   } else if (strcmp(cmd, "prompt-set") == 0 && argc >= 4) {
     char ename[256], esys[2048], body[2400];
+    size_t name_len = strlen(argv[2]);
+    size_t sys_len = strlen(argv[3]);
     nflow_json_escape(argv[2], ename, sizeof(ename));
     nflow_json_escape(argv[3], esys, sizeof(esys));
     int n = snprintf(body, sizeof(body), "{\"name\":\"%s\",\"system\":\"%s\"}", ename, esys);
-    if (argv[2][0] == '\0' || n < 0 || (size_t)n >= sizeof(body)) {
+    if (name_len == 0U || name_len >= 64U || sys_len >= 1024U ||
+        strlen(ename) + 1U >= sizeof(ename) || strlen(esys) + 1U >= sizeof(esys) ||
+        n < 0 || (size_t)n >= sizeof(body)) {
       fprintf(stderr, "Invalid or too-large prompt payload\n");
       exit_code = 1;
     } else if (nflow_http_request(host, port, "POST", "/api/prompts", api_key, NULL, "application/json", body, (size_t)n, 5000, &res) != NFLOW_OK) {
