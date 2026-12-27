@@ -176,6 +176,10 @@ if(NFLOW_BUILD_TESTS)
     NAME nflow_cli_smoke
     COMMAND ${CMAKE_COMMAND} -DPROG=$<TARGET_FILE:nflow-cli> -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_nflow_cli.cmake
   )
+  add_test(
+    NAME nflowd_smoke
+    COMMAND ${CMAKE_COMMAND} -DPROG=$<TARGET_FILE:nflowd> -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_nflowd.cmake
+  )
   if(NOT WIN32)
     add_test(
       NAME nflow_mcp_live
