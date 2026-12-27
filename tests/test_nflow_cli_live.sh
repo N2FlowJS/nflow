@@ -32,14 +32,28 @@ if [[ "$READY" -ne 1 ]]; then
 fi
 
 URL="http://127.0.0.1:$PORT"
-"$CLI_BIN" info --url "$URL" | grep -q '"version"'
-"$CLI_BIN" config --url "$URL" | grep -q '"listen_port"'
-"$CLI_BIN" stats --url "$URL" | grep -q '"total_requests"'
-"$CLI_BIN" metrics --url "$URL" | grep -q 'nflow_requests_total'
-"$CLI_BIN" providers --url "$URL" | grep -q '"items"'
-"$CLI_BIN" providers-health --url "$URL" | grep -q '"items"'
+check_cmd() {
+  local needle="$1"
+  shift
+  local out
+  if ! out="$("$CLI_BIN" "$@" --url "$URL" 2>&1)"; then
+    echo "FAIL: nflow-cli $* failed: $out" >&2
+    exit 1
+  fi
+  if [[ "$out" != *"$needle"* ]]; then
+    echo "FAIL: nflow-cli $* missing '$needle': $out" >&2
+    exit 1
+  fi
+}
+
+check_cmd '"version"' info
+check_cmd '"listen_port"' config
+check_cmd '"total_requests"' stats
+check_cmd 'nflow_requests_total' metrics
+check_cmd '"items"' providers
+check_cmd '"items"' providers-health
 "$CLI_BIN" reset-circuit ollama --url "$URL" >/dev/null
-"$CLI_BIN" search-traces "hello world&x=1#frag" --url "$URL" | grep -q '"results"'
+check_cmd '"results"' search-traces "hello world&x=1#frag"
 "$CLI_BIN" clear-cache --url "$URL" >/dev/null
 "$CLI_BIN" clear-traces --url "$URL" >/dev/null
 
