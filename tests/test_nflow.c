@@ -301,6 +301,7 @@ static void test_m3_redact_storage_and_compare(void);
 static void test_nbase_trace_search(void);
 static void test_health_full_and_reset_circuit(void);
 static void test_config_save_load_https(void);
+static void test_redact_metrics_and_budget_guardrail(void);
 
 int main(void) {
   printf("nflow v%s C11 test suite\n", NFLOW_VERSION_STR);
@@ -319,6 +320,7 @@ int main(void) {
   RUN_TEST(test_nbase_trace_search);
   RUN_TEST(test_health_full_and_reset_circuit);
   RUN_TEST(test_config_save_load_https);
+  RUN_TEST(test_redact_metrics_and_budget_guardrail);
   printf("Summary: %d passed, 0 failed\n", g_pass);
   return 0;
 }
@@ -824,4 +826,163 @@ static void test_config_save_load_https(void) {
   }
   CHECK(found_tls);
   remove(path);
+}
+
+static void test_redact_metrics_and_budget_guardrail(void) {
+  /* 1. PII redaction edge cases */
+  char out[512];
+  /* NULL, empty, and zero-capacity guards */
+  nflow_redact_pii(NULL, NULL, 0);
+  out[0] = 'x';
+  nflow_redact_pii(NULL, out, sizeof(out));
+  CHECK(out[0] == '\0');
+  nflow_redact_pii("hello", out, 0);
+  nflow_redact_pii("", out, sizeof(out));
+  CHECK(out[0] == '\0');
+
+  /* Clean passthrough (prose, short numbers, non-email @, alnum-prefixed digits) */
+  const char *clean = "Order 2026 qty 42 ref id1234567890 @mention user@localhost ok";
+  nflow_redact_pii(clean, out, sizeof(out));
+  CHECK(strcmp(out, clean) == 0);
+
+  /* AIza, ghp_, sk- keys, Bearer token, tagged subdomain email, spaced/hyphenated numbers */
+  const char *dirty =
+      "gem=AIzaSyTest12345 gh=ghp_abcDEF123456 key=sk-xyz987654 "
+      "auth=Bearer jwt_token_99 mail=ops+alerts@sub.example.org "
+      "card=4111-1111-1111-1111 tel=090 123 4567";
+  nflow_redact_pii(dirty, out, sizeof(out));
+  CHECK(strstr(out, "AIzaSyTest12345") == NULL);
+  CHECK(strstr(out, "ghp_abcDEF123456") == NULL);
+  CHECK(strstr(out, "sk-xyz987654") == NULL);
+  CHECK(strstr(out, "jwt_token_99") == NULL);
+  CHECK(strstr(out, "ops+alerts@sub.example.org") == NULL);
+  CHECK(strstr(out, "4111-1111-1111-1111") == NULL);
+  CHECK(strstr(out, "090 123 4567") == NULL);
+  CHECK(strstr(out, "gem=[REDACTED_KEY]") != NULL);
+  CHECK(strstr(out, "gh=[REDACTED_KEY]") != NULL);
+  CHECK(strstr(out, "key=[REDACTED_KEY]") != NULL);
+  CHECK(strstr(out, "Bearer [REDACTED]") != NULL);
+  CHECK(strstr(out, "mail=[REDACTED_EMAIL]") != NULL);
+  CHECK(strstr(out, "card=[REDACTED_NUM]") != NULL);
+  CHECK(strstr(out, "tel=[REDACTED_NUM]") != NULL);
+
+  /* 2. Prometheus /metrics full format check */
+  nflow_tracer_t trc;
+  nflow_tracer_init(&trc, NULL);
+  nflow_trace_t t;
+  memset(&t, 0, sizeof(t));
+  t.http_status = 200;
+  t.cache_status = NFLOW_CACHE_HIT_SEMANTIC;
+  t.latency_ms = 5.0;
+  t.prompt_tokens = 15;
+  t.completion_tokens = 25;
+  t.est_cost_usd = 0.0025;
+  nflow_tracer_record(&trc, &t);
+
+  memset(&t, 0, sizeof(t));
+  t.http_status = 500;
+  t.cache_status = NFLOW_CACHE_MISS;
+  t.latency_ms = 120.0;
+  nflow_tracer_record(&trc, &t);
+
+  char prom[2048];
+  size_t pn = nflow_tracer_format_prometheus(&trc, 7, prom, sizeof(prom));
+  CHECK(pn > 0 && pn < sizeof(prom));
+  CHECK(strstr(prom, "# HELP nflow_requests_total") != NULL);
+  CHECK(strstr(prom, "# TYPE nflow_requests_total counter") != NULL);
+  CHECK(strstr(prom, "nflow_requests_total 2\n") != NULL);
+  CHECK(strstr(prom, "nflow_cache_hits_total{tier=\"semantic\"} 1\n") != NULL);
+  CHECK(strstr(prom, "nflow_cache_misses_total 1\n") != NULL);
+  CHECK(strstr(prom, "nflow_upstream_errors_total 1\n") != NULL);
+  CHECK(strstr(prom, "nflow_tokens_total{type=\"prompt\"} 15\n") != NULL);
+  CHECK(strstr(prom, "nflow_tokens_total{type=\"completion\"} 25\n") != NULL);
+  CHECK(strstr(prom, "nflow_cost_usd_total 0.002500\n") != NULL);
+  CHECK(strstr(prom, "nflow_latency_ms_avg ") != NULL);
+  CHECK(strstr(prom, "nflow_latency_ms_p95 ") != NULL);
+  CHECK(strstr(prom, "nflow_cache_entries 7\n") != NULL);
+  nflow_tracer_destroy(&trc);
+
+  /* 3. Daily budget guardrail (402 Payment Required) enforcement */
+  uint16_t paid_port = 0, free_port = 0;
+  mock_upstream_t paid_m = {bind_ephemeral(&paid_port), paid_port, 0};
+  mock_upstream_t free_m = {bind_ephemeral(&free_port), free_port, 0};
+  pthread_t pt, ft;
+  CHECK(pthread_create(&pt, NULL, mock_upstream_thread, &paid_m) == 0);
+  CHECK(pthread_create(&ft, NULL, mock_upstream_thread, &free_m) == 0);
+
+  nflow_config_t cfg;
+  nflow_config_init_default(&cfg);
+  cfg.listen_port = 18808;
+  cfg.nbase_port = 18899;
+  cfg.daily_budget_usd = 0.01;
+  snprintf(cfg.providers[0].name, sizeof(cfg.providers[0].name), "paid-primary");
+  cfg.providers[0].port = paid_port;
+  cfg.providers[0].cost_per_1k_prompt = 1.0;
+  cfg.providers[0].cost_per_1k_completion = 1.0;
+
+  nflow_provider_t free_p;
+  memset(&free_p, 0, sizeof(free_p));
+  snprintf(free_p.name, sizeof(free_p.name), "free-local");
+  snprintf(free_p.model_prefix, sizeof(free_p.model_prefix), "free-");
+  snprintf(free_p.host, sizeof(free_p.host), "127.0.0.1");
+  free_p.port = free_port;
+  snprintf(free_p.base_path, sizeof(free_p.base_path), "/v1");
+  CHECK(nflow_config_add_provider(&cfg, &free_p) == NFLOW_OK);
+
+  nflow_gateway_t *gw = NULL;
+  CHECK(nflow_gateway_create(&cfg, &gw) == NFLOW_OK);
+  gw_thread_ctx_t gctx = {gw};
+  pthread_t gt;
+  CHECK(pthread_create(&gt, NULL, gw_thread, &gctx) == 0);
+  struct timespec nap = {0, 50000000L};
+  nanosleep(&nap, NULL);
+
+  const char *paid_req =
+      "{\"model\":\"paid-m\",\"cache\":false,\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}]}";
+  const char *free_req =
+      "{\"model\":\"free-local\",\"cache\":false,\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}]}";
+  nflow_http_response_t r;
+
+  /* First paid request succeeds (8 prompt + 9 completion tokens => $0.017 >= $0.01 budget). */
+  CHECK(nflow_http_request("127.0.0.1", 18808, "POST", "/v1/chat/completions", NULL, NULL,
+                           "application/json", paid_req, strlen(paid_req), 2000, &r) == NFLOW_OK);
+  CHECK(r.status_code == 200);
+  nflow_http_response_free(&r);
+
+  /* Second paid request is rejected with 402 without hitting upstream again. */
+  CHECK(nflow_http_request("127.0.0.1", 18808, "POST", "/v1/chat/completions", NULL, NULL,
+                           "application/json", paid_req, strlen(paid_req), 2000, &r) == NFLOW_OK);
+  CHECK(r.status_code == 402);
+  CHECK(r.body && strstr(r.body, "daily budget exceeded") != NULL);
+  nflow_http_response_free(&r);
+
+  /* Free provider remains accessible after daily budget is exceeded. */
+  CHECK(nflow_http_request("127.0.0.1", 18808, "POST", "/v1/chat/completions", NULL, NULL,
+                           "application/json", free_req, strlen(free_req), 2000, &r) == NFLOW_OK);
+  CHECK(r.status_code == 200);
+  nflow_http_response_free(&r);
+
+  /* Stats and metrics reflect spend and request count. */
+  CHECK(nflow_http_request("127.0.0.1", 18808, "GET", "/api/stats", NULL, NULL,
+                           "application/json", NULL, 0, 2000, &r) == NFLOW_OK);
+  CHECK(r.status_code == 200);
+  CHECK(strstr(r.body, "\"daily_budget_usd\":0.010000") != NULL);
+  CHECK(strstr(r.body, "\"daily_spend_usd\":0.017000") != NULL);
+  nflow_http_response_free(&r);
+
+  CHECK(nflow_http_request("127.0.0.1", 18808, "GET", "/metrics", NULL, NULL,
+                           "text/plain", NULL, 0, 2000, &r) == NFLOW_OK);
+  CHECK(r.status_code == 200);
+  CHECK(strstr(r.body, "nflow_requests_total 3\n") != NULL);
+  CHECK(strstr(r.body, "nflow_cost_usd_total 0.017000\n") != NULL);
+  nflow_http_response_free(&r);
+
+  nflow_gateway_stop(gw);
+  pthread_join(gt, NULL);
+  nflow_gateway_destroy(gw);
+  pthread_join(pt, NULL);
+  pthread_join(ft, NULL);
+  close(paid_m.fd);
+  close(free_m.fd);
+  CHECK(paid_m.hits == 1 && free_m.hits == 1);
 }
