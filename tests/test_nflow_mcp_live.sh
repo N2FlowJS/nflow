@@ -50,13 +50,28 @@ OUT="$(printf '%s\n' \
   '{"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"nflow_clear_traces","arguments":{}}}' \
   '{"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"nflow_clear_cache","arguments":{}}}' \
   '{"jsonrpc":"2.0","id":12,"method":"tools/call","params":{"name":"nflow_get_info","arguments":{}}}' \
+  '{"jsonrpc":"2.0","id":18,"method":"tools/call","params":{"name":"nflow_set_config","arguments":{"enable_semantic_cache":false,"cache_ttl_sec":240,"rate_limit_rps":90,"daily_budget_usd":4.5}}}' \
   | "$MCP_BIN" --url "http://127.0.0.1:$PORT")"
 
 ERR_COUNT="$(printf '%s\n' "$OUT" | grep -c '"isError":true' || true)"
 OK_COUNT="$(printf '%s\n' "$OUT" | grep -c '"isError":false' || true)"
-if [[ "$ERR_COUNT" -ne 0 || "$OK_COUNT" -ne 17 ]]; then
-  echo "Expected 17 successful MCP calls, got ok=$OK_COUNT err=$ERR_COUNT" >&2
+if [[ "$ERR_COUNT" -ne 0 || "$OK_COUNT" -ne 18 ]]; then
+  echo "Expected 18 successful MCP calls, got ok=$OK_COUNT err=$ERR_COUNT" >&2
   echo "$OUT" >&2
+  exit 1
+fi
+if ! printf '%s\n' "$OUT" | grep -q 'rate_limit_rps.*90'; then
+  echo "Expected nflow_set_config to update rate_limit_rps to 90: $OUT" >&2
+  exit 1
+fi
+
+BAD_CFG_OUT="$(printf '%s\n' \
+  '{"jsonrpc":"2.0","id":20,"method":"tools/call","params":{"name":"nflow_set_config","arguments":{}}}' \
+  '{"jsonrpc":"2.0","id":21,"method":"tools/call","params":{"name":"nflow_set_config","arguments":{"rate_limit_rps":-5}}}' \
+  | "$MCP_BIN" --url "http://127.0.0.1:$PORT")"
+BAD_ERR_COUNT="$(printf '%s\n' "$BAD_CFG_OUT" | grep -c '"isError":true' || true)"
+if [[ "$BAD_ERR_COUNT" -ne 2 ]]; then
+  echo "Expected 2 validation errors from nflow_set_config, got $BAD_ERR_COUNT: $BAD_CFG_OUT" >&2
   exit 1
 fi
 

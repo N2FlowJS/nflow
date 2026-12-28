@@ -5,6 +5,7 @@
 #ifdef _WIN32
 #include <winsock2.h>
 #endif
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -66,6 +67,7 @@ static void handle_tools_list(const char *id_raw) {
       "{\"name\":\"nflow_clear_cache\",\"description\":\"Clear the exact in-memory response cache\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}},"
       "{\"name\":\"nflow_clear_traces\",\"description\":\"Clear in-memory trace buffer and reset counters\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}},"
       "{\"name\":\"nflow_get_config\",\"description\":\"Read active gateway configuration (budget, redaction, cache, rate limit)\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}},"
+      "{\"name\":\"nflow_set_config\",\"description\":\"Update bounded runtime gateway settings (cache, rate limit, timeout, daily budget, embed model)\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"enable_exact_cache\":{\"type\":\"boolean\"},\"enable_semantic_cache\":{\"type\":\"boolean\"},\"semantic_threshold\":{\"type\":\"number\"},\"cache_ttl_sec\":{\"type\":\"integer\"},\"rate_limit_rps\":{\"type\":\"integer\"},\"upstream_timeout_ms\":{\"type\":\"integer\"},\"daily_budget_usd\":{\"type\":\"number\"},\"embed_model\":{\"type\":\"string\"}}}},"
       "{\"name\":\"nflow_get_info\",\"description\":\"Read nflowd runtime info and compiled capabilities (TLS, SQLite, version)\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}},"
       "{\"name\":\"nflow_list_traces\",\"description\":\"List recent in-memory traces (works even when nbase is offline)\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"limit\":{\"type\":\"integer\"}}}},"
       "{\"name\":\"nflow_check_update\",\"description\":\"Check GitHub Releases for a newer nflow version\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}},"
@@ -209,6 +211,76 @@ static void handle_tools_call(const char *id_raw, const char *line) {
     call_http(id_raw, "POST", "/api/traces/clear", "{}");
   } else if (strcmp(name, "nflow_get_config") == 0) {
     call_http(id_raw, "GET", "/api/config", NULL);
+  } else if (strcmp(name, "nflow_set_config") == 0) {
+    char body[1024];
+    size_t blen = 0;
+    bool ok = nflow_buf_append(body, sizeof(body), &blen, "{");
+    size_t fields = 0;
+    bool bval = false;
+    int64_t ival = 0;
+    double dval = 0.0;
+    char sval[256] = {0}, esval[512];
+    if (ok && nflow_json_get_bool(args, "enable_exact_cache", &bval)) {
+      ok = nflow_buf_append(body, sizeof(body), &blen, "%s\"enable_exact_cache\":%s",
+                            fields++ ? "," : "", bval ? "true" : "false");
+    }
+    if (ok && nflow_json_get_bool(args, "enable_semantic_cache", &bval)) {
+      ok = nflow_buf_append(body, sizeof(body), &blen, "%s\"enable_semantic_cache\":%s",
+                            fields++ ? "," : "", bval ? "true" : "false");
+    }
+    if (ok && nflow_json_get_double(args, "semantic_threshold", &dval)) {
+      if (!isfinite(dval) || dval < 0.0 || dval > 1.0) {
+        write_tool_result(id_raw, "semantic_threshold must be in [0, 1]", true);
+        return;
+      }
+      ok = nflow_buf_append(body, sizeof(body), &blen, "%s\"semantic_threshold\":%.6g",
+                            fields++ ? "," : "", dval);
+    }
+    if (ok && nflow_json_get_i64(args, "cache_ttl_sec", &ival)) {
+      if (ival < 0 || ival > 86400LL * 365LL) {
+        write_tool_result(id_raw, "cache_ttl_sec out of range", true);
+        return;
+      }
+      ok = nflow_buf_append(body, sizeof(body), &blen, "%s\"cache_ttl_sec\":%lld",
+                            fields++ ? "," : "", (long long)ival);
+    }
+    if (ok && nflow_json_get_i64(args, "rate_limit_rps", &ival)) {
+      if (ival < 0 || ival > 1000000LL) {
+        write_tool_result(id_raw, "rate_limit_rps must be in [0, 1000000]", true);
+        return;
+      }
+      ok = nflow_buf_append(body, sizeof(body), &blen, "%s\"rate_limit_rps\":%lld",
+                            fields++ ? "," : "", (long long)ival);
+    }
+    if (ok && nflow_json_get_i64(args, "upstream_timeout_ms", &ival)) {
+      if (ival < 1 || ival > 3600000LL) {
+        write_tool_result(id_raw, "upstream_timeout_ms must be in [1, 3600000]", true);
+        return;
+      }
+      ok = nflow_buf_append(body, sizeof(body), &blen, "%s\"upstream_timeout_ms\":%lld",
+                            fields++ ? "," : "", (long long)ival);
+    }
+    if (ok && nflow_json_get_double(args, "daily_budget_usd", &dval)) {
+      if (!isfinite(dval) || dval < 0.0 || dval > 1e9) {
+        write_tool_result(id_raw, "daily_budget_usd must be in [0, 1e9]", true);
+        return;
+      }
+      ok = nflow_buf_append(body, sizeof(body), &blen, "%s\"daily_budget_usd\":%.6g",
+                            fields++ ? "," : "", dval);
+    }
+    if (ok && nflow_json_get_string(args, "embed_model", sval, sizeof(sval))) {
+      if (!nflow_json_escape_exact(sval, esval, sizeof(esval))) {
+        write_tool_result(id_raw, "embed_model too large", true);
+        return;
+      }
+      ok = nflow_buf_append(body, sizeof(body), &blen, "%s\"embed_model\":\"%s\"",
+                            fields++ ? "," : "", esval);
+    }
+    if (!ok || fields == 0 || !nflow_buf_append(body, sizeof(body), &blen, "}")) {
+      write_tool_result(id_raw, "Provide at least one valid config field", true);
+      return;
+    }
+    call_http(id_raw, "POST", "/api/config", body);
   } else if (strcmp(name, "nflow_get_info") == 0) {
     call_http(id_raw, "GET", "/api/info", NULL);
   } else if (strcmp(name, "nflow_list_traces") == 0) {
