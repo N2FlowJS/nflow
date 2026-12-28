@@ -959,15 +959,20 @@ static void run_single_eval(nflow_gateway_t *gw, const char *case_json, nflow_ev
   nflow_mutex_unlock(&gw->cfg_mu);
   const nflow_provider_t *prov = nflow_config_match_provider(&cfg_snap, tc.model);
 
-  char esc_input[2048];
+  char esc_model[384];
+  char esc_input[4096];
+  nflow_json_escape(tc.model, esc_model, sizeof(esc_model));
   nflow_json_escape(tc.input, esc_input, sizeof(esc_input));
-  char req_body[3072];
+  char req_body[4608];
   int rlen = snprintf(
       req_body,
       sizeof(req_body),
       "{\"model\":\"%s\",\"messages\":[{\"role\":\"user\",\"content\":\"%s\"}]}",
-      tc.model,
+      esc_model,
       esc_input);
+  if (rlen < 0 || (size_t)rlen >= sizeof(req_body)) {
+    rlen = (int)(sizeof(req_body) - 1U);
+  }
 
   int64_t t0 = nflow_now_ms();
   char up_path[192] = "/v1/chat/completions";
@@ -998,6 +1003,26 @@ static void run_single_eval(nflow_gateway_t *gw, const char *case_json, nflow_ev
   nflow_http_response_free(&up);
 }
 
+static int format_eval_result_json(const nflow_eval_result_t *er, char *buf, size_t cap) {
+  char esc_id[384];
+  char esc_reason[512];
+  char esc_prev[768];
+  nflow_json_escape(er->case_id, esc_id, sizeof(esc_id));
+  nflow_json_escape(er->reason, esc_reason, sizeof(esc_reason));
+  nflow_json_escape(er->response_preview, esc_prev, sizeof(esc_prev));
+  return snprintf(
+      buf,
+      cap,
+      "{\"case_id\":\"%s\",\"passed\":%s,\"http_status\":%d,\"latency_ms\":%.3f,"
+      "\"reason\":\"%s\",\"response_preview\":\"%s\"}",
+      esc_id,
+      er->passed ? "true" : "false",
+      er->http_status,
+      er->latency_ms,
+      esc_reason,
+      esc_prev);
+}
+
 static void handle_eval_compare(nflow_gateway_t *gw, int fd, const char *body) {
   char model_a[64] = "default";
   char model_b[64] = "default";
@@ -1008,12 +1033,23 @@ static void handle_eval_compare(nflow_gateway_t *gw, int fd, const char *body) {
   (void)nflow_json_get_string(body, "input", input, sizeof(input));
   (void)nflow_json_get_string(body, "expected_contains", exp, sizeof(exp));
 
-  char esc_in[1280], esc_exp[320];
-  nflow_json_escape(input, esc_in, sizeof(esc_in));
-  nflow_json_escape(exp, esc_exp, sizeof(esc_exp));
-  char ca[2048], cb[2048];
-  snprintf(ca, sizeof(ca), "{\"case_id\":\"A\",\"model\":\"%s\",\"input\":\"%s\",\"expected_contains\":\"%s\"}", model_a, esc_in, esc_exp);
-  snprintf(cb, sizeof(cb), "{\"case_id\":\"B\",\"model\":\"%s\",\"input\":\"%s\",\"expected_contains\":\"%s\"}", model_b, esc_in, esc_exp);
+  char esc_a[384], esc_b[384], esc_in[2048], esc_exp[512];
+  if (!nflow_json_escape_exact(model_a, esc_a, sizeof(esc_a)) ||
+      !nflow_json_escape_exact(model_b, esc_b, sizeof(esc_b)) ||
+      !nflow_json_escape_exact(input, esc_in, sizeof(esc_in)) ||
+      !nflow_json_escape_exact(exp, esc_exp, sizeof(esc_exp))) {
+    const char *err = "{\"error\":\"eval compare payload too large\"}";
+    nflow_http_send_response(fd, 400, "Bad Request", "application/json", NULL, err, strlen(err));
+    return;
+  }
+  char ca[3072], cb[3072];
+  int na = snprintf(ca, sizeof(ca), "{\"case_id\":\"A\",\"model\":\"%s\",\"input\":\"%s\",\"expected_contains\":\"%s\"}", esc_a, esc_in, esc_exp);
+  int nb = snprintf(cb, sizeof(cb), "{\"case_id\":\"B\",\"model\":\"%s\",\"input\":\"%s\",\"expected_contains\":\"%s\"}", esc_b, esc_in, esc_exp);
+  if (na < 0 || (size_t)na >= sizeof(ca) || nb < 0 || (size_t)nb >= sizeof(cb)) {
+    const char *err = "{\"error\":\"eval compare payload too large\"}";
+    nflow_http_send_response(fd, 400, "Bad Request", "application/json", NULL, err, strlen(err));
+    return;
+  }
 
   nflow_eval_result_t ea, eb;
   run_single_eval(gw, ca, &ea);
@@ -1025,7 +1061,7 @@ static void handle_eval_compare(nflow_gateway_t *gw, int fd, const char *body) {
     if (ea.latency_ms + 0.5 < eb.latency_ms) winner = "A";
     else if (eb.latency_ms + 0.5 < ea.latency_ms) winner = "B";
   }
-  char resp[1024];
+  char resp[1536];
   int n = snprintf(
       resp,
       sizeof(resp),
@@ -1034,10 +1070,10 @@ static void handle_eval_compare(nflow_gateway_t *gw, int fd, const char *body) {
       "\"b\":{\"model\":\"%s\",\"passed\":%s,\"latency_ms\":%.3f}}",
       winner,
       eb.latency_ms - ea.latency_ms,
-      model_a,
+      esc_a,
       ea.passed ? "true" : "false",
       ea.latency_ms,
-      model_b,
+      esc_b,
       eb.passed ? "true" : "false",
       eb.latency_ms);
   nflow_http_send_response(fd, 200, "OK", "application/json", NULL, resp, (size_t)n);
@@ -1046,22 +1082,11 @@ static void handle_eval_compare(nflow_gateway_t *gw, int fd, const char *body) {
 static void handle_eval_run(nflow_gateway_t *gw, int fd, const char *body) {
   nflow_eval_result_t er;
   run_single_eval(gw, body, &er);
-  char esc_reason[320];
-  char esc_prev[512];
-  nflow_json_escape(er.reason, esc_reason, sizeof(esc_reason));
-  nflow_json_escape(er.response_preview, esc_prev, sizeof(esc_prev));
-  char resp[1200];
-  int n = snprintf(
-      resp,
-      sizeof(resp),
-      "{\"case_id\":\"%s\",\"passed\":%s,\"http_status\":%d,\"latency_ms\":%.3f,"
-      "\"reason\":\"%s\",\"response_preview\":\"%s\"}",
-      er.case_id,
-      er.passed ? "true" : "false",
-      er.http_status,
-      er.latency_ms,
-      esc_reason,
-      esc_prev);
+  char resp[1792];
+  int n = format_eval_result_json(&er, resp, sizeof(resp));
+  if (n < 0 || (size_t)n >= sizeof(resp)) {
+    n = (int)(sizeof(resp) - 1U);
+  }
   nflow_http_send_response(fd, 200, "OK", "application/json", NULL, resp, (size_t)n);
 }
 
@@ -1119,23 +1144,11 @@ static void handle_eval_batch(nflow_gateway_t *gw, int fd, const char *body) {
     run_single_eval(gw, case_buf, &er);
     total++;
     if (er.passed) passed++;
-    char esc_reason[320];
-    char esc_prev[512];
-    nflow_json_escape(er.reason, esc_reason, sizeof(esc_reason));
-    nflow_json_escape(er.response_preview, esc_prev, sizeof(esc_prev));
-    nflow_buf_append(
-        results_buf,
-        sizeof(results_buf),
-        &roff,
-        "%s{\"case_id\":\"%s\",\"passed\":%s,\"http_status\":%d,\"latency_ms\":%.3f,"
-        "\"reason\":\"%s\",\"response_preview\":\"%s\"}",
-        total > 1 ? "," : "",
-        er.case_id,
-        er.passed ? "true" : "false",
-        er.http_status,
-        er.latency_ms,
-        esc_reason,
-        esc_prev);
+    char item_json[1792];
+    int item_len = format_eval_result_json(&er, item_json, sizeof(item_json));
+    if (item_len > 0 && (size_t)item_len < sizeof(item_json)) {
+      nflow_buf_append(results_buf, sizeof(results_buf), &roff, "%s%s", total > 1 ? "," : "", item_json);
+    }
   }
   double rate = total > 0 ? ((double)passed / (double)total) : 0.0;
   char resp[20480];
@@ -1238,15 +1251,29 @@ static void handle_memory_recall(nflow_gateway_t *gw, int fd, const char *body, 
   char q[512] = {0};
   int64_t k = 5;
   (void)nflow_json_get_string(body, "query", q, sizeof(q));
+  if (q[0] == '\0') {
+    const char *err = "{\"error\":\"missing query\"}";
+    nflow_http_send_response(fd, 400, "Bad Request", "application/json", NULL, err, strlen(err));
+    return;
+  }
   (void)nflow_json_get_i64(body, "k", &k);
   if (k <= 0 || k > 50) k = 5;
-  char esc_q[1024];
-  nflow_json_escape(q, esc_q, sizeof(esc_q));
-  char req[1280];
+  char esc_q[3072];
+  if (!nflow_json_escape_exact(q, esc_q, sizeof(esc_q))) {
+    const char *err = "{\"error\":\"query too long\"}";
+    nflow_http_send_response(fd, 400, "Bad Request", "application/json", NULL, err, strlen(err));
+    return;
+  }
+  char req[3328];
   int rlen = snprintf(
       req, sizeof(req),
       "{\"query\":\"%s\",\"k\":%lld,\"filters\":{\"kind\":\"agent_memory\"},\"include_meta\":true,\"include_text\":true}",
       esc_q, (long long)k);
+  if (rlen < 0 || (size_t)rlen >= sizeof(req)) {
+    const char *err = "{\"error\":\"query too long\"}";
+    nflow_http_send_response(fd, 400, "Bad Request", "application/json", NULL, err, strlen(err));
+    return;
+  }
   (void)body_len;
   nflow_http_response_t res;
   nflow_status_t st = nflow_http_request(

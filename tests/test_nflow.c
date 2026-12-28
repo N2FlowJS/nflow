@@ -478,9 +478,15 @@ static void test_control_plane_and_fallback(void) {
   CHECK(rd.status_code == 200 && (strstr(rd.body, "nflow Studio") != NULL || strstr(rd.body, "C11 AI Gateway") != NULL));
   nflow_http_response_free(&rd);
 
-  /* POST /api/memory/recall (graceful 502 JSON when nbase is offline) */
-  const char *mr_body = "{\"query\":\"pure C11\",\"k\":3}";
+  /* POST /api/memory/recall (400 on missing/empty query, graceful 502 JSON when nbase is offline) */
   nflow_http_response_t rmem;
+  const char *mr_empty = "{\"query\":\"\"}";
+  CHECK(nflow_http_request("127.0.0.1", 18801, "POST", "/api/memory/recall", NULL, NULL,
+                           "application/json", mr_empty, strlen(mr_empty), 2000, &rmem) == NFLOW_OK);
+  CHECK(rmem.status_code == 400 && rmem.body && strstr(rmem.body, "missing query") != NULL);
+  nflow_http_response_free(&rmem);
+
+  const char *mr_body = "{\"query\":\"pure C11\",\"k\":3}";
   CHECK(nflow_http_request("127.0.0.1", 18801, "POST", "/api/memory/recall", NULL, NULL,
                            "application/json", mr_body, strlen(mr_body), 2000, &rmem) == NFLOW_OK);
   CHECK(rmem.status_code == 502 && rmem.body && strstr(rmem.body, "nbase unreachable") != NULL);
@@ -1069,6 +1075,16 @@ static void test_eval_batch_and_compare_json(void) {
                            "application/json", cmp_escaped, strlen(cmp_escaped), 3000, &r) == NFLOW_OK);
   CHECK(r.status_code == 200);
   CHECK(r.body && strstr(r.body, "\"winner\":") != NULL);
+  CHECK(strstr(r.body, "\"model\":\"m\\\"1\"") != NULL);
+  CHECK(strstr(r.body, "\"model\":\"m\\\\2\"") != NULL);
+  nflow_http_response_free(&r);
+
+  const char *eval_escaped =
+      "{\"case_id\":\"id\\\"1\\\\2\",\"model\":\"m\\\"1\",\"input\":\"hello\",\"expected_contains\":\"hello\"}";
+  CHECK(nflow_http_request("127.0.0.1", 18809, "POST", "/api/evals/run", NULL, NULL,
+                           "application/json", eval_escaped, strlen(eval_escaped), 3000, &r) == NFLOW_OK);
+  CHECK(r.status_code == 200);
+  CHECK(r.body && strstr(r.body, "\"case_id\":\"id\\\"1\\\\2\"") != NULL);
   nflow_http_response_free(&r);
 
   nflow_gateway_stop(gw);
