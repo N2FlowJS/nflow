@@ -51,29 +51,35 @@ static bool extract_id_raw(const char *line, char *out, size_t cap) {
 }
 
 static void handle_tools_list(const char *id_raw) {
-  const char *tools =
-      "{\"jsonrpc\":\"2.0\",\"id\":%s,\"result\":{\"tools\":["
-      "{\"name\":\"nflow_health\",\"description\":\"Check nflow gateway deep readiness and nbase reachability\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}},"
-      "{\"name\":\"nflow_stats\",\"description\":\"Get gateway KPIs: requests, cache hit rate, avg/min/max/p95 latency, daily spend\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}},"
-      "{\"name\":\"nflow_providers\",\"description\":\"List configured LLM providers and circuit breaker states\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}},"
-      "{\"name\":\"nflow_reset_circuit\",\"description\":\"Reset an OPEN circuit breaker for a provider\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"}},\"required\":[\"name\"]}},"
-      "{\"name\":\"nflow_search_traces\",\"description\":\"BM25 search persisted traces stored in nbase\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"query\":{\"type\":\"string\"},\"k\":{\"type\":\"integer\"}},\"required\":[\"query\"]}},"
-      "{\"name\":\"nflow_list_prompts\",\"description\":\"List versioned prompts in the nflow registry\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}},"
-      "{\"name\":\"nflow_get_prompt\",\"description\":\"Fetch version history for a named prompt\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"}},\"required\":[\"name\"]}},"
-      "{\"name\":\"nflow_save_prompt\",\"description\":\"Save a new prompt version\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"},\"system\":{\"type\":\"string\"},\"user_template\":{\"type\":\"string\"}},\"required\":[\"name\",\"system\"]}},"
-      "{\"name\":\"nflow_delete_prompt\",\"description\":\"Delete all versions of a named prompt\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"}},\"required\":[\"name\"]}},"
-      "{\"name\":\"nflow_run_eval\",\"description\":\"Run an automated eval assertion against a model\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"model\":{\"type\":\"string\"},\"input\":{\"type\":\"string\"},\"expected_contains\":{\"type\":\"string\"}},\"required\":[\"input\"]}},"
-      "{\"name\":\"nflow_compare_models\",\"description\":\"Compare two models A vs B on the same eval input\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"model_a\":{\"type\":\"string\"},\"model_b\":{\"type\":\"string\"},\"input\":{\"type\":\"string\"},\"expected_contains\":{\"type\":\"string\"}},\"required\":[\"model_a\",\"model_b\",\"input\"]}},"
-      "{\"name\":\"nflow_clear_cache\",\"description\":\"Clear the exact in-memory response cache\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}},"
-      "{\"name\":\"nflow_clear_traces\",\"description\":\"Clear in-memory trace buffer and reset counters\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}},"
-      "{\"name\":\"nflow_get_config\",\"description\":\"Read active gateway configuration (budget, redaction, cache, rate limit)\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}},"
-      "{\"name\":\"nflow_set_config\",\"description\":\"Update bounded runtime gateway settings (cache, rate limit, timeout, daily budget, embed model)\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"enable_exact_cache\":{\"type\":\"boolean\"},\"enable_semantic_cache\":{\"type\":\"boolean\"},\"semantic_threshold\":{\"type\":\"number\"},\"cache_ttl_sec\":{\"type\":\"integer\"},\"rate_limit_rps\":{\"type\":\"integer\"},\"upstream_timeout_ms\":{\"type\":\"integer\"},\"daily_budget_usd\":{\"type\":\"number\"},\"embed_model\":{\"type\":\"string\"}}}},"
-      "{\"name\":\"nflow_get_info\",\"description\":\"Read nflowd runtime info and compiled capabilities (TLS, SQLite, version)\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}},"
-      "{\"name\":\"nflow_list_traces\",\"description\":\"List recent in-memory traces (works even when nbase is offline)\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"limit\":{\"type\":\"integer\"}}}},"
-      "{\"name\":\"nflow_check_update\",\"description\":\"Check GitHub Releases for a newer nflow version\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}},"
+  static const char *const k_tools[] = {
+      "{\"name\":\"nflow_health\",\"description\":\"Check nflow gateway deep readiness and nbase reachability\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}}",
+      "{\"name\":\"nflow_stats\",\"description\":\"Get gateway KPIs: requests, cache hit rate, avg/min/max/p95 latency, daily spend\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}}",
+      "{\"name\":\"nflow_providers\",\"description\":\"List configured LLM providers and circuit breaker states\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}}",
+      "{\"name\":\"nflow_add_provider\",\"description\":\"Register or update an LLM provider route at runtime\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"},\"url\":{\"type\":\"string\"},\"model_prefix\":{\"type\":\"string\"},\"api_key\":{\"type\":\"string\"},\"cost_per_1k_prompt\":{\"type\":\"number\"},\"cost_per_1k_completion\":{\"type\":\"number\"},\"is_default\":{\"type\":\"boolean\"}},\"required\":[\"name\",\"url\"]}}",
+      "{\"name\":\"nflow_delete_provider\",\"description\":\"Delete a configured LLM provider by name\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"}},\"required\":[\"name\"]}}",
+      "{\"name\":\"nflow_reset_circuit\",\"description\":\"Reset an OPEN circuit breaker for a provider\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"}},\"required\":[\"name\"]}}",
+      "{\"name\":\"nflow_search_traces\",\"description\":\"BM25 search persisted traces stored in nbase\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"query\":{\"type\":\"string\"},\"k\":{\"type\":\"integer\"}},\"required\":[\"query\"]}}",
+      "{\"name\":\"nflow_list_prompts\",\"description\":\"List versioned prompts in the nflow registry\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}}",
+      "{\"name\":\"nflow_get_prompt\",\"description\":\"Fetch version history for a named prompt\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"}},\"required\":[\"name\"]}}",
+      "{\"name\":\"nflow_save_prompt\",\"description\":\"Save a new prompt version\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"},\"system\":{\"type\":\"string\"},\"user_template\":{\"type\":\"string\"}},\"required\":[\"name\",\"system\"]}}",
+      "{\"name\":\"nflow_delete_prompt\",\"description\":\"Delete all versions of a named prompt\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"}},\"required\":[\"name\"]}}",
+      "{\"name\":\"nflow_run_eval\",\"description\":\"Run an automated eval assertion against a model\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"model\":{\"type\":\"string\"},\"input\":{\"type\":\"string\"},\"expected_contains\":{\"type\":\"string\"}},\"required\":[\"input\"]}}",
+      "{\"name\":\"nflow_compare_models\",\"description\":\"Compare two models A vs B on the same eval input\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"model_a\":{\"type\":\"string\"},\"model_b\":{\"type\":\"string\"},\"input\":{\"type\":\"string\"},\"expected_contains\":{\"type\":\"string\"}},\"required\":[\"model_a\",\"model_b\",\"input\"]}}",
+      "{\"name\":\"nflow_clear_cache\",\"description\":\"Clear the exact in-memory response cache\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}}",
+      "{\"name\":\"nflow_clear_traces\",\"description\":\"Clear in-memory trace buffer and reset counters\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}}",
+      "{\"name\":\"nflow_get_config\",\"description\":\"Read active gateway configuration (budget, redaction, cache, rate limit)\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}}",
+      "{\"name\":\"nflow_set_config\",\"description\":\"Update bounded runtime gateway settings (cache, rate limit, timeout, daily budget, embed model)\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"enable_exact_cache\":{\"type\":\"boolean\"},\"enable_semantic_cache\":{\"type\":\"boolean\"},\"semantic_threshold\":{\"type\":\"number\"},\"cache_ttl_sec\":{\"type\":\"integer\"},\"rate_limit_rps\":{\"type\":\"integer\"},\"upstream_timeout_ms\":{\"type\":\"integer\"},\"daily_budget_usd\":{\"type\":\"number\"},\"embed_model\":{\"type\":\"string\"}}}}",
+      "{\"name\":\"nflow_get_info\",\"description\":\"Read nflowd runtime info and compiled capabilities (TLS, SQLite, version)\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}}",
+      "{\"name\":\"nflow_list_traces\",\"description\":\"List recent in-memory traces (works even when nbase is offline)\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"limit\":{\"type\":\"integer\"}}}}",
+      "{\"name\":\"nflow_check_update\",\"description\":\"Check GitHub Releases for a newer nflow version\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}}",
       "{\"name\":\"nflow_memory_recall\",\"description\":\"Recall agent memories stored in connected nbase via nflowd\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"query\":{\"type\":\"string\"},\"k\":{\"type\":\"integer\"}},\"required\":[\"query\"]}}"
-      "]}}\n";
-  printf(tools, id_raw);
+  };
+  printf("{\"jsonrpc\":\"2.0\",\"id\":%s,\"result\":{\"tools\":[", id_raw);
+  for (size_t i = 0; i < sizeof(k_tools) / sizeof(k_tools[0]); i++) {
+    if (i > 0) fputc(',', stdout);
+    fputs(k_tools[i], stdout);
+  }
+  fputs("]}}\n", stdout);
   fflush(stdout);
 }
 
@@ -106,6 +112,71 @@ static void handle_tools_call(const char *id_raw, const char *line) {
     call_http(id_raw, "GET", "/api/stats", NULL);
   } else if (strcmp(name, "nflow_providers") == 0) {
     call_http(id_raw, "GET", "/api/providers", NULL);
+  } else if (strcmp(name, "nflow_add_provider") == 0) {
+    char pname[64] = {0}, purl[256] = {0}, prefix[64] = {0}, pkey[256] = {0};
+    char phost[128];
+    uint16_t pport = 0;
+    double prompt_cost = 0.0, comp_cost = 0.0;
+    bool is_default = false;
+    (void)nflow_json_get_string(args, "name", pname, sizeof(pname));
+    (void)nflow_json_get_string(args, "url", purl, sizeof(purl));
+    (void)nflow_json_get_string(args, "model_prefix", prefix, sizeof(prefix));
+    (void)nflow_json_get_string(args, "api_key", pkey, sizeof(pkey));
+    (void)nflow_json_get_bool(args, "is_default", &is_default);
+    if (pname[0] == '\0') {
+      write_tool_result(id_raw, "Invalid or missing provider name", true);
+      return;
+    }
+    if (purl[0] == '\0' || !nflow_parse_http_url(purl, phost, sizeof(phost), &pport, NULL, 0)) {
+      write_tool_result(id_raw, "Invalid or missing provider URL", true);
+      return;
+    }
+    if (nflow_json_get_double(args, "cost_per_1k_prompt", &prompt_cost)) {
+      if (!isfinite(prompt_cost) || prompt_cost < 0.0 || prompt_cost > 1e6) {
+        write_tool_result(id_raw, "cost_per_1k_prompt must be in [0, 1e6]", true);
+        return;
+      }
+    }
+    if (nflow_json_get_double(args, "cost_per_1k_completion", &comp_cost)) {
+      if (!isfinite(comp_cost) || comp_cost < 0.0 || comp_cost > 1e6) {
+        write_tool_result(id_raw, "cost_per_1k_completion must be in [0, 1e6]", true);
+        return;
+      }
+    }
+    char ename[256], eurl[512], epfx[256], ekey[512], body[1792];
+    int n = -1;
+    bool ok = (nflow_json_escape_exact(pname, ename, sizeof(ename)) &&
+               nflow_json_escape_exact(purl, eurl, sizeof(eurl)) &&
+               nflow_json_escape_exact(prefix, epfx, sizeof(epfx)) &&
+               nflow_json_escape_exact(pkey, ekey, sizeof(ekey)));
+    if (ok) {
+      n = snprintf(
+          body,
+          sizeof(body),
+          "{\"name\":\"%s\",\"url\":\"%s\",\"model_prefix\":\"%s\",\"api_key\":\"%s\","
+          "\"cost_per_1k_prompt\":%.6f,\"cost_per_1k_completion\":%.6f,\"is_default\":%s}",
+          ename,
+          eurl,
+          epfx,
+          ekey,
+          prompt_cost,
+          comp_cost,
+          is_default ? "true" : "false");
+    }
+    if (!ok || n < 0 || (size_t)n >= sizeof(body)) {
+      write_tool_result(id_raw, "Invalid or too-large provider payload", true);
+      return;
+    }
+    call_http(id_raw, "POST", "/api/providers", body);
+  } else if (strcmp(name, "nflow_delete_provider") == 0) {
+    char pname[64] = {0}, enc[192], path[256];
+    (void)nflow_json_get_string(args, "name", pname, sizeof(pname));
+    if (pname[0] == '\0' || !nflow_url_encode_component(pname, enc, sizeof(enc))) {
+      write_tool_result(id_raw, "Invalid or missing provider name", true);
+      return;
+    }
+    snprintf(path, sizeof(path), "/api/providers/%s", enc);
+    call_http(id_raw, "DELETE", path, NULL);
   } else if (strcmp(name, "nflow_reset_circuit") == 0) {
     char pname[64] = {0}, enc[192], path[256];
     (void)nflow_json_get_string(args, "name", pname, sizeof(pname));

@@ -51,12 +51,15 @@ OUT="$(printf '%s\n' \
   '{"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"nflow_clear_cache","arguments":{}}}' \
   '{"jsonrpc":"2.0","id":12,"method":"tools/call","params":{"name":"nflow_get_info","arguments":{}}}' \
   '{"jsonrpc":"2.0","id":18,"method":"tools/call","params":{"name":"nflow_set_config","arguments":{"enable_semantic_cache":false,"cache_ttl_sec":240,"rate_limit_rps":90,"daily_budget_usd":4.5}}}' \
+  '{"jsonrpc":"2.0","id":19,"method":"tools/call","params":{"name":"nflow_add_provider","arguments":{"name":"mcp_gw","url":"http://127.0.0.1:19999/v1","model_prefix":"mcp-","cost_per_1k_prompt":0.25,"cost_per_1k_completion":0.75,"is_default":false}}}' \
+  '{"jsonrpc":"2.0","id":22,"method":"tools/call","params":{"name":"nflow_providers","arguments":{}}}' \
+  '{"jsonrpc":"2.0","id":23,"method":"tools/call","params":{"name":"nflow_delete_provider","arguments":{"name":"mcp_gw"}}}' \
   | "$MCP_BIN" --url "http://127.0.0.1:$PORT")"
 
 ERR_COUNT="$(printf '%s\n' "$OUT" | grep -c '"isError":true' || true)"
 OK_COUNT="$(printf '%s\n' "$OUT" | grep -c '"isError":false' || true)"
-if [[ "$ERR_COUNT" -ne 0 || "$OK_COUNT" -ne 18 ]]; then
-  echo "Expected 18 successful MCP calls, got ok=$OK_COUNT err=$ERR_COUNT" >&2
+if [[ "$ERR_COUNT" -ne 0 || "$OK_COUNT" -ne 21 ]]; then
+  echo "Expected 21 successful MCP calls, got ok=$OK_COUNT err=$ERR_COUNT" >&2
   echo "$OUT" >&2
   exit 1
 fi
@@ -64,14 +67,21 @@ if ! printf '%s\n' "$OUT" | grep -q 'rate_limit_rps.*90'; then
   echo "Expected nflow_set_config to update rate_limit_rps to 90: $OUT" >&2
   exit 1
 fi
+if ! printf '%s\n' "$OUT" | grep -q 'mcp_gw'; then
+  echo "Expected nflow_add_provider + nflow_providers to include mcp_gw: $OUT" >&2
+  exit 1
+fi
 
 BAD_CFG_OUT="$(printf '%s\n' \
   '{"jsonrpc":"2.0","id":20,"method":"tools/call","params":{"name":"nflow_set_config","arguments":{}}}' \
   '{"jsonrpc":"2.0","id":21,"method":"tools/call","params":{"name":"nflow_set_config","arguments":{"rate_limit_rps":-5}}}' \
+  '{"jsonrpc":"2.0","id":24,"method":"tools/call","params":{"name":"nflow_delete_provider","arguments":{"name":"mcp_gw"}}}' \
+  '{"jsonrpc":"2.0","id":25,"method":"tools/call","params":{"name":"nflow_add_provider","arguments":{"name":"bad_url","url":"ftp://example.com/v1"}}}' \
+  '{"jsonrpc":"2.0","id":26,"method":"tools/call","params":{"name":"nflow_add_provider","arguments":{"name":"bad_cost","url":"http://127.0.0.1:19999/v1","cost_per_1k_prompt":-1}}}' \
   | "$MCP_BIN" --url "http://127.0.0.1:$PORT")"
 BAD_ERR_COUNT="$(printf '%s\n' "$BAD_CFG_OUT" | grep -c '"isError":true' || true)"
-if [[ "$BAD_ERR_COUNT" -ne 2 ]]; then
-  echo "Expected 2 validation errors from nflow_set_config, got $BAD_ERR_COUNT: $BAD_CFG_OUT" >&2
+if [[ "$BAD_ERR_COUNT" -ne 5 ]]; then
+  echo "Expected 5 validation/not-found errors from MCP calls, got $BAD_ERR_COUNT: $BAD_CFG_OUT" >&2
   exit 1
 fi
 
@@ -104,4 +114,4 @@ if [[ "$UNAUTH_OUT" != *'"isError":true'* || "$UNAUTH_OUT" != *'unauthorized'* ]
   exit 1
 fi
 
-echo "nflow-mcp live integration test passed (15/15 calls)"
+echo "nflow-mcp live integration test passed (21/21 calls + 5 error checks)"

@@ -25,6 +25,8 @@ file(WRITE "${REQ_FILE}"
   "{\"jsonrpc\":\"2.0\",\"id\":6,\"method\":\"tools/call\",\"params\":{\"name\":\"nflow_get_prompt\",\"arguments\":{}}}\n"
   "{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"tools/call\",\"params\":{\"name\":\"nflow_save_prompt\",\"arguments\":{\"name\":\"\",\"system\":\"ok\"}}}\n"
   "{\"jsonrpc\":\"2.0\",\"id\":8,\"method\":\"tools/call\",\"params\":{\"name\":\"nflow_memory_recall\",\"arguments\":{\"query\":\"\"}}}\n"
+  "{\"jsonrpc\":\"2.0\",\"id\":9,\"method\":\"tools/call\",\"params\":{\"name\":\"nflow_add_provider\",\"arguments\":{\"name\":\"bad\",\"url\":\"ftp://invalid\"}}}\n"
+  "{\"jsonrpc\":\"2.0\",\"id\":10,\"method\":\"tools/call\",\"params\":{\"name\":\"nflow_delete_provider\",\"arguments\":{}}}\n"
   "{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"unknown/method\"}\n"
 )
 
@@ -40,7 +42,7 @@ if(NOT MCP_RC EQUAL 0)
   message(FATAL_ERROR "nflow-mcp exited with code ${MCP_RC}")
 endif()
 
-# Expect protocolVersion, ping result, 16 tools, unknown tool error, and -32601 error
+# Expect protocolVersion, ping result, 21 tools, unknown tool error, and -32601 error
 if(NOT MCP_OUT MATCHES "\"protocolVersion\":\"2024-11-05\"")
   message(FATAL_ERROR "Missing protocolVersion in output:\n${MCP_OUT}")
 endif()
@@ -49,8 +51,14 @@ if(NOT MCP_OUT MATCHES "\"id\":2,\"result\":\\{\\}")
 endif()
 string(REGEX MATCHALL "\"name\":\"nflow_[^\"]+\"" TOOL_MATCHES "${MCP_OUT}")
 list(LENGTH TOOL_MATCHES TOOL_COUNT)
-if(NOT TOOL_COUNT EQUAL 19)
-  message(FATAL_ERROR "Expected 19 MCP tools, got ${TOOL_COUNT}:\n${MCP_OUT}")
+if(NOT TOOL_COUNT EQUAL 21)
+  message(FATAL_ERROR "Expected 21 MCP tools, got ${TOOL_COUNT}:\n${MCP_OUT}")
+endif()
+if(NOT MCP_OUT MATCHES "\"name\":\"nflow_add_provider\"")
+  message(FATAL_ERROR "Missing nflow_add_provider in tools/list:\n${MCP_OUT}")
+endif()
+if(NOT MCP_OUT MATCHES "\"name\":\"nflow_delete_provider\"")
+  message(FATAL_ERROR "Missing nflow_delete_provider in tools/list:\n${MCP_OUT}")
 endif()
 if(NOT MCP_OUT MATCHES "\"name\":\"nflow_set_config\"")
   message(FATAL_ERROR "Missing nflow_set_config in tools/list:\n${MCP_OUT}")
@@ -69,6 +77,12 @@ if(NOT MCP_OUT MATCHES "\"id\":7,.*Invalid or too-large prompt payload")
 endif()
 if(NOT MCP_OUT MATCHES "\"id\":8,.*Invalid or too-large recall query")
   message(FATAL_ERROR "Missing empty recall query rejection in output:\n${MCP_OUT}")
+endif()
+if(NOT MCP_OUT MATCHES "\"id\":9,.*Invalid or missing provider URL")
+  message(FATAL_ERROR "Missing invalid provider URL rejection in output:\n${MCP_OUT}")
+endif()
+if(NOT MCP_OUT MATCHES "\"id\":10,.*Invalid or missing provider name")
+  message(FATAL_ERROR "Missing empty provider name rejection in output:\n${MCP_OUT}")
 endif()
 
 execute_process(COMMAND "${PROG}" --url "http://" RESULT_VARIABLE BAD_URL_RC ERROR_VARIABLE BAD_URL_ERR)
