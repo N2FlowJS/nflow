@@ -605,6 +605,30 @@ static void test_rate_limit_prompts_and_export(void) {
   CHECK(r.status_code == 200 && strstr(r.body, "nflow_rate_limited_total 1") != NULL);
   nflow_http_response_free(&r);
 
+  /* Disable rate limit live via POST /api/config -> burst succeeds */
+  const char *rl_off = "{\"rate_limit_rps\":0}";
+  CHECK(nflow_http_request("127.0.0.1", 18803, "POST", "/api/config", NULL, NULL, "application/json", rl_off, strlen(rl_off), 2000, &r) == NFLOW_OK);
+  CHECK(r.status_code == 200 && strstr(r.body, "\"rate_limit_rps\":0") != NULL);
+  nflow_http_response_free(&r);
+  CHECK(nflow_http_request("127.0.0.1", 18803, "GET", "/v1/models", NULL, NULL, "application/json", NULL, 0, 2000, &r) == NFLOW_OK);
+  CHECK(r.status_code == 200);
+  nflow_http_response_free(&r);
+  CHECK(nflow_http_request("127.0.0.1", 18803, "GET", "/v1/models", NULL, NULL, "application/json", NULL, 0, 2000, &r) == NFLOW_OK);
+  CHECK(r.status_code == 200);
+  nflow_http_response_free(&r);
+
+  /* Re-enable rate limit live (1 rps) -> resets window cleanly: 1st 200, burst 429 */
+  const char *rl_on = "{\"rate_limit_rps\":1}";
+  CHECK(nflow_http_request("127.0.0.1", 18803, "POST", "/api/config", NULL, NULL, "application/json", rl_on, strlen(rl_on), 2000, &r) == NFLOW_OK);
+  CHECK(r.status_code == 200 && strstr(r.body, "\"rate_limit_rps\":1") != NULL);
+  nflow_http_response_free(&r);
+  CHECK(nflow_http_request("127.0.0.1", 18803, "GET", "/v1/models", NULL, NULL, "application/json", NULL, 0, 2000, &r) == NFLOW_OK);
+  CHECK(r.status_code == 200);
+  nflow_http_response_free(&r);
+  CHECK(nflow_http_request("127.0.0.1", 18803, "GET", "/v1/models", NULL, NULL, "application/json", NULL, 0, 2000, &r) == NFLOW_OK);
+  CHECK(r.status_code == 429);
+  nflow_http_response_free(&r);
+
   nflow_gateway_stop(gw);
   pthread_join(gt, NULL);
   nflow_gateway_destroy(gw);

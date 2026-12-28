@@ -663,6 +663,7 @@ static void handle_config_post(nflow_gateway_t *gw, int fd, const char *body) {
   bool b = false;
   double d = 0.0;
   int64_t iv = 0;
+  bool reset_rl = false;
   nflow_mutex_lock(&gw->cfg_mu);
   if (nflow_json_get_bool(body, "enable_exact_cache", &b)) {
     gw->cfg.enable_exact_cache = b;
@@ -681,6 +682,7 @@ static void handle_config_post(nflow_gateway_t *gw, int fd, const char *body) {
   }
   if (nflow_json_get_i64(body, "rate_limit_rps", &iv) && iv >= 0 && iv <= 1000000) {
     gw->cfg.rate_limit_rps = (uint32_t)iv;
+    reset_rl = true;
   }
   if (nflow_json_get_i64(body, "upstream_timeout_ms", &iv) && iv >= 1 && iv <= 3600000) {
     gw->cfg.upstream_timeout_ms = (uint32_t)iv;
@@ -690,6 +692,12 @@ static void handle_config_post(nflow_gateway_t *gw, int fd, const char *body) {
   }
   (void)nflow_json_get_string(body, "embed_model", gw->cfg.embed_model, sizeof(gw->cfg.embed_model));
   nflow_mutex_unlock(&gw->cfg_mu);
+  if (reset_rl) {
+    nflow_mutex_lock(&gw->rl_mu);
+    gw->rl_window_sec = 0;
+    gw->rl_count = 0;
+    nflow_mutex_unlock(&gw->rl_mu);
+  }
   handle_config_get(gw, fd);
 }
 
