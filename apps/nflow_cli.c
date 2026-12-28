@@ -5,6 +5,8 @@
 #ifdef _WIN32
 #include <winsock2.h>
 #endif
+#include <errno.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -17,6 +19,11 @@ static void usage(const char *prog) {
       "  %s health-full [--url <url>]\n"
       "  %s info [--url <url>]\n"
       "  %s config [--url <url>]\n"
+      "  %s config-set [--exact-cache <bool>] [--semantic-cache <bool>]\n"
+      "               [--semantic-threshold <0..1>] [--cache-ttl <sec>]\n"
+      "               [--rate-limit <rps>] [--timeout-ms <ms>]\n"
+      "               [--daily-budget-usd <usd>] [--embed-model <name>]\n"
+      "               [--url <url>] [--api-key <key>]\n"
       "  %s stats [--url <url>]\n"
       "  %s metrics [--url <url>]\n"
       "  %s providers [--url <url>]\n"
@@ -53,7 +60,151 @@ static void usage(const char *prog) {
       prog,
       prog,
       prog,
+      prog,
       prog);
+}
+
+static bool parse_bool_flag(const char *s, bool *out) {
+  if (!s || !out) return false;
+  if (strcmp(s, "true") == 0 || strcmp(s, "1") == 0) {
+    *out = true;
+    return true;
+  }
+  if (strcmp(s, "false") == 0 || strcmp(s, "0") == 0) {
+    *out = false;
+    return true;
+  }
+  return false;
+}
+
+static bool parse_i64_range(const char *s, long long lo, long long hi, long long *out) {
+  if (!s || s[0] == '\0' || !out) return false;
+  errno = 0;
+  char *end = NULL;
+  long long v = strtoll(s, &end, 10);
+  if (errno != 0 || end == s || *end != '\0' || v < lo || v > hi) {
+    return false;
+  }
+  *out = v;
+  return true;
+}
+
+static bool parse_double_range(const char *s, double lo, double hi, double *out) {
+  if (!s || s[0] == '\0' || !out) return false;
+  errno = 0;
+  char *end = NULL;
+  double v = strtod(s, &end);
+  if (errno != 0 || end == s || *end != '\0' || !isfinite(v) || v < lo || v > hi) {
+    return false;
+  }
+  *out = v;
+  return true;
+}
+
+static int run_config_set(
+    int argc,
+    char **argv,
+    const char *host,
+    uint16_t port,
+    const char *url,
+    const char *api_key,
+    nflow_http_response_t *res) {
+  char body[1024];
+  size_t off = 1U;
+  body[0] = '{';
+  int updates = 0;
+
+  for (int i = 2; i < argc; i++) {
+    const char *flag = argv[i];
+    if (strcmp(flag, "--url") == 0 || strcmp(flag, "--api-key") == 0) {
+      i++;
+      continue;
+    }
+    if (i + 1 >= argc) {
+      fprintf(stderr, "Missing value for %s\n", flag);
+      return 1;
+    }
+    const char *val = argv[++i];
+    char kv[512];
+    int n = -1;
+
+    if (strcmp(flag, "--exact-cache") == 0 || strcmp(flag, "--semantic-cache") == 0) {
+      bool b = false;
+      if (!parse_bool_flag(val, &b)) {
+        fprintf(stderr, "Invalid boolean for %s: %s\n", flag, val);
+        return 1;
+      }
+      const char *key = (strcmp(flag, "--exact-cache") == 0) ? "enable_exact_cache" : "enable_semantic_cache";
+      n = snprintf(kv, sizeof(kv), "%s\"%s\":%s", updates > 0 ? "," : "", key, b ? "true" : "false");
+    } else if (strcmp(flag, "--semantic-threshold") == 0) {
+      double d = 0.0;
+      if (!parse_double_range(val, 0.0, 1.0, &d)) {
+        fprintf(stderr, "Invalid --semantic-threshold (must be 0..1): %s\n", val);
+        return 1;
+      }
+      n = snprintf(kv, sizeof(kv), "%s\"semantic_threshold\":%.6f", updates > 0 ? "," : "", d);
+    } else if (strcmp(flag, "--cache-ttl") == 0) {
+      long long iv = 0;
+      if (!parse_i64_range(val, 0LL, 315360000LL, &iv)) {
+        fprintf(stderr, "Invalid --cache-ttl (must be 0..315360000): %s\n", val);
+        return 1;
+      }
+      n = snprintf(kv, sizeof(kv), "%s\"cache_ttl_sec\":%lld", updates > 0 ? "," : "", iv);
+    } else if (strcmp(flag, "--rate-limit") == 0) {
+      long long iv = 0;
+      if (!parse_i64_range(val, 0LL, 1000000LL, &iv)) {
+        fprintf(stderr, "Invalid --rate-limit (must be 0..1000000): %s\n", val);
+        return 1;
+      }
+      n = snprintf(kv, sizeof(kv), "%s\"rate_limit_rps\":%lld", updates > 0 ? "," : "", iv);
+    } else if (strcmp(flag, "--timeout-ms") == 0) {
+      long long iv = 0;
+      if (!parse_i64_range(val, 1LL, 3600000LL, &iv)) {
+        fprintf(stderr, "Invalid --timeout-ms (must be 1..3600000): %s\n", val);
+        return 1;
+      }
+      n = snprintf(kv, sizeof(kv), "%s\"upstream_timeout_ms\":%lld", updates > 0 ? "," : "", iv);
+    } else if (strcmp(flag, "--daily-budget-usd") == 0) {
+      double d = 0.0;
+      if (!parse_double_range(val, 0.0, 1e9, &d)) {
+        fprintf(stderr, "Invalid --daily-budget-usd (must be 0..1e9): %s\n", val);
+        return 1;
+      }
+      n = snprintf(kv, sizeof(kv), "%s\"daily_budget_usd\":%.6f", updates > 0 ? "," : "", d);
+    } else if (strcmp(flag, "--embed-model") == 0) {
+      char escaped[256];
+      if (val[0] == '\0' || strlen(val) >= 64U || !nflow_json_escape_exact(val, escaped, sizeof(escaped))) {
+        fprintf(stderr, "Invalid or too-long --embed-model\n");
+        return 1;
+      }
+      n = snprintf(kv, sizeof(kv), "%s\"embed_model\":\"%s\"", updates > 0 ? "," : "", escaped);
+    } else {
+      fprintf(stderr, "Unknown config-set flag: %s\n", flag);
+      return 1;
+    }
+
+    if (n < 0 || (size_t)n >= sizeof(kv) || off + (size_t)n + 2U > sizeof(body)) {
+      fprintf(stderr, "Config update payload too large\n");
+      return 1;
+    }
+    memcpy(body + off, kv, (size_t)n);
+    off += (size_t)n;
+    updates++;
+  }
+
+  if (updates == 0) {
+    fprintf(stderr, "config-set requires at least one setting flag\n");
+    return 1;
+  }
+  body[off++] = '}';
+  body[off] = '\0';
+
+  if (nflow_http_request(host, port, "POST", "/api/config", api_key, NULL, "application/json", body, off, 5000, res) != NFLOW_OK) {
+    fprintf(stderr, "Failed to reach %s/api/config\n", url);
+    return 1;
+  }
+  printf("%s\n", res->body ? res->body : "");
+  return res->status_code == 200 ? 0 : 1;
 }
 
 static char *read_entire_file(const char *path, size_t *out_len) {
@@ -183,6 +334,8 @@ int main(int argc, char **argv) {
       printf("%s\n", res.body ? res.body : "");
       exit_code = res.status_code == 200 ? 0 : 1;
     }
+  } else if (strcmp(cmd, "config-set") == 0) {
+    exit_code = run_config_set(argc, argv, host, port, url, api_key, &res);
   } else if (strcmp(cmd, "prompts") == 0) {
     if (nflow_http_request(host, port, "GET", "/api/prompts", api_key, NULL, "application/json", NULL, 0, 5000, &res) != NFLOW_OK) {
       fprintf(stderr, "Failed to reach %s/api/prompts\n", url);

@@ -121,6 +121,8 @@ URL="http://127.0.0.1:$PORT_AUTH"
 check_cmd '"cleared":true' clear-cache --api-key "cli-secret"
 check_cmd_fail 'unauthorized' clear-cache --api-key "wrong-secret"
 check_cmd_fail 'unauthorized' clear-cache
+check_cmd '"rate_limit_rps":75' config-set --rate-limit 75 --api-key "cli-secret"
+check_cmd_fail 'unauthorized' config-set --rate-limit 10 --api-key "wrong-secret"
 
 kill "$PID" 2>/dev/null || true
 wait "$PID" 2>/dev/null || true
@@ -155,4 +157,16 @@ check_cmd '"rate_limit_rps":50' config
 check_cmd '"upstream_timeout_ms":15000' config
 check_cmd '"daily_budget_usd":2.5000' config
 
-echo "nflow-cli live integration test passed (31/31 checks)"
+# Live runtime update via nflow-cli config-set
+check_cmd '"enable_exact_cache":true' config-set \
+  --exact-cache true --semantic-cache false --semantic-threshold 0.91 \
+  --cache-ttl 300 --rate-limit 120 --timeout-ms 8000 \
+  --daily-budget-usd 9.25 --embed-model "text-embedding-3-large"
+check_cmd '"enable_semantic_cache":false' config
+check_cmd '"cache_ttl_sec":300' config
+check_cmd '"rate_limit_rps":120' config
+check_cmd '"upstream_timeout_ms":8000' config
+check_cmd '"daily_budget_usd":9.2500' config
+check_cmd '"embed_model":"text-embedding-3-large"' config
+
+echo "nflow-cli live integration test passed (39/39 checks)"
