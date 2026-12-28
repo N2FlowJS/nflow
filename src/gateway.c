@@ -715,6 +715,12 @@ static void handle_providers_get(nflow_gateway_t *gw, int fd) {
   for (size_t i = 0; i < count; i++) {
     char masked[64];
     mask_api_key(snap[i].api_key, masked, sizeof(masked));
+    char esc_name[192], esc_pfx[192], esc_host[256], esc_bp[256], esc_mask[192];
+    nflow_json_escape(snap[i].name, esc_name, sizeof(esc_name));
+    nflow_json_escape(snap[i].model_prefix, esc_pfx, sizeof(esc_pfx));
+    nflow_json_escape(snap[i].host, esc_host, sizeof(esc_host));
+    nflow_json_escape(snap[i].base_path, esc_bp, sizeof(esc_bp));
+    nflow_json_escape(masked, esc_mask, sizeof(esc_mask));
     bool cb_open = snap[i].open_until_ms > now_ms;
     nflow_buf_append(
         buf,
@@ -725,12 +731,12 @@ static void handle_providers_get(nflow_gateway_t *gw, int fd) {
         "\"cost_per_1k_prompt\":%.6f,\"cost_per_1k_completion\":%.6f,"
         "\"req_count\":%llu,\"err_count\":%llu,\"circuit_open\":%s}",
         i > 0 ? "," : "",
-        snap[i].name,
-        snap[i].model_prefix,
-        snap[i].host,
+        esc_name,
+        esc_pfx,
+        esc_host,
         (unsigned int)snap[i].port,
-        snap[i].base_path,
-        masked,
+        esc_bp,
+        esc_mask,
         snap[i].is_default ? "true" : "false",
         snap[i].cost_per_1k_prompt,
         snap[i].cost_per_1k_completion,
@@ -774,8 +780,11 @@ static void handle_providers_post(nflow_gateway_t *gw, int fd, const char *body)
     nflow_http_send_response(fd, 400, "Bad Request", "application/json", NULL, err, strlen(err));
     return;
   }
+  char esc_pname[192];
+  nflow_json_escape(p.name, esc_pname, sizeof(esc_pname));
   char resp[256];
-  int n = snprintf(resp, sizeof(resp), "{\"added\":true,\"name\":\"%s\"}", p.name);
+  int n = snprintf(resp, sizeof(resp), "{\"added\":true,\"name\":\"%s\"}", esc_pname);
+  if (n < 0 || (size_t)n >= sizeof(resp)) n = (int)(sizeof(resp) - 1U);
   nflow_http_send_response(fd, 201, "Created", "application/json", NULL, resp, (size_t)n);
 }
 
@@ -791,17 +800,49 @@ static void handle_v1_models(nflow_gateway_t *gw, int fd) {
   nflow_buf_append(buf, sizeof(buf), &off, "{\"object\":\"list\",\"data\":[");
   for (size_t i = 0; i < count; i++) {
     const char *id = snap[i].model_prefix[0] != '\0' ? snap[i].model_prefix : snap[i].name;
+    char esc_id[192], esc_owner[192];
+    nflow_json_escape(id, esc_id, sizeof(esc_id));
+    nflow_json_escape(snap[i].name, esc_owner, sizeof(esc_owner));
     nflow_buf_append(
         buf,
         sizeof(buf),
         &off,
         "%s{\"id\":\"%s*\",\"object\":\"model\",\"owned_by\":\"%s\"}",
         i > 0 ? "," : "",
-        id,
-        snap[i].name);
+        esc_id,
+        esc_owner);
   }
   nflow_buf_append(buf, sizeof(buf), &off, "]}");
   nflow_http_send_response(fd, 200, "OK", "application/json", NULL, buf, off);
+}
+
+static void append_trace_json(char *buf, size_t cap, size_t *off, const nflow_trace_t *t, bool prefix_comma, bool trailing_nl) {
+  char esc_ep[256], esc_model[256], esc_prov[192], esc_prev[512];
+  nflow_json_escape(t->endpoint, esc_ep, sizeof(esc_ep));
+  nflow_json_escape(t->model, esc_model, sizeof(esc_model));
+  nflow_json_escape(t->provider, esc_prov, sizeof(esc_prov));
+  nflow_json_escape(t->prompt_preview, esc_prev, sizeof(esc_prev));
+  nflow_buf_append(
+      buf,
+      cap,
+      off,
+      "%s{\"id\":%llu,\"ts\":%lld,\"endpoint\":\"%s\",\"model\":\"%s\",\"provider\":\"%s\","
+      "\"cache\":\"%s\",\"status\":%d,\"latency_ms\":%.3f,\"prompt_tokens\":%u,"
+      "\"completion_tokens\":%u,\"cost_usd\":%.6f,\"preview\":\"%s\"}%s",
+      prefix_comma ? "," : "",
+      (unsigned long long)t->id,
+      (long long)t->timestamp_ms,
+      esc_ep,
+      esc_model,
+      esc_prov,
+      nflow_cache_status_str(t->cache_status),
+      t->http_status,
+      t->latency_ms,
+      t->prompt_tokens,
+      t->completion_tokens,
+      t->est_cost_usd,
+      esc_prev,
+      trailing_nl ? "\n" : "");
 }
 
 static void handle_traces(nflow_gateway_t *gw, int fd, const char *raw_path) {
@@ -830,32 +871,27 @@ static void handle_traces(nflow_gateway_t *gw, int fd, const char *raw_path) {
   size_t off = 0;
   nflow_buf_append(buf, cap, &off, "{\"items\":[");
   for (size_t i = 0; i < n; i++) {
-    char esc_prev[400];
-    nflow_json_escape(items[i].prompt_preview, esc_prev, sizeof(esc_prev));
-    nflow_buf_append(
-        buf,
-        cap,
-        &off,
-        "%s{\"id\":%llu,\"ts\":%lld,\"endpoint\":\"%s\",\"model\":\"%s\",\"provider\":\"%s\","
-        "\"cache\":\"%s\",\"status\":%d,\"latency_ms\":%.3f,\"prompt_tokens\":%u,"
-        "\"completion_tokens\":%u,\"cost_usd\":%.6f,\"preview\":\"%s\"}",
-        i > 0 ? "," : "",
-        (unsigned long long)items[i].id,
-        (long long)items[i].timestamp_ms,
-        items[i].endpoint,
-        items[i].model,
-        items[i].provider,
-        nflow_cache_status_str(items[i].cache_status),
-        items[i].http_status,
-        items[i].latency_ms,
-        items[i].prompt_tokens,
-        items[i].completion_tokens,
-        items[i].est_cost_usd,
-        esc_prev);
+    append_trace_json(buf, cap, &off, &items[i], i > 0, false);
   }
   nflow_buf_append(buf, cap, &off, "]}");
   nflow_http_send_response(fd, 200, "OK", "application/json", NULL, buf, off);
   free(buf);
+}
+
+static int format_prompt_json(const nflow_prompt_t *p, char *buf, size_t cap) {
+  char ename[384], esys[2048], eusr[2048];
+  nflow_json_escape(p->name, ename, sizeof(ename));
+  nflow_json_escape(p->system_prompt, esys, sizeof(esys));
+  nflow_json_escape(p->user_template, eusr, sizeof(eusr));
+  return snprintf(
+      buf,
+      cap,
+      "{\"name\":\"%s\",\"version\":%u,\"system\":\"%s\",\"user_template\":\"%s\",\"created_at_ms\":%lld}",
+      ename,
+      p->version,
+      esys,
+      eusr,
+      (long long)p->created_at_ms);
 }
 
 static void handle_prompts_get(nflow_gateway_t *gw, int fd) {
@@ -870,21 +906,11 @@ static void handle_prompts_get(nflow_gateway_t *gw, int fd) {
   size_t off = 0;
   nflow_buf_append(buf, cap, &off, "{\"items\":[");
   for (size_t i = 0; i < n; i++) {
-    char esys[2048];
-    char eusr[2048];
-    nflow_json_escape(items[i].system_prompt, esys, sizeof(esys));
-    nflow_json_escape(items[i].user_template, eusr, sizeof(eusr));
-    nflow_buf_append(
-        buf,
-        cap,
-        &off,
-        "%s{\"name\":\"%s\",\"version\":%u,\"system\":\"%s\",\"user_template\":\"%s\",\"created_at_ms\":%lld}",
-        i > 0 ? "," : "",
-        items[i].name,
-        items[i].version,
-        esys,
-        eusr,
-        (long long)items[i].created_at_ms);
+    char item_json[4608];
+    int ilen = format_prompt_json(&items[i], item_json, sizeof(item_json));
+    if (ilen > 0 && (size_t)ilen < sizeof(item_json)) {
+      nflow_buf_append(buf, cap, &off, "%s%s", i > 0 ? "," : "", item_json);
+    }
   }
   nflow_buf_append(buf, cap, &off, "]}");
   nflow_http_send_response(fd, 200, "OK", "application/json", NULL, buf, off);
@@ -898,20 +924,9 @@ static void handle_prompt_latest(nflow_gateway_t *gw, int fd, const char *name) 
     nflow_http_send_response(fd, 404, "Not Found", "application/json", NULL, nf, strlen(nf));
     return;
   }
-  char esys[2048];
-  char eusr[2048];
-  nflow_json_escape(p.system_prompt, esys, sizeof(esys));
-  nflow_json_escape(p.user_template, eusr, sizeof(eusr));
   char buf[4608];
-  int n = snprintf(
-      buf,
-      sizeof(buf),
-      "{\"name\":\"%s\",\"version\":%u,\"system\":\"%s\",\"user_template\":\"%s\",\"created_at_ms\":%lld}",
-      p.name,
-      p.version,
-      esys,
-      eusr,
-      (long long)p.created_at_ms);
+  int n = format_prompt_json(&p, buf, sizeof(buf));
+  if (n < 0 || (size_t)n >= sizeof(buf)) n = (int)(sizeof(buf) - 1U);
   nflow_http_send_response(fd, 200, "OK", "application/json", NULL, buf, (size_t)n);
 }
 
@@ -936,8 +951,11 @@ static void handle_prompts_post(nflow_gateway_t *gw, int fd, const char *body) {
   if (pf[0] != '\0') {
     (void)nflow_prompts_save_file(&gw->prompts, pf);
   }
-  char resp[256];
-  int n = snprintf(resp, sizeof(resp), "{\"name\":\"%s\",\"version\":%u}", out.name, out.version);
+  char esc_out_name[384];
+  nflow_json_escape(out.name, esc_out_name, sizeof(esc_out_name));
+  char resp[512];
+  int n = snprintf(resp, sizeof(resp), "{\"name\":\"%s\",\"version\":%u}", esc_out_name, out.version);
+  if (n < 0 || (size_t)n >= sizeof(resp)) n = (int)(sizeof(resp) - 1U);
   nflow_http_send_response(fd, 201, "Created", "application/json", NULL, resp, (size_t)n);
 }
 
@@ -1446,13 +1464,15 @@ static void handle_providers_health(nflow_gateway_t *gw, int fd) {
     bool ok = (st == NFLOW_OK && res.status_code > 0 && res.status_code < 500);
     int code = st == NFLOW_OK ? res.status_code : 0;
     nflow_http_response_free(&res);
+    char esc_name[192];
+    nflow_json_escape(snap[i].name, esc_name, sizeof(esc_name));
     nflow_buf_append(
         buf,
         sizeof(buf),
         &off,
         "%s{\"name\":\"%s\",\"reachable\":%s,\"http_status\":%d,\"latency_ms\":%.1f}",
         i > 0 ? "," : "",
-        snap[i].name,
+        esc_name,
         ok ? "true" : "false",
         code,
         lat);
@@ -1521,27 +1541,7 @@ static void handle_traces_export(nflow_gateway_t *gw, int fd) {
   }
   size_t off = 0;
   for (size_t i = 0; i < n; i++) {
-    char esc_prev[400];
-    nflow_json_escape(items[i].prompt_preview, esc_prev, sizeof(esc_prev));
-    nflow_buf_append(
-        buf,
-        cap,
-        &off,
-        "{\"id\":%llu,\"ts\":%lld,\"endpoint\":\"%s\",\"model\":\"%s\",\"provider\":\"%s\","
-        "\"cache\":\"%s\",\"status\":%d,\"latency_ms\":%.3f,\"prompt_tokens\":%u,"
-        "\"completion_tokens\":%u,\"cost_usd\":%.6f,\"preview\":\"%s\"}\n",
-        (unsigned long long)items[i].id,
-        (long long)items[i].timestamp_ms,
-        items[i].endpoint,
-        items[i].model,
-        items[i].provider,
-        nflow_cache_status_str(items[i].cache_status),
-        items[i].http_status,
-        items[i].latency_ms,
-        items[i].prompt_tokens,
-        items[i].completion_tokens,
-        items[i].est_cost_usd,
-        esc_prev);
+    append_trace_json(buf, cap, &off, &items[i], false, true);
   }
   nflow_http_send_response(
       fd,

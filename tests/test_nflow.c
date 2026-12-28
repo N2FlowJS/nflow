@@ -541,6 +541,24 @@ static void test_auth_and_provider_delete(void) {
   CHECK(r.status_code == 200);
   nflow_http_response_free(&r);
 
+  /* JSON-escaped provider name & prefix across /api/providers, /v1/models, /api/providers/health */
+  const char *pbody_esc = "{\"name\":\"t\\\"1\\\\x\",\"model_prefix\":\"p\\\"-\",\"url\":\"http://127.0.0.1:9999/v1\"}";
+  CHECK(nflow_http_request("127.0.0.1", 18802, "POST", "/api/providers", "nflow-secret-token", NULL, "application/json", pbody_esc, strlen(pbody_esc), 2000, &r) == NFLOW_OK);
+  CHECK(r.status_code == 201 && r.body && strstr(r.body, "\"name\":\"t\\\"1\\\\x\"") != NULL);
+  nflow_http_response_free(&r);
+  CHECK(nflow_http_request("127.0.0.1", 18802, "GET", "/api/providers", NULL, NULL, "application/json", NULL, 0, 2000, &r) == NFLOW_OK);
+  CHECK(r.status_code == 200 && r.body && strstr(r.body, "\"name\":\"t\\\"1\\\\x\"") != NULL && strstr(r.body, "\"model_prefix\":\"p\\\"-\"") != NULL);
+  nflow_http_response_free(&r);
+  CHECK(nflow_http_request("127.0.0.1", 18802, "GET", "/v1/models", "nflow-secret-token", NULL, "application/json", NULL, 0, 2000, &r) == NFLOW_OK);
+  CHECK(r.status_code == 200 && r.body && strstr(r.body, "\"owned_by\":\"t\\\"1\\\\x\"") != NULL);
+  nflow_http_response_free(&r);
+  CHECK(nflow_http_request("127.0.0.1", 18802, "GET", "/api/providers/health", NULL, NULL, "application/json", NULL, 0, 3000, &r) == NFLOW_OK);
+  CHECK(r.status_code == 200 && r.body && strstr(r.body, "\"name\":\"t\\\"1\\\\x\"") != NULL);
+  nflow_http_response_free(&r);
+  CHECK(nflow_http_request("127.0.0.1", 18802, "DELETE", "/api/providers/t%221%5Cx", "nflow-secret-token", NULL, "application/json", NULL, 0, 2000, &r) == NFLOW_OK);
+  CHECK(r.status_code == 200);
+  nflow_http_response_free(&r);
+
   /* /api/nbase/status */
   CHECK(nflow_http_request("127.0.0.1", 18802, "GET", "/api/nbase/status", NULL, NULL, "application/json", NULL, 0, 2000, &r) == NFLOW_OK);
   CHECK(r.status_code == 200 && strstr(r.body, "\"reachable\":") != NULL);
@@ -1085,6 +1103,20 @@ static void test_eval_batch_and_compare_json(void) {
                            "application/json", eval_escaped, strlen(eval_escaped), 3000, &r) == NFLOW_OK);
   CHECK(r.status_code == 200);
   CHECK(r.body && strstr(r.body, "\"case_id\":\"id\\\"1\\\\2\"") != NULL);
+  nflow_http_response_free(&r);
+
+  const char *prompt_escaped = "{\"name\":\"sys\\\"p\\\\1\",\"system\":\"be safe\",\"user_template\":\"hi\"}";
+  CHECK(nflow_http_request("127.0.0.1", 18809, "POST", "/api/prompts", NULL, NULL,
+                           "application/json", prompt_escaped, strlen(prompt_escaped), 3000, &r) == NFLOW_OK);
+  CHECK(r.status_code == 201 && r.body && strstr(r.body, "\"name\":\"sys\\\"p\\\\1\"") != NULL);
+  nflow_http_response_free(&r);
+  CHECK(nflow_http_request("127.0.0.1", 18809, "GET", "/api/prompts", NULL, NULL,
+                           "application/json", NULL, 0, 3000, &r) == NFLOW_OK);
+  CHECK(r.status_code == 200 && r.body && strstr(r.body, "\"name\":\"sys\\\"p\\\\1\"") != NULL);
+  nflow_http_response_free(&r);
+  CHECK(nflow_http_request("127.0.0.1", 18809, "GET", "/api/prompts/sys%22p%5C1", NULL, NULL,
+                           "application/json", NULL, 0, 3000, &r) == NFLOW_OK);
+  CHECK(r.status_code == 200 && r.body && strstr(r.body, "\"name\":\"sys\\\"p\\\\1\"") != NULL);
   nflow_http_response_free(&r);
 
   nflow_gateway_stop(gw);
