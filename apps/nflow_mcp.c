@@ -55,8 +55,10 @@ static void handle_tools_list(const char *id_raw) {
       "{\"name\":\"nflow_health\",\"description\":\"Check nflow gateway deep readiness and nbase reachability\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}}",
       "{\"name\":\"nflow_stats\",\"description\":\"Get gateway KPIs: requests, cache hit rate, avg/min/max/p95 latency, daily spend\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}}",
       "{\"name\":\"nflow_providers\",\"description\":\"List configured LLM providers and circuit breaker states\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}}",
+      "{\"name\":\"nflow_providers_health\",\"description\":\"Probe live health and reachability of configured LLM providers\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}}",
       "{\"name\":\"nflow_add_provider\",\"description\":\"Register or update an LLM provider route at runtime\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"},\"url\":{\"type\":\"string\"},\"model_prefix\":{\"type\":\"string\"},\"api_key\":{\"type\":\"string\"},\"cost_per_1k_prompt\":{\"type\":\"number\"},\"cost_per_1k_completion\":{\"type\":\"number\"},\"is_default\":{\"type\":\"boolean\"}},\"required\":[\"name\",\"url\"]}}",
       "{\"name\":\"nflow_delete_provider\",\"description\":\"Delete a configured LLM provider by name\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"}},\"required\":[\"name\"]}}",
+      "{\"name\":\"nflow_save_providers\",\"description\":\"Persist active provider configuration to disk (optional target path)\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"}}}}",
       "{\"name\":\"nflow_reset_circuit\",\"description\":\"Reset an OPEN circuit breaker for a provider\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"}},\"required\":[\"name\"]}}",
       "{\"name\":\"nflow_search_traces\",\"description\":\"BM25 search persisted traces stored in nbase\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"query\":{\"type\":\"string\"},\"k\":{\"type\":\"integer\"}},\"required\":[\"query\"]}}",
       "{\"name\":\"nflow_list_prompts\",\"description\":\"List versioned prompts in the nflow registry\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}}",
@@ -112,6 +114,8 @@ static void handle_tools_call(const char *id_raw, const char *line) {
     call_http(id_raw, "GET", "/api/stats", NULL);
   } else if (strcmp(name, "nflow_providers") == 0) {
     call_http(id_raw, "GET", "/api/providers", NULL);
+  } else if (strcmp(name, "nflow_providers_health") == 0) {
+    call_http(id_raw, "GET", "/api/providers/health", NULL);
   } else if (strcmp(name, "nflow_add_provider") == 0) {
     char pname[64] = {0}, purl[256] = {0}, prefix[64] = {0}, pkey[256] = {0};
     char phost[128];
@@ -177,6 +181,22 @@ static void handle_tools_call(const char *id_raw, const char *line) {
     }
     snprintf(path, sizeof(path), "/api/providers/%s", enc);
     call_http(id_raw, "DELETE", path, NULL);
+  } else if (strcmp(name, "nflow_save_providers") == 0) {
+    char path_arg[256] = {0}, epath[512], body[576];
+    if (nflow_json_get_string(args, "path", path_arg, sizeof(path_arg)) && path_arg[0] != '\0') {
+      int n = -1;
+      bool ok = nflow_json_escape_exact(path_arg, epath, sizeof(epath));
+      if (ok) {
+        n = snprintf(body, sizeof(body), "{\"path\":\"%s\"}", epath);
+      }
+      if (!ok || n < 0 || (size_t)n >= sizeof(body)) {
+        write_tool_result(id_raw, "Invalid or too-long providers file path", true);
+        return;
+      }
+      call_http(id_raw, "POST", "/api/providers/save", body);
+    } else {
+      call_http(id_raw, "POST", "/api/providers/save", "{}");
+    }
   } else if (strcmp(name, "nflow_reset_circuit") == 0) {
     char pname[64] = {0}, enc[192], path[256];
     (void)nflow_json_get_string(args, "name", pname, sizeof(pname));

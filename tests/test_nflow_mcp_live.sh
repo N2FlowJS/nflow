@@ -53,13 +53,15 @@ OUT="$(printf '%s\n' \
   '{"jsonrpc":"2.0","id":18,"method":"tools/call","params":{"name":"nflow_set_config","arguments":{"enable_semantic_cache":false,"cache_ttl_sec":240,"rate_limit_rps":90,"daily_budget_usd":4.5}}}' \
   '{"jsonrpc":"2.0","id":19,"method":"tools/call","params":{"name":"nflow_add_provider","arguments":{"name":"mcp_gw","url":"http://127.0.0.1:19999/v1","model_prefix":"mcp-","cost_per_1k_prompt":0.25,"cost_per_1k_completion":0.75,"is_default":false}}}' \
   '{"jsonrpc":"2.0","id":22,"method":"tools/call","params":{"name":"nflow_providers","arguments":{}}}' \
+  '{"jsonrpc":"2.0","id":27,"method":"tools/call","params":{"name":"nflow_providers_health","arguments":{}}}' \
+  "{\"jsonrpc\":\"2.0\",\"id\":28,\"method\":\"tools/call\",\"params\":{\"name\":\"nflow_save_providers\",\"arguments\":{\"path\":\"$TMP_DIR/saved_providers.conf\"}}}" \
   '{"jsonrpc":"2.0","id":23,"method":"tools/call","params":{"name":"nflow_delete_provider","arguments":{"name":"mcp_gw"}}}' \
   | "$MCP_BIN" --url "http://127.0.0.1:$PORT")"
 
 ERR_COUNT="$(printf '%s\n' "$OUT" | grep -c '"isError":true' || true)"
 OK_COUNT="$(printf '%s\n' "$OUT" | grep -c '"isError":false' || true)"
-if [[ "$ERR_COUNT" -ne 0 || "$OK_COUNT" -ne 21 ]]; then
-  echo "Expected 21 successful MCP calls, got ok=$OK_COUNT err=$ERR_COUNT" >&2
+if [[ "$ERR_COUNT" -ne 0 || "$OK_COUNT" -ne 23 ]]; then
+  echo "Expected 23 successful MCP calls, got ok=$OK_COUNT err=$ERR_COUNT" >&2
   echo "$OUT" >&2
   exit 1
 fi
@@ -69,6 +71,10 @@ if ! printf '%s\n' "$OUT" | grep -q 'rate_limit_rps.*90'; then
 fi
 if ! printf '%s\n' "$OUT" | grep -q 'mcp_gw'; then
   echo "Expected nflow_add_provider + nflow_providers to include mcp_gw: $OUT" >&2
+  exit 1
+fi
+if ! printf '%s\n' "$OUT" | grep -q 'saved.*true' || [[ ! -f "$TMP_DIR/saved_providers.conf" ]]; then
+  echo "Expected nflow_save_providers to write $TMP_DIR/saved_providers.conf: $OUT" >&2
   exit 1
 fi
 
@@ -114,4 +120,4 @@ if [[ "$UNAUTH_OUT" != *'"isError":true'* || "$UNAUTH_OUT" != *'unauthorized'* ]
   exit 1
 fi
 
-echo "nflow-mcp live integration test passed (21/21 calls + 5 error checks)"
+echo "nflow-mcp live integration test passed (23/23 calls + 5 error checks)"
