@@ -424,10 +424,27 @@ static void test_control_plane_and_fallback(void) {
   nflow_http_response_free(&rp);
 
   /* /api/config live toggle */
-  const char *cpost = "{\"enable_exact_cache\":false,\"semantic_threshold\":0.85}";
+  const char *cpost =
+      "{\"enable_exact_cache\":false,\"semantic_threshold\":0.85,\"cache_ttl_sec\":120,"
+      "\"rate_limit_rps\":25,\"upstream_timeout_ms\":15000,\"daily_budget_usd\":3.25}";
   nflow_http_response_t rc;
   CHECK(nflow_http_request("127.0.0.1", 18801, "POST", "/api/config", NULL, NULL, "application/json", cpost, strlen(cpost), 2000, &rc) == NFLOW_OK);
-  CHECK(rc.status_code == 200 && strstr(rc.body, "\"enable_exact_cache\":false") != NULL);
+  CHECK(rc.status_code == 200 &&
+        strstr(rc.body, "\"enable_exact_cache\":false") != NULL &&
+        strstr(rc.body, "\"cache_ttl_sec\":120") != NULL &&
+        strstr(rc.body, "\"rate_limit_rps\":25") != NULL &&
+        strstr(rc.body, "\"upstream_timeout_ms\":15000") != NULL &&
+        strstr(rc.body, "\"daily_budget_usd\":3.2500") != NULL);
+  nflow_http_response_free(&rc);
+
+  /* Out-of-range values on /api/config must not overwrite valid settings */
+  const char *cbad =
+      "{\"rate_limit_rps\":-5,\"upstream_timeout_ms\":0,\"daily_budget_usd\":-1.0}";
+  CHECK(nflow_http_request("127.0.0.1", 18801, "POST", "/api/config", NULL, NULL, "application/json", cbad, strlen(cbad), 2000, &rc) == NFLOW_OK);
+  CHECK(rc.status_code == 200 &&
+        strstr(rc.body, "\"rate_limit_rps\":25") != NULL &&
+        strstr(rc.body, "\"upstream_timeout_ms\":15000") != NULL &&
+        strstr(rc.body, "\"daily_budget_usd\":3.2500") != NULL);
   nflow_http_response_free(&rc);
 
   /* /v1/models */

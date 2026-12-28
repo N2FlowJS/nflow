@@ -25,6 +25,7 @@ typedef int nflow_socklen_t;
 typedef socklen_t nflow_socklen_t;
 #endif
 #include <errno.h>
+#include <math.h>
 #include "compat_thread.h"
 #include <stdatomic.h>
 #include <stdio.h>
@@ -669,12 +670,23 @@ static void handle_config_post(nflow_gateway_t *gw, int fd, const char *body) {
   if (nflow_json_get_bool(body, "enable_semantic_cache", &b)) {
     gw->cfg.enable_semantic_cache = b;
   }
-  if (nflow_json_get_double(body, "semantic_threshold", &d) && d >= 0.0 && d <= 1.0) {
+  if (nflow_json_get_double(body, "semantic_threshold", &d) && isfinite(d) && d >= 0.0 && d <= 1.0) {
     gw->cfg.semantic_threshold = d;
   }
-  if (nflow_json_get_i64(body, "cache_ttl_sec", &iv) && iv >= 0) {
+  if (nflow_json_get_i64(body, "cache_ttl_sec", &iv) && iv >= 0 && iv <= 315360000) {
     gw->cfg.cache_ttl_sec = (uint32_t)iv;
+    nflow_mutex_lock(&gw->cache.mu);
     gw->cache.ttl_sec = (uint32_t)iv;
+    nflow_mutex_unlock(&gw->cache.mu);
+  }
+  if (nflow_json_get_i64(body, "rate_limit_rps", &iv) && iv >= 0 && iv <= 1000000) {
+    gw->cfg.rate_limit_rps = (uint32_t)iv;
+  }
+  if (nflow_json_get_i64(body, "upstream_timeout_ms", &iv) && iv >= 1 && iv <= 3600000) {
+    gw->cfg.upstream_timeout_ms = (uint32_t)iv;
+  }
+  if (nflow_json_get_double(body, "daily_budget_usd", &d) && isfinite(d) && d >= 0.0 && d <= 1e9) {
+    gw->cfg.daily_budget_usd = d;
   }
   (void)nflow_json_get_string(body, "embed_model", gw->cfg.embed_model, sizeof(gw->cfg.embed_model));
   nflow_mutex_unlock(&gw->cfg_mu);
