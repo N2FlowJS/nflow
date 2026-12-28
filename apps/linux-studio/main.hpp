@@ -530,14 +530,45 @@ inline void on_save_prompt(GtkButton *, gpointer data) {
   State *s = static_cast<State *>(data);
   const char *n = gtk_entry_get_text(GTK_ENTRY(s->prompt_name));
   const char *sys = gtk_entry_get_text(GTK_ENTRY(s->prompt_sys));
-  if (!n || !n[0]) return;
-  char en[128], esys[1024];
-  nflow_json_escape(n, en, sizeof(en));
-  nflow_json_escape(sys ? sys : "", esys, sizeof(esys));
-  std::string body = std::string("{\"name\":\"") + en + "\",\"system\":\"" + esys + "\"}";
-  s->http_call("POST", "/api/prompts", body);
+  std::string body, err;
+  if (!nflow_studio_cli::build_prompt_upsert_json(n, sys, &body, &err)) {
+    s->set_status(err.empty() ? "Invalid prompt inputs." : err);
+    return;
+  }
+  int code = 0;
+  (void)s->http_call("POST", "/api/prompts", body, &code);
+  if (code == 401) {
+    s->set_status("Unauthorized (check --api-key) saving prompt.");
+    return;
+  }
+  if (code != 200 && code != 201) {
+    s->set_status("Failed saving prompt (HTTP " + std::to_string(code) + ").");
+    return;
+  }
   refresh_prompts(*s);
   s->set_status(std::string("Saved prompt version: ") + n);
+}
+
+inline void on_delete_prompt(GtkButton *, gpointer data) {
+  State *s = static_cast<State *>(data);
+  const char *n = gtk_entry_get_text(GTK_ENTRY(s->prompt_name));
+  if (!n || !n[0]) {
+    s->set_status("Enter prompt name to delete.");
+    return;
+  }
+  int code = 0;
+  std::string path = "/api/prompts/" + nflow_studio_cli::url_encode_segment(n);
+  (void)s->http_call("DELETE", path.c_str(), "", &code);
+  if (code == 401) {
+    s->set_status("Unauthorized (check --api-key) deleting prompt.");
+    return;
+  }
+  if (code < 200 || code >= 300) {
+    s->set_status("Delete prompt failed (HTTP " + std::to_string(code) + ").");
+    return;
+  }
+  refresh_prompts(*s);
+  s->set_status(std::string("Deleted prompt: ") + n);
 }
 
 inline void on_run_eval(GtkButton *, gpointer data) {
@@ -545,16 +576,19 @@ inline void on_run_eval(GtkButton *, gpointer data) {
   const char *m = gtk_entry_get_text(GTK_ENTRY(s->eval_model));
   const char *in = gtk_entry_get_text(GTK_ENTRY(s->eval_input));
   const char *ex = gtk_entry_get_text(GTK_ENTRY(s->eval_expect));
-  char em[128], ein[1024], eex[512];
-  nflow_json_escape(m && m[0] ? m : "default", em, sizeof(em));
-  nflow_json_escape(in ? in : "", ein, sizeof(ein));
-  nflow_json_escape(ex ? ex : "", eex, sizeof(eex));
-  std::string body = std::string("{\"case_id\":\"gtk-studio\",\"model\":\"") + em +
-                     "\",\"input\":\"" + ein +
-                     "\",\"expected_contains\":\"" + eex + "\"}";
-  std::string res = s->http_call("POST", "/api/evals/run", body);
+  std::string body, err;
+  if (!nflow_studio_cli::build_eval_run_json("gtk-studio", m, in, ex, &body, &err)) {
+    s->set_status(err.empty() ? "Invalid eval inputs." : err);
+    return;
+  }
+  int code = 0;
+  std::string res = s->http_call("POST", "/api/evals/run", body, &code);
   set_text_view(s->eval_out, res.empty() ? "No response from /api/evals/run" : pretty_json(res));
-  s->set_status("Eval finished.");
+  if (code == 401) {
+    s->set_status("Unauthorized (check --api-key) running eval.");
+    return;
+  }
+  s->set_status(code == 200 ? "Eval finished." : ("Eval failed (HTTP " + std::to_string(code) + ")."));
 }
 
 inline void on_apply_cfg(GtkButton *, gpointer data) {
@@ -831,9 +865,12 @@ inline int run_studio(int argc, char **argv) {
   s.prompt_sys = gtk_entry_new(); gtk_entry_set_placeholder_text(GTK_ENTRY(s.prompt_sys), "system prompt");
   GtkWidget *ps_btn = gtk_button_new_with_label("Save Prompt");
   g_signal_connect(ps_btn, "clicked", G_CALLBACK(on_save_prompt), &s);
+  GtkWidget *pd_btn = gtk_button_new_with_label("Del Prompt");
+  g_signal_connect(pd_btn, "clicked", G_CALLBACK(on_delete_prompt), &s);
   gtk_box_pack_start(GTK_BOX(pr_row), s.prompt_name, FALSE, FALSE, 0);
   gtk_box_pack_start(GTK_BOX(pr_row), s.prompt_sys, TRUE, TRUE, 0);
   gtk_box_pack_start(GTK_BOX(pr_row), ps_btn, FALSE, FALSE, 0);
+  gtk_box_pack_start(GTK_BOX(pr_row), pd_btn, FALSE, FALSE, 0);
   gtk_box_pack_start(GTK_BOX(t_pe), pr_row, FALSE, FALSE, 0);
   GtkWidget *pv2_sw = make_readonly_text_view(140);
   s.prompt_view = gtk_bin_get_child(GTK_BIN(pv2_sw));

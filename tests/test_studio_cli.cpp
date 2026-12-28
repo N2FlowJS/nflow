@@ -110,10 +110,35 @@ static void test_parse_double_range() {
   CHECK(!parse_double_range("0.92abc", 0.0, 1.0, &val));
 }
 
+static void test_prompt_and_eval_builders() {
+  using nflow_studio_cli::build_eval_run_json;
+  using nflow_studio_cli::build_prompt_upsert_json;
+  using nflow_studio_cli::url_encode_segment;
+
+  std::string body, err;
+  CHECK(build_prompt_upsert_json("rag-qa", "Answer \"concisely\"\nonly.", &body, &err));
+  CHECK(err.empty());
+  CHECK(body == "{\"name\":\"rag-qa\",\"system\":\"Answer \\\"concisely\\\"\\nonly.\"}");
+
+  CHECK(!build_prompt_upsert_json("", "sys", &body, &err) && !err.empty());
+  CHECK(!build_prompt_upsert_json("   ", "sys", &body, &err) && !err.empty());
+  CHECK(!build_prompt_upsert_json("bad/name", "sys", &body, &err) && !err.empty());
+  std::string long_name(129U, 'a');
+  CHECK(!build_prompt_upsert_json(long_name.c_str(), "sys", &body, &err) && !err.empty());
+
+  CHECK(build_eval_run_json("", "", "hello \"world\"", "ok", &body, &err));
+  CHECK(err.empty());
+  CHECK(body == "{\"case_id\":\"studio\",\"model\":\"default\",\"input\":\"hello \\\"world\\\"\",\"expected_contains\":\"ok\"}");
+
+  CHECK(!build_eval_run_json("win-studio", "gpt-4o", "", "ok", &body, &err) && !err.empty());
+  CHECK(url_encode_segment("rag qa/1") == "rag%20qa%2F1");
+}
+
 int main() {
   test_parse_studio_args();
   test_build_config_patch_json();
   test_parse_double_range();
+  test_prompt_and_eval_builders();
   if (g_failures > 0) {
     std::fprintf(stderr, "test_studio_cli: %d failure(s)\n", g_failures);
     return 1;

@@ -68,6 +68,14 @@ enum {
   ID_EDIT_TIMEOUT = 126,
   ID_EDIT_BUDGET = 127,
   ID_BTN_SAVE_CFG = 128,
+  ID_EDIT_PROMPT_NAME = 129,
+  ID_EDIT_PROMPT_SYS = 130,
+  ID_BTN_SAVE_PROMPT = 131,
+  ID_BTN_DEL_PROMPT = 132,
+  ID_EDIT_EVAL_MODEL = 133,
+  ID_EDIT_EVAL_INPUT = 134,
+  ID_EDIT_EVAL_EXPECT = 135,
+  ID_BTN_RUN_EVAL = 136,
   ID_TIMER_STATS = 301
 };
 
@@ -144,6 +152,14 @@ struct State {
   HWND lbl_budget = nullptr;
   HWND edit_budget = nullptr;
   HWND btn_save_cfg = nullptr;
+  HWND edit_prompt_name = nullptr;
+  HWND edit_prompt_sys = nullptr;
+  HWND btn_save_prompt = nullptr;
+  HWND btn_del_prompt = nullptr;
+  HWND edit_eval_model = nullptr;
+  HWND edit_eval_input = nullptr;
+  HWND edit_eval_expect = nullptr;
+  HWND btn_run_eval = nullptr;
   HWND list_items = nullptr;
   HWND edit_out = nullptr;
   ui::Theme theme;
@@ -516,6 +532,7 @@ inline void layout_controls(HWND hwnd, int w, int h) {
 
   const bool is_ov = (s->active_tab == 0);
   const bool is_prov = (s->active_tab == 1);
+  const bool is_prm = (s->active_tab == 3);
   const bool is_list_tab = (s->active_tab == 1 || s->active_tab == 2 || s->active_tab == 3);
   const bool is_cfg = (s->active_tab == 4);
 
@@ -564,7 +581,49 @@ inline void layout_controls(HWND hwnd, int w, int h) {
     MoveWindow(s->btn_add_prov, 22 + cw - 14 - p_btn_w, 187, p_btn_w, 28, TRUE);
   }
 
-  const int card_y = is_ov ? (upd_y + upd_h + 12) : (is_prov ? 236 : 178);
+  // Inline Save Prompt & Quick Eval bars on Prompts tab (y=178 h=46, y=232 h=46)
+  {
+    const int pr_name_w = 128, pr_btn_w = 104;
+    int pr_sys_w = cw - 28 - pr_name_w - pr_btn_w - 16;
+    if (pr_sys_w < 120) pr_sys_w = 120;
+    if (s->edit_prompt_name) {
+      ShowWindow(s->edit_prompt_name, is_prm ? SW_SHOW : SW_HIDE);
+      MoveWindow(s->edit_prompt_name, 36, 188, pr_name_w, 26, TRUE);
+    }
+    if (s->edit_prompt_sys) {
+      ShowWindow(s->edit_prompt_sys, is_prm ? SW_SHOW : SW_HIDE);
+      MoveWindow(s->edit_prompt_sys, 36 + pr_name_w + 8, 188, pr_sys_w, 26, TRUE);
+    }
+    if (s->btn_save_prompt) {
+      ShowWindow(s->btn_save_prompt, is_prm ? SW_SHOW : SW_HIDE);
+      MoveWindow(s->btn_save_prompt, 22 + cw - 14 - pr_btn_w, 187, pr_btn_w, 28, TRUE);
+    }
+
+    const int ev_mdl_w = 104, ev_exp_w = 148, ev_btn_w = 96;
+    int ev_in_w = cw - 28 - ev_mdl_w - ev_exp_w - ev_btn_w - 24;
+    if (ev_in_w < 120) ev_in_w = 120;
+    int ex = 36;
+    if (s->edit_eval_model) {
+      ShowWindow(s->edit_eval_model, is_prm ? SW_SHOW : SW_HIDE);
+      MoveWindow(s->edit_eval_model, ex, 242, ev_mdl_w, 26, TRUE);
+    }
+    ex += ev_mdl_w + 8;
+    if (s->edit_eval_input) {
+      ShowWindow(s->edit_eval_input, is_prm ? SW_SHOW : SW_HIDE);
+      MoveWindow(s->edit_eval_input, ex, 242, ev_in_w, 26, TRUE);
+    }
+    ex += ev_in_w + 8;
+    if (s->edit_eval_expect) {
+      ShowWindow(s->edit_eval_expect, is_prm ? SW_SHOW : SW_HIDE);
+      MoveWindow(s->edit_eval_expect, ex, 242, ev_exp_w, 26, TRUE);
+    }
+    if (s->btn_run_eval) {
+      ShowWindow(s->btn_run_eval, is_prm ? SW_SHOW : SW_HIDE);
+      MoveWindow(s->btn_run_eval, 22 + cw - 14 - ev_btn_w, 241, ev_btn_w, 28, TRUE);
+    }
+  }
+
+  const int card_y = is_ov ? (upd_y + upd_h + 12) : (is_prov ? 236 : (is_prm ? 288 : 178));
   const int card_h = (h - 40) - card_y;
 
   // Config bar
@@ -615,7 +674,7 @@ inline void layout_controls(HWND hwnd, int w, int h) {
     const int list_w = (s->active_tab == 1) ? ((cw * 54) / 100) : ((cw * 40) / 100);
     const int detail_x = 22 + list_w + 14;
     const int detail_w = cw - list_w - 14;
-    const bool has_action = (s->active_tab == 1 || s->active_tab == 2);
+    const bool has_action = (s->active_tab == 1 || s->active_tab == 2 || s->active_tab == 3);
     const int list_h = (card_h - 28) - (has_action ? 36 : 0);
     if (s->list_items) {
       ShowWindow(s->list_items, SW_SHOW);
@@ -635,6 +694,10 @@ inline void layout_controls(HWND hwnd, int w, int h) {
       ShowWindow(s->btn_clear_traces, s->active_tab == 2 ? SW_SHOW : SW_HIDE);
       MoveWindow(s->btn_clear_traces, 36, card_y + card_h - 42, list_w - 28 > 80 ? list_w - 28 : 80, 28, TRUE);
     }
+    if (s->btn_del_prompt) {
+      ShowWindow(s->btn_del_prompt, is_prm ? SW_SHOW : SW_HIDE);
+      MoveWindow(s->btn_del_prompt, 36, card_y + card_h - 42, list_w - 28 > 80 ? list_w - 28 : 80, 28, TRUE);
+    }
     if (s->edit_out) {
       MoveWindow(s->edit_out, detail_x + 14, card_y + 14, detail_w - 28 > 100 ? detail_w - 28 : 100, card_h - 28 > 80 ? card_h - 28 : 80, TRUE);
     }
@@ -643,6 +706,7 @@ inline void layout_controls(HWND hwnd, int w, int h) {
     if (s->btn_reset_cb) ShowWindow(s->btn_reset_cb, SW_HIDE);
     if (s->btn_del_prov) ShowWindow(s->btn_del_prov, SW_HIDE);
     if (s->btn_clear_traces) ShowWindow(s->btn_clear_traces, SW_HIDE);
+    if (s->btn_del_prompt) ShowWindow(s->btn_del_prompt, SW_HIDE);
     const int edit_top = is_cfg ? (card_y + 92) : (card_y + 14);
     const int edit_h = (card_y + card_h - 14) - edit_top;
     if (s->edit_out) {
@@ -763,9 +827,12 @@ inline void paint_main(HWND hwnd) {
               DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
     ui::draw_card(hdc, 22, 368, cw, (cli.bottom - 40) - 368, s.theme);
   } else if (s.active_tab == 1 || s.active_tab == 2 || s.active_tab == 3) {
-    const int list_y = (s.active_tab == 1) ? 236 : 178;
+    const int list_y = (s.active_tab == 1) ? 236 : (s.active_tab == 3 ? 288 : 178);
     if (s.active_tab == 1) {
       ui::draw_card(hdc, 22, 178, cw, 46, s.theme);
+    } else if (s.active_tab == 3) {
+      ui::draw_card(hdc, 22, 178, cw, 46, s.theme);
+      ui::draw_card(hdc, 22, 232, cw, 46, s.theme);
     }
     const int list_w = (s.active_tab == 1) ? ((cw * 54) / 100) : ((cw * 40) / 100);
     const int detail_x = 22 + list_w + 14;
@@ -796,6 +863,11 @@ inline void paint_main(HWND hwnd) {
   ui::draw_input_border(hdc, s.edit_rps, hwnd, s.theme);
   ui::draw_input_border(hdc, s.edit_timeout, hwnd, s.theme);
   ui::draw_input_border(hdc, s.edit_budget, hwnd, s.theme);
+  ui::draw_input_border(hdc, s.edit_prompt_name, hwnd, s.theme);
+  ui::draw_input_border(hdc, s.edit_prompt_sys, hwnd, s.theme);
+  ui::draw_input_border(hdc, s.edit_eval_model, hwnd, s.theme);
+  ui::draw_input_border(hdc, s.edit_eval_input, hwnd, s.theme);
+  ui::draw_input_border(hdc, s.edit_eval_expect, hwnd, s.theme);
 
   SelectObject(hdc, old_font);
   EndPaint(hwnd, &ps);
@@ -919,6 +991,26 @@ inline LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
       SendMessageW(s->edit_prov_key, 0x00D3 /*EM_SETMARGINS*/, 1 | 2, MAKELPARAM(6, 6));
       SendMessageW(s->edit_prov_key, 0x1501 /*EM_SETCUEBANNER*/, TRUE, reinterpret_cast<LPARAM>(L"api_key (opt)"));
       s->btn_add_prov = ui::make_button(hwnd, hinst, ID_BTN_ADD_PROV, "Add Provider", 0, 0, 108, 28,
+                                        s->theme.font_bold, BS_OWNERDRAW);
+
+      auto make_prompt_edit = [&](int cid, const wchar_t *cue, int ew) -> HWND {
+        HWND e = CreateWindowExW(0, L"EDIT", L"", WS_CHILD | WS_TABSTOP | ES_AUTOHSCROLL,
+                                 0, 0, ew, 24, hwnd, (HMENU)static_cast<INT_PTR>(cid), hinst, nullptr);
+        SendMessageW(e, WM_SETFONT, (WPARAM)s->theme.font_mono, TRUE);
+        SendMessageW(e, 0x00D3 /*EM_SETMARGINS*/, 1 | 2, MAKELPARAM(6, 6));
+        SendMessageW(e, 0x1501 /*EM_SETCUEBANNER*/, TRUE, reinterpret_cast<LPARAM>(cue));
+        return e;
+      };
+      s->edit_prompt_name = make_prompt_edit(ID_EDIT_PROMPT_NAME, L"prompt name", 128);
+      s->edit_prompt_sys = make_prompt_edit(ID_EDIT_PROMPT_SYS, L"system prompt", 320);
+      s->btn_save_prompt = ui::make_button(hwnd, hinst, ID_BTN_SAVE_PROMPT, "Save Prompt", 0, 0, 104, 28,
+                                           s->theme.font_bold, BS_OWNERDRAW);
+      s->btn_del_prompt = ui::make_button(hwnd, hinst, ID_BTN_DEL_PROMPT, "Delete Prompt", 0, 0, 160, 28,
+                                          s->theme.font_ui, BS_OWNERDRAW);
+      s->edit_eval_model = make_prompt_edit(ID_EDIT_EVAL_MODEL, L"model", 104);
+      s->edit_eval_input = make_prompt_edit(ID_EDIT_EVAL_INPUT, L"eval input", 260);
+      s->edit_eval_expect = make_prompt_edit(ID_EDIT_EVAL_EXPECT, L"expected contains", 148);
+      s->btn_run_eval = ui::make_button(hwnd, hinst, ID_BTN_RUN_EVAL, "Run Eval", 0, 0, 96, 28,
                                         s->theme.font_bold, BS_OWNERDRAW);
 
       s->btn_upd_check = ui::make_button(hwnd, hinst, ID_BTN_UPD_CHECK, "Check & Update", 0, 0, 130, 26, s->theme.font_bold, BS_OWNERDRAW);
@@ -1098,6 +1190,8 @@ inline LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
           (dis->CtlID == ID_BTN_OPEN_WEB ||
            dis->CtlID == ID_BTN_APPLY_URL ||
            dis->CtlID == ID_BTN_SAVE_CFG ||
+           dis->CtlID == ID_BTN_SAVE_PROMPT ||
+           dis->CtlID == ID_BTN_RUN_EVAL ||
            dis->CtlID == ID_BTN_UPD_CHECK ||
            dis->CtlID == ID_BTN_ADD_PROV ||
            (is_tab && static_cast<int>(dis->CtlID - ID_TAB_0) == g_state->active_tab));
@@ -1312,6 +1406,90 @@ inline LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         nflow_http_response_free(&res);
         g_state->status_msg = "Cleared gateway traces.";
         g_state->refresh();
+      } else if (id == ID_BTN_SAVE_PROMPT) {
+        char pname[160] = {0}, psys[4096] = {0};
+        if (g_state->edit_prompt_name) GetWindowTextA(g_state->edit_prompt_name, pname, static_cast<int>(sizeof(pname) - 1));
+        if (g_state->edit_prompt_sys) GetWindowTextA(g_state->edit_prompt_sys, psys, static_cast<int>(sizeof(psys) - 1));
+        std::string payload, err;
+        if (!nflow_studio_cli::build_prompt_upsert_json(pname, psys, &payload, &err)) {
+          g_state->status_msg = err.empty() ? "Invalid prompt inputs." : err;
+          InvalidateRect(hwnd, nullptr, FALSE);
+          return 0;
+        }
+        nflow_http_response_t res;
+        std::memset(&res, 0, sizeof(res));
+        nflow_status_t st = nflow_http_request(g_state->host.c_str(), g_state->port, "POST", "/api/prompts",
+                                               g_state->api_key.empty() ? nullptr : g_state->api_key.c_str(), nullptr,
+                                               "application/json", payload.c_str(), payload.size(), 3000, &res);
+        int code_http = res.status_code;
+        nflow_http_response_free(&res);
+        if (st == NFLOW_OK && (code_http == 200 || code_http == 201)) {
+          if (g_state->edit_prompt_name) SetWindowTextA(g_state->edit_prompt_name, "");
+          if (g_state->edit_prompt_sys) SetWindowTextA(g_state->edit_prompt_sys, "");
+          g_state->status_msg = std::string("Saved prompt version: ") + pname;
+          g_state->refresh();
+        } else if (st == NFLOW_OK && code_http == 401) {
+          g_state->status_msg = "Unauthorized (401): provide valid --api-key for /api/prompts.";
+          InvalidateRect(hwnd, nullptr, FALSE);
+        } else {
+          g_state->status_msg = "Failed to save prompt (HTTP " + std::to_string(code_http) + ").";
+          InvalidateRect(hwnd, nullptr, FALSE);
+        }
+      } else if (id == ID_BTN_DEL_PROMPT) {
+        int sel = g_state->list_items ? static_cast<int>(SendMessageW(g_state->list_items, LB_GETCURSEL, 0, 0)) : LB_ERR;
+        if (sel >= 0 && static_cast<size_t>(sel) < g_state->current_items.size()) {
+          const std::string &pname = g_state->current_items[static_cast<size_t>(sel)].title;
+          if (!pname.empty()) {
+            std::string path = "/api/prompts/" + nflow_studio_cli::url_encode_segment(pname.c_str());
+            nflow_http_response_t res;
+            std::memset(&res, 0, sizeof(res));
+            nflow_status_t st = nflow_http_request(g_state->host.c_str(), g_state->port, "DELETE", path.c_str(),
+                                                   g_state->api_key.empty() ? nullptr : g_state->api_key.c_str(), nullptr,
+                                                   "application/json", nullptr, 0, 3000, &res);
+            int code_http = res.status_code;
+            nflow_http_response_free(&res);
+            if (st == NFLOW_OK && code_http >= 200 && code_http < 300) {
+              g_state->status_msg = "Deleted prompt '" + pname + "'.";
+              g_state->refresh();
+            } else if (st == NFLOW_OK && code_http == 401) {
+              g_state->status_msg = "Unauthorized (401): provide valid --api-key to delete prompt.";
+              InvalidateRect(hwnd, nullptr, FALSE);
+            } else {
+              g_state->status_msg = "Failed to delete prompt '" + pname + "' (HTTP " + std::to_string(code_http) + ").";
+              InvalidateRect(hwnd, nullptr, FALSE);
+            }
+          }
+        }
+      } else if (id == ID_BTN_RUN_EVAL) {
+        char emdl[128] = {0}, ein[2048] = {0}, eexp[512] = {0};
+        if (g_state->edit_eval_model) GetWindowTextA(g_state->edit_eval_model, emdl, static_cast<int>(sizeof(emdl) - 1));
+        if (g_state->edit_eval_input) GetWindowTextA(g_state->edit_eval_input, ein, static_cast<int>(sizeof(ein) - 1));
+        if (g_state->edit_eval_expect) GetWindowTextA(g_state->edit_eval_expect, eexp, static_cast<int>(sizeof(eexp) - 1));
+        std::string payload, err;
+        if (!nflow_studio_cli::build_eval_run_json("win-studio", emdl, ein, eexp, &payload, &err)) {
+          g_state->status_msg = err.empty() ? "Invalid eval inputs." : err;
+          InvalidateRect(hwnd, nullptr, FALSE);
+          return 0;
+        }
+        nflow_http_response_t res;
+        std::memset(&res, 0, sizeof(res));
+        nflow_status_t st = nflow_http_request(g_state->host.c_str(), g_state->port, "POST", "/api/evals/run",
+                                               g_state->api_key.empty() ? nullptr : g_state->api_key.c_str(), nullptr,
+                                               "application/json", payload.c_str(), payload.size(), 5000, &res);
+        int code_http = res.status_code;
+        std::string rbody = (st == NFLOW_OK && res.body) ? std::string(res.body, res.body_len) : "";
+        nflow_http_response_free(&res);
+        if (!rbody.empty()) {
+          g_state->set_detail_text("[Quick Eval Result - POST /api/evals/run]\r\n" + State::pretty_json(rbody));
+        }
+        if (st == NFLOW_OK && code_http == 200) {
+          g_state->status_msg = "Eval finished.";
+        } else if (st == NFLOW_OK && code_http == 401) {
+          g_state->status_msg = "Unauthorized (401): provide valid --api-key for /api/evals/run.";
+        } else {
+          g_state->status_msg = "Eval failed (HTTP " + std::to_string(code_http) + ").";
+        }
+        InvalidateRect(hwnd, nullptr, FALSE);
       } else if (id == ID_BTN_COPY_MCP) {
         ui::copy_to_clipboard(hwnd, g_state->mcp_snippet().c_str());
         g_state->status_msg = "Copied VS Code / GitHub Copilot .mcp.json snippet.";

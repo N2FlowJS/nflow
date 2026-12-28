@@ -282,6 +282,127 @@ inline bool build_config_patch_json(
   return true;
 }
 
+inline void append_json_escaped(std::string &out, const char *s) {
+  if (!s) return;
+  for (const unsigned char *p = reinterpret_cast<const unsigned char *>(s); *p != '\0'; ++p) {
+    unsigned char c = *p;
+    switch (c) {
+      case '"': out += "\\\""; break;
+      case '\\': out += "\\\\"; break;
+      case '\b': out += "\\b"; break;
+      case '\f': out += "\\f"; break;
+      case '\n': out += "\\n"; break;
+      case '\r': out += "\\r"; break;
+      case '\t': out += "\\t"; break;
+      default:
+        if (c < 0x20U) {
+          char esc[8];
+          std::snprintf(esc, sizeof(esc), "\\u%04x", static_cast<unsigned int>(c));
+          out += esc;
+        } else {
+          out.push_back(static_cast<char>(c));
+        }
+        break;
+    }
+  }
+}
+
+inline std::string url_encode_segment(const char *s) {
+  static const char HEX[] = "0123456789ABCDEF";
+  std::string out;
+  if (!s) return out;
+  for (const unsigned char *p = reinterpret_cast<const unsigned char *>(s); *p != '\0'; ++p) {
+    unsigned char c = *p;
+    if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
+        (c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.' || c == '~') {
+      out.push_back(static_cast<char>(c));
+    } else {
+      out.push_back('%');
+      out.push_back(HEX[(c >> 4) & 0x0FU]);
+      out.push_back(HEX[c & 0x0FU]);
+    }
+  }
+  return out;
+}
+
+inline bool build_prompt_upsert_json(
+    const char *name,
+    const char *system_prompt,
+    std::string *out_json,
+    std::string *out_err) {
+  if (!out_json) return false;
+  out_json->clear();
+  if (out_err) out_err->clear();
+
+  if (!name || name[0] == '\0') {
+    if (out_err) *out_err = "Prompt name is required";
+    return false;
+  }
+  size_t nlen = 0U;
+  bool has_non_ws = false;
+  for (const unsigned char *p = reinterpret_cast<const unsigned char *>(name); *p != '\0'; ++p) {
+    if (*p < 0x20U || *p == '/') {
+      if (out_err) *out_err = "Invalid character in prompt name";
+      return false;
+    }
+    if (*p != ' ' && *p != '\t') has_non_ws = true;
+    if (++nlen >= 128U) {
+      if (out_err) *out_err = "Prompt name too long (max 127 chars)";
+      return false;
+    }
+  }
+  if (!has_non_ws) {
+    if (out_err) *out_err = "Prompt name cannot be blank";
+    return false;
+  }
+  const char *sys = system_prompt ? system_prompt : "";
+  if (std::strlen(sys) > 16384U) {
+    if (out_err) *out_err = "System prompt exceeds 16384 bytes";
+    return false;
+  }
+  *out_json = "{\"name\":\"";
+  append_json_escaped(*out_json, name);
+  *out_json += "\",\"system\":\"";
+  append_json_escaped(*out_json, sys);
+  *out_json += "\"}";
+  return true;
+}
+
+inline bool build_eval_run_json(
+    const char *case_id,
+    const char *model,
+    const char *input,
+    const char *expected_contains,
+    std::string *out_json,
+    std::string *out_err) {
+  if (!out_json) return false;
+  out_json->clear();
+  if (out_err) out_err->clear();
+
+  if (!input || input[0] == '\0') {
+    if (out_err) *out_err = "Eval input is required";
+    return false;
+  }
+  if (std::strlen(input) > 16384U) {
+    if (out_err) *out_err = "Eval input exceeds 16384 bytes";
+    return false;
+  }
+  const char *cid = (case_id && case_id[0] != '\0') ? case_id : "studio";
+  const char *mdl = (model && model[0] != '\0') ? model : "default";
+  const char *exp = expected_contains ? expected_contains : "";
+
+  *out_json = "{\"case_id\":\"";
+  append_json_escaped(*out_json, cid);
+  *out_json += "\",\"model\":\"";
+  append_json_escaped(*out_json, mdl);
+  *out_json += "\",\"input\":\"";
+  append_json_escaped(*out_json, input);
+  *out_json += "\",\"expected_contains\":\"";
+  append_json_escaped(*out_json, exp);
+  *out_json += "\"}";
+  return true;
+}
+
 }  // namespace nflow_studio_cli
 
 #endif
