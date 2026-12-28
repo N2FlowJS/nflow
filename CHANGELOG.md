@@ -41,6 +41,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`nflow-cli` URL percent-encoding (`apps/nflow_cli.c`)**: Added RFC 3986 `url_encode_component()` for `search-traces <query>` and `reset-circuit <name>` so spaces, `&`, `#`, `+`, and special characters are safely encoded with bounds checking.
 
 ### Testing
+- Expanded `nflow-mcp` offline smoke tests (`tests/test_nflow_mcp.cmake`) with empty/missing validation checks for `nflow_reset_circuit` (`name`), `nflow_search_traces` (`query`), and `nflow_run_eval` (`input`), and expanded `nflow_mcp_live` (`tests/test_nflow_mcp_live.sh`) to verify missing/wrong `--api-key` `unauthorized` rejections for `nflow_reset_circuit`, `nflow_eval_batch`, `nflow_clear_traces`, `nflow_save_prompt`, and `nflow_delete_prompt` (19 auth checks total).
 - Expand C11 regression test coverage in `tests/test_nflow.c` (`test_redact_metrics_and_budget_guardrail`) for:
   - PII/secret redaction edge cases (`nflow_redact_pii`: `NULL`/empty/zero-capacity guards, clean passthrough, `AIza`/`ghp_`/`sk-` keys, `Bearer [REDACTED]`, tagged subdomain emails, and hyphenated/spaced phone and card numbers).
   - Full Prometheus `/metrics` exposition format (semantic cache hits, cache misses, upstream errors, token counters, cost counter, latency gauges, and cache entry count).

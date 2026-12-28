@@ -134,11 +134,16 @@ UNAUTH_OUT="$(printf '%s\n' \
   '{"jsonrpc":"2.0","id":101,"method":"tools/call","params":{"name":"nflow_add_provider","arguments":{"name":"unauth_gw","url":"http://127.0.0.1:19999/v1"}}}' \
   '{"jsonrpc":"2.0","id":102,"method":"tools/call","params":{"name":"nflow_delete_provider","arguments":{"name":"unauth_gw"}}}' \
   "{\"jsonrpc\":\"2.0\",\"id\":103,\"method\":\"tools/call\",\"params\":{\"name\":\"nflow_save_providers\",\"arguments\":{\"path\":\"$TMP_DIR/unauth_providers.conf\"}}}" \
+  '{"jsonrpc":"2.0","id":108,"method":"tools/call","params":{"name":"nflow_reset_circuit","arguments":{"name":"unauth_gw"}}}' \
+  '{"jsonrpc":"2.0","id":109,"method":"tools/call","params":{"name":"nflow_eval_batch","arguments":{"cases":[{"case_id":"u1","model":"default","input":"hi","expected_contains":"ok"}]}}}' \
+  '{"jsonrpc":"2.0","id":110,"method":"tools/call","params":{"name":"nflow_clear_traces","arguments":{}}}' \
+  '{"jsonrpc":"2.0","id":111,"method":"tools/call","params":{"name":"nflow_save_prompt","arguments":{"name":"unauth_prompt","system":"Be concise"}}}' \
+  '{"jsonrpc":"2.0","id":112,"method":"tools/call","params":{"name":"nflow_delete_prompt","arguments":{"name":"unauth_prompt"}}}' \
   | "$MCP_BIN" --url "http://127.0.0.1:$PORT_AUTH/")"
 UNAUTH_ERR_COUNT="$(printf '%s\n' "$UNAUTH_OUT" | grep -c '"isError":true' || true)"
 UNAUTH_MSG_COUNT="$(printf '%s\n' "$UNAUTH_OUT" | grep -c 'unauthorized' || true)"
-if [[ "$UNAUTH_ERR_COUNT" -ne 5 || "$UNAUTH_MSG_COUNT" -ne 5 ]]; then
-  echo "Expected 5 missing --api-key unauthorized rejections, got err=$UNAUTH_ERR_COUNT msg=$UNAUTH_MSG_COUNT: $UNAUTH_OUT" >&2
+if [[ "$UNAUTH_ERR_COUNT" -ne 10 || "$UNAUTH_MSG_COUNT" -ne 10 ]]; then
+  echo "Expected 10 missing --api-key unauthorized rejections, got err=$UNAUTH_ERR_COUNT msg=$UNAUTH_MSG_COUNT: $UNAUTH_OUT" >&2
   exit 1
 fi
 
@@ -147,12 +152,17 @@ WRONG_KEY_OUT="$(printf '%s\n' \
   '{"jsonrpc":"2.0","id":105,"method":"tools/call","params":{"name":"nflow_add_provider","arguments":{"name":"wrong_gw","url":"http://127.0.0.1:19999/v1"}}}' \
   '{"jsonrpc":"2.0","id":106,"method":"tools/call","params":{"name":"nflow_delete_provider","arguments":{"name":"wrong_gw"}}}' \
   "{\"jsonrpc\":\"2.0\",\"id\":107,\"method\":\"tools/call\",\"params\":{\"name\":\"nflow_save_providers\",\"arguments\":{\"path\":\"$TMP_DIR/wrong_providers.conf\"}}}" \
+  '{"jsonrpc":"2.0","id":113,"method":"tools/call","params":{"name":"nflow_reset_circuit","arguments":{"name":"wrong_gw"}}}' \
+  '{"jsonrpc":"2.0","id":114,"method":"tools/call","params":{"name":"nflow_eval_batch","arguments":{"cases":[{"case_id":"w1","model":"default","input":"hi","expected_contains":"ok"}]}}}' \
+  '{"jsonrpc":"2.0","id":115,"method":"tools/call","params":{"name":"nflow_clear_traces","arguments":{}}}' \
+  '{"jsonrpc":"2.0","id":116,"method":"tools/call","params":{"name":"nflow_save_prompt","arguments":{"name":"wrong_prompt","system":"Be concise"}}}' \
+  '{"jsonrpc":"2.0","id":117,"method":"tools/call","params":{"name":"nflow_delete_prompt","arguments":{"name":"wrong_prompt"}}}' \
   | "$MCP_BIN" --url "http://127.0.0.1:$PORT_AUTH/" --api-key "wrong-secret")"
 WRONG_ERR_COUNT="$(printf '%s\n' "$WRONG_KEY_OUT" | grep -c '"isError":true' || true)"
 WRONG_MSG_COUNT="$(printf '%s\n' "$WRONG_KEY_OUT" | grep -c 'unauthorized' || true)"
-if [[ "$WRONG_ERR_COUNT" -ne 4 || "$WRONG_MSG_COUNT" -ne 4 ]]; then
-  echo "Expected 4 wrong --api-key unauthorized rejections, got err=$WRONG_ERR_COUNT msg=$WRONG_MSG_COUNT: $WRONG_KEY_OUT" >&2
+if [[ "$WRONG_ERR_COUNT" -ne 9 || "$WRONG_MSG_COUNT" -ne 9 ]]; then
+  echo "Expected 9 wrong --api-key unauthorized rejections, got err=$WRONG_ERR_COUNT msg=$WRONG_MSG_COUNT: $WRONG_KEY_OUT" >&2
   exit 1
 fi
 
-echo "nflow-mcp live integration test passed (26/26 calls + 9 error checks + 9 auth checks)"
+echo "nflow-mcp live integration test passed (26/26 calls + 9 error checks + 19 auth checks)"

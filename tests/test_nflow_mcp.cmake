@@ -29,6 +29,12 @@ file(WRITE "${REQ_FILE}"
   "{\"jsonrpc\":\"2.0\",\"id\":10,\"method\":\"tools/call\",\"params\":{\"name\":\"nflow_delete_provider\",\"arguments\":{}}}\n"
   "{\"jsonrpc\":\"2.0\",\"id\":11,\"method\":\"tools/call\",\"params\":{\"name\":\"nflow_eval_batch\",\"arguments\":{}}}\n"
   "{\"jsonrpc\":\"2.0\",\"id\":12,\"method\":\"tools/call\",\"params\":{\"name\":\"nflow_eval_batch\",\"arguments\":{\"cases\":[]}}}\n"
+  "{\"jsonrpc\":\"2.0\",\"id\":13,\"method\":\"tools/call\",\"params\":{\"name\":\"nflow_reset_circuit\",\"arguments\":{\"name\":\"\"}}}\n"
+  "{\"jsonrpc\":\"2.0\",\"id\":14,\"method\":\"tools/call\",\"params\":{\"name\":\"nflow_reset_circuit\",\"arguments\":{}}}\n"
+  "{\"jsonrpc\":\"2.0\",\"id\":15,\"method\":\"tools/call\",\"params\":{\"name\":\"nflow_search_traces\",\"arguments\":{\"query\":\"\"}}}\n"
+  "{\"jsonrpc\":\"2.0\",\"id\":16,\"method\":\"tools/call\",\"params\":{\"name\":\"nflow_search_traces\",\"arguments\":{}}}\n"
+  "{\"jsonrpc\":\"2.0\",\"id\":17,\"method\":\"tools/call\",\"params\":{\"name\":\"nflow_run_eval\",\"arguments\":{\"input\":\"\"}}}\n"
+  "{\"jsonrpc\":\"2.0\",\"id\":18,\"method\":\"tools/call\",\"params\":{\"name\":\"nflow_run_eval\",\"arguments\":{}}}\n"
   "{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"unknown/method\"}\n"
 )
 
@@ -103,6 +109,24 @@ if(NOT MCP_OUT MATCHES "\"id\":11,.*Provide a non-empty cases array or suite_jso
 endif()
 if(NOT MCP_OUT MATCHES "\"id\":12,.*Invalid or empty eval batch payload")
   message(FATAL_ERROR "Missing empty cases array rejection in output:\n${MCP_OUT}")
+endif()
+if(NOT MCP_OUT MATCHES "\"id\":13,.*Invalid or missing provider name")
+  message(FATAL_ERROR "Missing empty nflow_reset_circuit name rejection in output:\n${MCP_OUT}")
+endif()
+if(NOT MCP_OUT MATCHES "\"id\":14,.*Invalid or missing provider name")
+  message(FATAL_ERROR "Missing missing nflow_reset_circuit name rejection in output:\n${MCP_OUT}")
+endif()
+if(NOT MCP_OUT MATCHES "\"id\":15,.*Invalid or missing search query")
+  message(FATAL_ERROR "Missing empty nflow_search_traces query rejection in output:\n${MCP_OUT}")
+endif()
+if(NOT MCP_OUT MATCHES "\"id\":16,.*Invalid or missing search query")
+  message(FATAL_ERROR "Missing missing nflow_search_traces query rejection in output:\n${MCP_OUT}")
+endif()
+if(NOT MCP_OUT MATCHES "\"id\":17,.*Invalid or too-large eval payload")
+  message(FATAL_ERROR "Missing empty nflow_run_eval input rejection in output:\n${MCP_OUT}")
+endif()
+if(NOT MCP_OUT MATCHES "\"id\":18,.*Invalid or too-large eval payload")
+  message(FATAL_ERROR "Missing missing nflow_run_eval input rejection in output:\n${MCP_OUT}")
 endif()
 
 execute_process(COMMAND "${PROG}" --url "http://" RESULT_VARIABLE BAD_URL_RC ERROR_VARIABLE BAD_URL_ERR)
