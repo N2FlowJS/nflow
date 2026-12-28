@@ -12,7 +12,7 @@ foreach(case_args IN ITEMS
     "--port;0"
     "--port"
     "--host"
-    "--upstream;not-a-url"
+    "--port;19124;--upstream;not-a-url"
     "--nbase-url;ftp://bad"
     "--semantic-threshold;1.5"
     "--semantic-threshold;nan"
@@ -28,8 +28,8 @@ foreach(case_args IN ITEMS
     OUTPUT_VARIABLE out
     ERROR_VARIABLE err
   )
-  if(rc EQUAL 0)
-    message(FATAL_ERROR "nflowd unexpectedly accepted (${case_label}): rc=${rc} out=${out} err=${err}")
+  if(NOT rc MATCHES "^[1-9][0-9]*$")
+    message(FATAL_ERROR "nflowd did not fail cleanly (${case_label}): rc=${rc} out=${out} err=${err}")
   endif()
 endforeach()
 

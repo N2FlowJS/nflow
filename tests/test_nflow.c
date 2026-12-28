@@ -1100,6 +1100,16 @@ static void test_parse_http_url_ipv6(void) {
   CHECK(!nflow_parse_http_url("http://[::1]:70000/health", host, sizeof(host), &port, path, sizeof(path)));
   CHECK(!nflow_parse_http_url("http://127.0.0.1:abc/health", host, sizeof(host), &port, path, sizeof(path)));
   CHECK(!nflow_parse_http_url("http://127.0.0.1:/health", host, sizeof(host), &port, path, sizeof(path)));
+  CHECK(!nflow_parse_http_url("not-a-url", host, sizeof(host), &port, path, sizeof(path)));
+  CHECK(!nflow_parse_http_url("127.0.0.1:8787", host, sizeof(host), &port, path, sizeof(path)));
+  CHECK(!nflow_parse_http_url("ftp://127.0.0.1:8787/v1", host, sizeof(host), &port, path, sizeof(path)));
+  CHECK(!nflow_parse_http_url("ftp://example.com/v1", host, sizeof(host), &port, path, sizeof(path)));
+  CHECK(!nflow_parse_http_url("http://user@127.0.0.1:8787/v1", host, sizeof(host), &port, path, sizeof(path)));
+  CHECK(!nflow_parse_http_url("http://::1:8787/v1", host, sizeof(host), &port, path, sizeof(path)));
+  CHECK(!nflow_parse_http_url("http://127.0.0.1?x=1", host, sizeof(host), &port, path, sizeof(path)));
+  CHECK(!nflow_parse_http_url("http://bad host:8787/v1", host, sizeof(host), &port, path, sizeof(path)));
+  char tiny_host[5];
+  CHECK(!nflow_parse_http_url("http://127.0.0.1:8787/health", tiny_host, sizeof(tiny_host), &port, path, sizeof(path)));
 
   char enc[128];
   char dec[128];

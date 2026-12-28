@@ -773,6 +773,8 @@ bool nflow_parse_http_url(
   } else if (strncmp(p, "https://", 8) == 0) {
     p += 8;
     def_port = 443;
+  } else {
+    return false;
   }
   const char *slash = strchr(p, '/');
   size_t hp_len = slash ? (size_t)(slash - p) : strlen(p);
@@ -782,6 +784,12 @@ bool nflow_parse_http_url(
   char hp[200];
   memcpy(hp, p, hp_len);
   hp[hp_len] = '\0';
+  for (size_t i = 0; i < hp_len; ++i) {
+    unsigned char ch = (unsigned char)hp[i];
+    if (ch <= 0x20 || ch >= 0x7f || ch == '?' || ch == '#' || ch == '@') {
+      return false;
+    }
+  }
 
   const char *host_src = hp;
   if (hp[0] == '[') {
@@ -810,6 +818,12 @@ bool nflow_parse_http_url(
     } else {
       *port = def_port;
     }
+    if (strchr(host_src, ':') != NULL) {
+      return false;
+    }
+  }
+  if (host_src[0] == '\0' || strlen(host_src) >= host_cap) {
+    return false;
   }
   strncpy(host, host_src, host_cap - 1);
   host[host_cap - 1] = '\0';
