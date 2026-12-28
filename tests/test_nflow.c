@@ -450,6 +450,19 @@ static void test_control_plane_and_fallback(void) {
         strstr(rc.body, "\"embed_model\":\"emb\\\"1\\\\x\"") != NULL);
   nflow_http_response_free(&rc);
 
+  /* / (Web Dashboard HTML) */
+  nflow_http_response_t rdash;
+  CHECK(nflow_http_request("127.0.0.1", 18801, "GET", "/", NULL, NULL, "text/html", NULL, 0, 2000, &rdash) == NFLOW_OK);
+  CHECK(rdash.status_code == 200 &&
+        strstr(rdash.body, "id='rlIn'") != NULL &&
+        strstr(rdash.body, "id='tmIn'") != NULL &&
+        strstr(rdash.body, "id='bdIn'") != NULL &&
+        strstr(rdash.body, "id='cfgMsg'") != NULL &&
+        strstr(rdash.body, "rate_limit_rps") != NULL &&
+        strstr(rdash.body, "upstream_timeout_ms") != NULL &&
+        strstr(rdash.body, "daily_budget_usd") != NULL);
+  nflow_http_response_free(&rdash);
+
   /* /v1/models */
   nflow_http_response_t rm;
   CHECK(nflow_http_request("127.0.0.1", 18801, "GET", "/v1/models", NULL, NULL, "application/json", NULL, 0, 2000, &rm) == NFLOW_OK);

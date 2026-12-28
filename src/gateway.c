@@ -1319,10 +1319,11 @@ static void handle_dashboard(int fd) {
   size_t l1 = strlen(DASHBOARD_HTML_PART1);
   size_t l2 = strlen(DASHBOARD_HTML_PART2);
   size_t l3 = strlen(DASHBOARD_HTML_PART3);
+  size_t l3b = strlen(DASHBOARD_HTML_PART3B);
   size_t l4 = strlen(DASHBOARD_HTML_PART4);
   size_t l4b = strlen(DASHBOARD_HTML_PART4B);
   size_t l5 = strlen(DASHBOARD_HTML_PART5);
-  size_t total = l1 + l2 + l3 + l4 + l4b + l5;
+  size_t total = l1 + l2 + l3 + l3b + l4 + l4b + l5;
   char *full = (char *)malloc(total + 1);
   if (!full) {
     nflow_http_send_response(fd, 500, "ERR", "text/plain", NULL, "OOM", 3);
@@ -1331,9 +1332,10 @@ static void handle_dashboard(int fd) {
   memcpy(full, DASHBOARD_HTML_PART1, l1);
   memcpy(full + l1, DASHBOARD_HTML_PART2, l2);
   memcpy(full + l1 + l2, DASHBOARD_HTML_PART3, l3);
-  memcpy(full + l1 + l2 + l3, DASHBOARD_HTML_PART4, l4);
-  memcpy(full + l1 + l2 + l3 + l4, DASHBOARD_HTML_PART4B, l4b);
-  memcpy(full + l1 + l2 + l3 + l4 + l4b, DASHBOARD_HTML_PART5, l5);
+  memcpy(full + l1 + l2 + l3, DASHBOARD_HTML_PART3B, l3b);
+  memcpy(full + l1 + l2 + l3 + l3b, DASHBOARD_HTML_PART4, l4);
+  memcpy(full + l1 + l2 + l3 + l3b + l4, DASHBOARD_HTML_PART4B, l4b);
+  memcpy(full + l1 + l2 + l3 + l3b + l4 + l4b, DASHBOARD_HTML_PART5, l5);
   full[total] = '\0';
   nflow_http_send_response(fd, 200, "OK", "text/html; charset=utf-8", NULL, full, total);
   free(full);
