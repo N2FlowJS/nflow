@@ -81,6 +81,8 @@ enum {
   ID_EDIT_TRACE_QUERY = 139,
   ID_BTN_SEARCH_TRACES = 140,
   ID_BTN_EXPORT_TRACES = 141,
+  ID_BTN_RECALL_MEMORY = 142,
+  ID_BTN_NBASE_STATUS = 143,
   ID_TIMER_STATS = 301
 };
 
@@ -139,7 +141,9 @@ struct State {
   HWND btn_save_prov = nullptr;
   HWND edit_trace_query = nullptr;
   HWND btn_search_traces = nullptr;
+  HWND btn_recall_memory = nullptr;
   HWND btn_export_traces = nullptr;
+  HWND btn_nbase_status = nullptr;
   HWND btn_clear_traces = nullptr;
   HWND btn_upd_check = nullptr;
   HWND edit_upd_tag = nullptr;
@@ -634,10 +638,11 @@ inline void layout_controls(HWND hwnd, int w, int h) {
     }
   }
 
-  // Inline Trace Search bar on Traces tab (y=178, h=46)
+  // Inline Trace Search & Memory Recall bar on Traces tab (y=178, h=46)
   {
-    const int tr_btn_w = 124;
-    int tr_q_w = cw - 28 - tr_btn_w - 8;
+    const int tr_btn_w = 114;
+    const int mem_btn_w = 118;
+    int tr_q_w = cw - 28 - tr_btn_w - mem_btn_w - 16;
     if (tr_q_w < 120) tr_q_w = 120;
     if (s->edit_trace_query) {
       ShowWindow(s->edit_trace_query, is_trace ? SW_SHOW : SW_HIDE);
@@ -645,7 +650,11 @@ inline void layout_controls(HWND hwnd, int w, int h) {
     }
     if (s->btn_search_traces) {
       ShowWindow(s->btn_search_traces, is_trace ? SW_SHOW : SW_HIDE);
-      MoveWindow(s->btn_search_traces, 22 + cw - 14 - tr_btn_w, 187, tr_btn_w, 28, TRUE);
+      MoveWindow(s->btn_search_traces, 22 + cw - 14 - mem_btn_w - 8 - tr_btn_w, 187, tr_btn_w, 28, TRUE);
+    }
+    if (s->btn_recall_memory) {
+      ShowWindow(s->btn_recall_memory, is_trace ? SW_SHOW : SW_HIDE);
+      MoveWindow(s->btn_recall_memory, 22 + cw - 14 - mem_btn_w, 187, mem_btn_w, 28, TRUE);
     }
   }
 
@@ -731,14 +740,23 @@ inline void layout_controls(HWND hwnd, int w, int h) {
       }
     }
     if (s->btn_clear_traces) {
-      const int btn_total = list_w - 28 > 80 ? list_w - 28 : 80;
-      const int half_w = (btn_total - 8) / 2;
+      const int btn_total = list_w - 28 > 140 ? list_w - 28 : 140;
+      const int gap = 6;
+      const int bw = (btn_total - gap * 2) / 3;
+      const int by = card_y + card_h - 42;
+      int bx = 36;
       if (s->btn_export_traces) {
         ShowWindow(s->btn_export_traces, is_trace ? SW_SHOW : SW_HIDE);
-        MoveWindow(s->btn_export_traces, 36, card_y + card_h - 42, half_w, 28, TRUE);
+        MoveWindow(s->btn_export_traces, bx, by, bw, 28, TRUE);
       }
+      bx += bw + gap;
+      if (s->btn_nbase_status) {
+        ShowWindow(s->btn_nbase_status, is_trace ? SW_SHOW : SW_HIDE);
+        MoveWindow(s->btn_nbase_status, bx, by, bw, 28, TRUE);
+      }
+      bx += bw + gap;
       ShowWindow(s->btn_clear_traces, is_trace ? SW_SHOW : SW_HIDE);
-      MoveWindow(s->btn_clear_traces, 36 + half_w + 8, card_y + card_h - 42, btn_total - half_w - 8, 28, TRUE);
+      MoveWindow(s->btn_clear_traces, bx, by, (36 + btn_total) - bx, 28, TRUE);
     }
     if (s->btn_del_prompt) {
       ShowWindow(s->btn_del_prompt, is_prm ? SW_SHOW : SW_HIDE);
@@ -754,6 +772,7 @@ inline void layout_controls(HWND hwnd, int w, int h) {
     if (s->btn_reset_cb) ShowWindow(s->btn_reset_cb, SW_HIDE);
     if (s->btn_del_prov) ShowWindow(s->btn_del_prov, SW_HIDE);
     if (s->btn_export_traces) ShowWindow(s->btn_export_traces, SW_HIDE);
+    if (s->btn_nbase_status) ShowWindow(s->btn_nbase_status, SW_HIDE);
     if (s->btn_clear_traces) ShowWindow(s->btn_clear_traces, SW_HIDE);
     if (s->btn_del_prompt) ShowWindow(s->btn_del_prompt, SW_HIDE);
     const int edit_top = is_cfg ? (card_y + 92) : (card_y + 14);
@@ -1022,12 +1041,16 @@ inline LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
       SendMessageW(s->edit_trace_query, WM_SETFONT, (WPARAM)s->theme.font_mono, TRUE);
       SendMessageW(s->edit_trace_query, 0x00D3 /*EM_SETMARGINS*/, 1 | 2, MAKELPARAM(6, 6));
       SendMessageW(s->edit_trace_query, 0x1501 /*EM_SETCUEBANNER*/, TRUE,
-                   reinterpret_cast<LPARAM>(L"Search persisted traces on nbase (BM25)..."));
-      s->btn_search_traces = ui::make_button(hwnd, hinst, ID_BTN_SEARCH_TRACES, "Search nbase", 0, 0, 124, 28,
+                   reinterpret_cast<LPARAM>(L"Search traces or recall agent memory on nbase..."));
+      s->btn_search_traces = ui::make_button(hwnd, hinst, ID_BTN_SEARCH_TRACES, "Search nbase", 0, 0, 114, 28,
                                              s->theme.font_bold, BS_OWNERDRAW);
-      s->btn_export_traces = ui::make_button(hwnd, hinst, ID_BTN_EXPORT_TRACES, "Export JSONL", 0, 0, 120, 28,
+      s->btn_recall_memory = ui::make_button(hwnd, hinst, ID_BTN_RECALL_MEMORY, "Recall Memory", 0, 0, 118, 28,
                                              s->theme.font_ui, BS_OWNERDRAW);
-      s->btn_clear_traces = ui::make_button(hwnd, hinst, ID_BTN_CLEAR_TRACES, "Clear Traces", 0, 0, 120, 28, s->theme.font_ui, BS_OWNERDRAW);
+      s->btn_export_traces = ui::make_button(hwnd, hinst, ID_BTN_EXPORT_TRACES, "Export JSONL", 0, 0, 100, 28,
+                                             s->theme.font_ui, BS_OWNERDRAW);
+      s->btn_nbase_status = ui::make_button(hwnd, hinst, ID_BTN_NBASE_STATUS, "nbase Status", 0, 0, 100, 28,
+                                            s->theme.font_ui, BS_OWNERDRAW);
+      s->btn_clear_traces = ui::make_button(hwnd, hinst, ID_BTN_CLEAR_TRACES, "Clear Traces", 0, 0, 100, 28, s->theme.font_ui, BS_OWNERDRAW);
 
       s->edit_prov_name = CreateWindowExW(0, L"EDIT", L"",
                                           WS_CHILD | ES_AUTOHSCROLL, 0, 0, 104, 24,
@@ -1542,6 +1565,61 @@ inline LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
           g_state->status_msg = "Unauthorized (401): provide valid --api-key for /api/traces/search.";
         } else {
           g_state->status_msg = "Trace search failed (HTTP " + std::to_string(code_http) + ").";
+        }
+        InvalidateRect(hwnd, nullptr, FALSE);
+      } else if (id == ID_BTN_RECALL_MEMORY) {
+        char qbuf[2052] = {0};
+        if (g_state->edit_trace_query) GetWindowTextA(g_state->edit_trace_query, qbuf, static_cast<int>(sizeof(qbuf) - 1));
+        std::string payload, err;
+        if (!nflow_studio_cli::build_memory_recall_json(qbuf, nullptr, &payload, &err)) {
+          g_state->status_msg = err.empty() ? "Invalid memory recall query." : err;
+          InvalidateRect(hwnd, nullptr, FALSE);
+          return 0;
+        }
+        nflow_http_response_t res;
+        std::memset(&res, 0, sizeof(res));
+        nflow_status_t st = nflow_http_request(g_state->host.c_str(), g_state->port, "POST", "/api/memory/recall",
+                                               g_state->api_key.empty() ? nullptr : g_state->api_key.c_str(), nullptr,
+                                               "application/json", payload.c_str(), payload.size(), 5000, &res);
+        int code_http = res.status_code;
+        std::string rbody = (st == NFLOW_OK && res.body) ? std::string(res.body, res.body_len) : "";
+        nflow_http_response_free(&res);
+        g_state->set_detail_text(rbody.empty() ? "No recalled agent memory."
+                                               : ("[Agent Memory Recall - POST /api/memory/recall]\r\n" + State::pretty_json(rbody)));
+        if (st == NFLOW_OK && code_http == 200) {
+          g_state->status_msg = std::string("Recalled agent memory on nbase: ") + qbuf;
+        } else if (st == NFLOW_OK && code_http == 401) {
+          g_state->status_msg = "Unauthorized (401): provide valid --api-key for /api/memory/recall.";
+        } else if (st == NFLOW_OK && code_http == 502) {
+          g_state->status_msg = "nbase unreachable for /api/memory/recall (HTTP 502).";
+        } else {
+          g_state->status_msg = "Memory recall failed (HTTP " + std::to_string(code_http) + ").";
+        }
+        InvalidateRect(hwnd, nullptr, FALSE);
+      } else if (id == ID_BTN_NBASE_STATUS) {
+        nflow_http_response_t res;
+        std::memset(&res, 0, sizeof(res));
+        nflow_status_t st = nflow_http_request(g_state->host.c_str(), g_state->port, "GET", "/api/nbase/status",
+                                               g_state->api_key.empty() ? nullptr : g_state->api_key.c_str(), nullptr,
+                                               "application/json", nullptr, 0, 3000, &res);
+        int code_http = res.status_code;
+        std::string rbody = (st == NFLOW_OK && res.body) ? std::string(res.body, res.body_len) : "";
+        nflow_http_response_free(&res);
+        g_state->set_detail_text(rbody.empty() ? "No response from /api/nbase/status."
+                                               : ("[nbase Status - GET /api/nbase/status]\r\n" + State::pretty_json(rbody)));
+        if (st == NFLOW_OK && code_http == 200) {
+          bool reachable = false;
+          char nbh[128] = {0};
+          int64_t nbp = 0;
+          nflow_json_get_bool(rbody.c_str(), "reachable", &reachable);
+          nflow_json_get_string(rbody.c_str(), "host", nbh, sizeof(nbh));
+          nflow_json_get_i64(rbody.c_str(), "port", &nbp);
+          g_state->status_msg = std::string("nbase semantic backend ") + (reachable ? "ONLINE" : "OFFLINE") +
+                                (nbh[0] ? (std::string(" (") + nbh + ":" + std::to_string(nbp) + ")") : "");
+        } else if (st == NFLOW_OK && code_http == 401) {
+          g_state->status_msg = "Unauthorized (401): provide valid --api-key for /api/nbase/status.";
+        } else {
+          g_state->status_msg = "nbase status probe failed (HTTP " + std::to_string(code_http) + ").";
         }
         InvalidateRect(hwnd, nullptr, FALSE);
       } else if (id == ID_BTN_EXPORT_TRACES) {

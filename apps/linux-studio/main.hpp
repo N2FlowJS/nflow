@@ -576,6 +576,52 @@ inline void on_export_traces_nbase(GtkButton *, gpointer data) {
                             : ("Export traces failed (HTTP " + std::to_string(code) + ")."));
 }
 
+inline void on_recall_memory_nbase(GtkButton *, gpointer data) {
+  State *s = static_cast<State *>(data);
+  const char *q = gtk_entry_get_text(GTK_ENTRY(s->trace_query));
+  std::string body, err;
+  if (!nflow_studio_cli::build_memory_recall_json(q, nullptr, &body, &err)) {
+    s->set_status(err.empty() ? "Invalid memory recall query." : err);
+    return;
+  }
+  int code = 0;
+  std::string res = s->http_call("POST", "/api/memory/recall", body, &code);
+  set_text_view(s->trace_view, res.empty() ? "No recalled agent memory." : pretty_json(res));
+  if (code == 401) {
+    s->set_status("Unauthorized (check --api-key) recalling agent memory.");
+    return;
+  }
+  if (code == 502) {
+    s->set_status("nbase unreachable for /api/memory/recall (HTTP 502).");
+    return;
+  }
+  s->set_status(code == 200 ? (std::string("Recalled agent memory on nbase: ") + q)
+                            : ("Memory recall failed (HTTP " + std::to_string(code) + ")."));
+}
+
+inline void on_nbase_status(GtkButton *, gpointer data) {
+  State *s = static_cast<State *>(data);
+  int code = 0;
+  std::string res = s->http_call("GET", "/api/nbase/status", "", &code);
+  set_text_view(s->trace_view, res.empty() ? "No response from /api/nbase/status." : pretty_json(res));
+  if (code == 401) {
+    s->set_status("Unauthorized (check --api-key) probing /api/nbase/status.");
+    return;
+  }
+  if (code != 200) {
+    s->set_status("nbase status probe failed (HTTP " + std::to_string(code) + ").");
+    return;
+  }
+  bool reachable = false;
+  char nbh[128] = {0};
+  int64_t nbp = 0;
+  nflow_json_get_bool(res.c_str(), "reachable", &reachable);
+  nflow_json_get_string(res.c_str(), "host", nbh, sizeof(nbh));
+  nflow_json_get_i64(res.c_str(), "port", &nbp);
+  s->set_status(std::string("nbase semantic backend ") + (reachable ? "ONLINE" : "OFFLINE") +
+                (nbh[0] ? (std::string(" (") + nbh + ":" + std::to_string(nbp) + ")") : ""));
+}
+
 inline void on_clear_cache(GtkButton *, gpointer data) {
   State *s = static_cast<State *>(data);
   int code = 0;
@@ -948,16 +994,22 @@ inline int run_studio(int argc, char **argv) {
   gtk_container_set_border_width(GTK_CONTAINER(t_tr), 14);
   GtkWidget *qrow = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
   s.trace_query = gtk_entry_new();
-  gtk_entry_set_placeholder_text(GTK_ENTRY(s.trace_query), "Search persisted traces on nbase (BM25)...");
+  gtk_entry_set_placeholder_text(GTK_ENTRY(s.trace_query), "Search traces or recall agent memory on nbase...");
   GtkWidget *qbtn = gtk_button_new_with_label("Search nbase");
   ui::add_class(qbtn, "nb-btn-primary");
   g_signal_connect(qbtn, "clicked", G_CALLBACK(on_search_traces_nbase), &s);
+  GtkWidget *mem_btn = gtk_button_new_with_label("Recall Memory");
+  g_signal_connect(mem_btn, "clicked", G_CALLBACK(on_recall_memory_nbase), &s);
+  GtkWidget *nb_btn = gtk_button_new_with_label("nbase Status");
+  g_signal_connect(nb_btn, "clicked", G_CALLBACK(on_nbase_status), &s);
   GtkWidget *tr_exp = gtk_button_new_with_label("Export JSONL");
   g_signal_connect(tr_exp, "clicked", G_CALLBACK(on_export_traces_nbase), &s);
   GtkWidget *tr_clr = gtk_button_new_with_label("Clear Traces");
   g_signal_connect(tr_clr, "clicked", G_CALLBACK(on_clear_traces), &s);
   gtk_box_pack_start(GTK_BOX(qrow), s.trace_query, TRUE, TRUE, 0);
   gtk_box_pack_start(GTK_BOX(qrow), qbtn, FALSE, FALSE, 0);
+  gtk_box_pack_start(GTK_BOX(qrow), mem_btn, FALSE, FALSE, 0);
+  gtk_box_pack_start(GTK_BOX(qrow), nb_btn, FALSE, FALSE, 0);
   gtk_box_pack_start(GTK_BOX(qrow), tr_exp, FALSE, FALSE, 0);
   gtk_box_pack_start(GTK_BOX(qrow), tr_clr, FALSE, FALSE, 0);
   gtk_box_pack_start(GTK_BOX(t_tr), qrow, FALSE, FALSE, 0);

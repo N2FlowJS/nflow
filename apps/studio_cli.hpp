@@ -568,6 +568,53 @@ inline bool build_providers_save_json(
   return true;
 }
 
+inline bool build_memory_recall_json(
+    const char *query,
+    const char *k_str,
+    std::string *out_json,
+    std::string *out_err) {
+  if (!out_json) return false;
+  out_json->clear();
+  if (out_err) out_err->clear();
+
+  if (!query || query[0] == '\0') {
+    if (out_err) *out_err = "Memory recall query is empty";
+    return false;
+  }
+  size_t len = 0U;
+  bool has_non_ws = false;
+  for (const unsigned char *p = reinterpret_cast<const unsigned char *>(query); *p != '\0'; ++p) {
+    if (*p < 0x20U) {
+      if (out_err) *out_err = "Invalid control character in memory recall query";
+      return false;
+    }
+    if (*p != ' ' && *p != '\t') has_non_ws = true;
+    if (++len >= 2048U) {
+      if (out_err) *out_err = "Memory recall query too long (max 2047 chars)";
+      return false;
+    }
+  }
+  if (!has_non_ws) {
+    if (out_err) *out_err = "Memory recall query cannot be blank";
+    return false;
+  }
+
+  uint32_t k = 5U;
+  if (k_str && k_str[0] != '\0') {
+    if (!parse_u32_range(k_str, 1U, 50U, &k)) {
+      if (out_err) *out_err = "Invalid recall k (expected 1..50)";
+      return false;
+    }
+  }
+
+  *out_json = "{\"query\":\"";
+  append_json_escaped(*out_json, query);
+  *out_json += "\",\"k\":";
+  *out_json += std::to_string(k);
+  *out_json += "}";
+  return true;
+}
+
 }  // namespace nflow_studio_cli
 
 #endif

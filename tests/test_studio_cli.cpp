@@ -197,6 +197,25 @@ static void test_provider_and_path_builders() {
   CHECK(!build_providers_save_json("bad\npath", &body, &err) && !err.empty());
   std::string long_path(256U, 'a');
   CHECK(!build_providers_save_json(long_path.c_str(), &body, &err) && !err.empty());
+
+  /* Memory recall payload builder */
+  using nflow_studio_cli::build_memory_recall_json;
+  CHECK(build_memory_recall_json("deploy \"staging\"\\notes", nullptr, &body, &err) && err.empty());
+  CHECK(body == "{\"query\":\"deploy \\\"staging\\\"\\\\notes\",\"k\":5}");
+  CHECK(build_memory_recall_json("latency spike", "1", &body, &err) &&
+        body == "{\"query\":\"latency spike\",\"k\":1}" && err.empty());
+  CHECK(build_memory_recall_json("latency spike", " 50 ", &body, &err) &&
+        body == "{\"query\":\"latency spike\",\"k\":50}" && err.empty());
+
+  CHECK(!build_memory_recall_json("", nullptr, &body, &err) && !err.empty());
+  CHECK(!build_memory_recall_json("   \t ", nullptr, &body, &err) && !err.empty());
+  CHECK(!build_memory_recall_json("bad\nquery", nullptr, &body, &err) && !err.empty());
+  CHECK(!build_memory_recall_json("bad\x01query", nullptr, &body, &err) && !err.empty());
+  std::string long_mem(2048U, 'm');
+  CHECK(!build_memory_recall_json(long_mem.c_str(), nullptr, &body, &err) && !err.empty());
+  CHECK(!build_memory_recall_json("valid", "0", &body, &err) && !err.empty());
+  CHECK(!build_memory_recall_json("valid", "51", &body, &err) && !err.empty());
+  CHECK(!build_memory_recall_json("valid", "abc", &body, &err) && !err.empty());
 }
 
 int main() {
