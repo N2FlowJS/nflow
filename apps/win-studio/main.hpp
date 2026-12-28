@@ -1325,41 +1325,36 @@ inline LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
           InvalidateRect(hwnd, nullptr, FALSE);
         }
       } else if (id == ID_BTN_ADD_PROV) {
-        char pname[64] = {0}, pprefix[64] = {0}, purl[256] = {0}, pkey[256] = {0};
-        if (g_state->edit_prov_name) GetWindowTextA(g_state->edit_prov_name, pname, sizeof(pname) - 1);
-        if (g_state->edit_prov_prefix) GetWindowTextA(g_state->edit_prov_prefix, pprefix, sizeof(pprefix) - 1);
-        if (g_state->edit_prov_url) GetWindowTextA(g_state->edit_prov_url, purl, sizeof(purl) - 1);
-        if (g_state->edit_prov_key) GetWindowTextA(g_state->edit_prov_key, pkey, sizeof(pkey) - 1);
-        if (!pname[0] || !purl[0]) {
-          g_state->status_msg = "Provider name and URL are required.";
+        char pname[80] = {0}, pprefix[80] = {0}, purl[320] = {0}, pkey[320] = {0};
+        if (g_state->edit_prov_name) GetWindowTextA(g_state->edit_prov_name, pname, static_cast<int>(sizeof(pname) - 1));
+        if (g_state->edit_prov_prefix) GetWindowTextA(g_state->edit_prov_prefix, pprefix, static_cast<int>(sizeof(pprefix) - 1));
+        if (g_state->edit_prov_url) GetWindowTextA(g_state->edit_prov_url, purl, static_cast<int>(sizeof(purl) - 1));
+        if (g_state->edit_prov_key) GetWindowTextA(g_state->edit_prov_key, pkey, static_cast<int>(sizeof(pkey) - 1));
+        std::string payload, err;
+        const char *eff_prefix = pprefix[0] ? pprefix : "*";
+        if (!nflow_studio_cli::build_provider_upsert_json(pname, eff_prefix, purl, pkey, &payload, &err)) {
+          g_state->status_msg = err.empty() ? "Invalid provider inputs." : err;
           InvalidateRect(hwnd, nullptr, FALSE);
           return 0;
         }
-        char ename[128] = {0}, epref[128] = {0}, eurl[512] = {0}, ekey[512] = {0};
-        nflow_json_escape(pname, ename, sizeof(ename));
-        nflow_json_escape(pprefix[0] ? pprefix : "*", epref, sizeof(epref));
-        nflow_json_escape(purl, eurl, sizeof(eurl));
-        nflow_json_escape(pkey, ekey, sizeof(ekey));
-        char body[1408];
-        int blen = std::snprintf(
-            body, sizeof(body),
-            "{\"name\":\"%s\",\"model_prefix\":\"%s\",\"url\":\"%s\",\"api_key\":\"%s\"}",
-            ename, epref, eurl, ekey);
         nflow_http_response_t res;
         std::memset(&res, 0, sizeof(res));
         nflow_status_t st = nflow_http_request(g_state->host.c_str(), g_state->port, "POST", "/api/providers",
                                                g_state->api_key.empty() ? nullptr : g_state->api_key.c_str(), nullptr,
-                                               "application/json", body, static_cast<size_t>(blen),
+                                               "application/json", payload.c_str(), payload.size(),
                                                3000, &res);
-        bool ok = (st == NFLOW_OK && (res.status_code == 200 || res.status_code == 201));
+        int code_http = res.status_code;
         nflow_http_response_free(&res);
-        if (ok) {
+        if (st == NFLOW_OK && (code_http == 200 || code_http == 201)) {
           if (g_state->edit_prov_name) SetWindowTextA(g_state->edit_prov_name, "");
           if (g_state->edit_prov_key) SetWindowTextA(g_state->edit_prov_key, "");
           g_state->status_msg = std::string("Added provider '") + pname + "'.";
           g_state->refresh();
+        } else if (st == NFLOW_OK && code_http == 401) {
+          g_state->status_msg = "Unauthorized (401): provide valid --api-key for /api/providers.";
+          InvalidateRect(hwnd, nullptr, FALSE);
         } else {
-          g_state->status_msg = std::string("Failed to add provider '") + pname + "' (check URL / limit).";
+          g_state->status_msg = std::string("Failed to add provider '") + pname + "' (HTTP " + std::to_string(code_http) + ").";
           InvalidateRect(hwnd, nullptr, FALSE);
         }
       } else if (id == ID_BTN_DEL_PROV) {
@@ -1367,18 +1362,24 @@ inline LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         if (sel >= 0 && static_cast<size_t>(sel) < g_state->current_items.size()) {
           std::string pname = State::extract_str(g_state->current_items[static_cast<size_t>(sel)].detail, "name");
           if (!pname.empty()) {
-            std::string path = "/api/providers/" + pname;
+            std::string path = nflow_studio_cli::build_provider_action_path(pname.c_str(), nullptr);
             nflow_http_response_t res;
             std::memset(&res, 0, sizeof(res));
             nflow_status_t st = nflow_http_request(g_state->host.c_str(), g_state->port, "DELETE", path.c_str(),
                                                    g_state->api_key.empty() ? nullptr : g_state->api_key.c_str(), nullptr,
                                                    "application/json", nullptr, 0, 3000, &res);
-            bool ok = (st == NFLOW_OK && res.status_code >= 200 && res.status_code < 300);
+            int code_http = res.status_code;
             nflow_http_response_free(&res);
-            g_state->status_msg = ok ? ("Deleted provider '" + pname + "'.")
-                                     : ("Failed to delete provider '" + pname + "'.");
-            if (ok) g_state->refresh();
-            else InvalidateRect(hwnd, nullptr, FALSE);
+            if (st == NFLOW_OK && code_http >= 200 && code_http < 300) {
+              g_state->status_msg = "Deleted provider '" + pname + "'.";
+              g_state->refresh();
+            } else if (st == NFLOW_OK && code_http == 401) {
+              g_state->status_msg = "Unauthorized (401): provide valid --api-key to delete provider.";
+              InvalidateRect(hwnd, nullptr, FALSE);
+            } else {
+              g_state->status_msg = "Failed to delete provider '" + pname + "' (HTTP " + std::to_string(code_http) + ").";
+              InvalidateRect(hwnd, nullptr, FALSE);
+            }
           }
         }
       } else if (id == ID_BTN_RESET_CB) {
@@ -1386,26 +1387,44 @@ inline LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         if (sel >= 0 && static_cast<size_t>(sel) < g_state->current_items.size()) {
           std::string pname = State::extract_str(g_state->current_items[static_cast<size_t>(sel)].detail, "name");
           if (!pname.empty()) {
-            std::string path = "/api/providers/" + pname + "/reset-circuit";
+            std::string path = nflow_studio_cli::build_provider_action_path(pname.c_str(), "/reset-circuit");
             nflow_http_response_t res;
             std::memset(&res, 0, sizeof(res));
-            (void)nflow_http_request(g_state->host.c_str(), g_state->port, "POST", path.c_str(),
-                                     g_state->api_key.empty() ? nullptr : g_state->api_key.c_str(), nullptr,
-                                     "application/json", "{}", 2, 3000, &res);
+            nflow_status_t st = nflow_http_request(g_state->host.c_str(), g_state->port, "POST", path.c_str(),
+                                                   g_state->api_key.empty() ? nullptr : g_state->api_key.c_str(), nullptr,
+                                                   "application/json", "{}", 2, 3000, &res);
+            int code_http = res.status_code;
             nflow_http_response_free(&res);
-            g_state->status_msg = "Reset circuit breaker for " + pname;
-            g_state->refresh();
+            if (st == NFLOW_OK && code_http == 200) {
+              g_state->status_msg = "Reset circuit breaker for " + pname;
+              g_state->refresh();
+            } else if (st == NFLOW_OK && code_http == 401) {
+              g_state->status_msg = "Unauthorized (401): provide valid --api-key to reset circuit.";
+              InvalidateRect(hwnd, nullptr, FALSE);
+            } else {
+              g_state->status_msg = "Reset circuit failed (HTTP " + std::to_string(code_http) + ").";
+              InvalidateRect(hwnd, nullptr, FALSE);
+            }
           }
         }
       } else if (id == ID_BTN_CLEAR_TRACES) {
         nflow_http_response_t res;
         std::memset(&res, 0, sizeof(res));
-        (void)nflow_http_request(g_state->host.c_str(), g_state->port, "POST", "/api/traces/clear",
-                                 g_state->api_key.empty() ? nullptr : g_state->api_key.c_str(), nullptr,
-                                 "application/json", "{}", 2, 3000, &res);
+        nflow_status_t st = nflow_http_request(g_state->host.c_str(), g_state->port, "POST", "/api/traces/clear",
+                                               g_state->api_key.empty() ? nullptr : g_state->api_key.c_str(), nullptr,
+                                               "application/json", "{}", 2, 3000, &res);
+        int code_http = res.status_code;
         nflow_http_response_free(&res);
-        g_state->status_msg = "Cleared gateway traces.";
-        g_state->refresh();
+        if (st == NFLOW_OK && code_http == 200) {
+          g_state->status_msg = "Cleared gateway traces.";
+          g_state->refresh();
+        } else if (st == NFLOW_OK && code_http == 401) {
+          g_state->status_msg = "Unauthorized (401): provide valid --api-key for /api/traces/clear.";
+          InvalidateRect(hwnd, nullptr, FALSE);
+        } else {
+          g_state->status_msg = "Failed to clear traces (HTTP " + std::to_string(code_http) + ").";
+          InvalidateRect(hwnd, nullptr, FALSE);
+        }
       } else if (id == ID_BTN_SAVE_PROMPT) {
         char pname[160] = {0}, psys[4096] = {0};
         if (g_state->edit_prompt_name) GetWindowTextA(g_state->edit_prompt_name, pname, static_cast<int>(sizeof(pname) - 1));
@@ -1499,11 +1518,21 @@ inline LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
       } else if (id == ID_BTN_CLEAR_CACHE) {
         nflow_http_response_t res;
         std::memset(&res, 0, sizeof(res));
-        (void)nflow_http_request(g_state->host.c_str(), g_state->port, "POST", "/api/cache/clear",
-                                 g_state->api_key.empty() ? nullptr : g_state->api_key.c_str(), nullptr,
-                                 "application/json", "{}", 2, 3000, &res);
+        nflow_status_t st = nflow_http_request(g_state->host.c_str(), g_state->port, "POST", "/api/cache/clear",
+                                               g_state->api_key.empty() ? nullptr : g_state->api_key.c_str(), nullptr,
+                                               "application/json", "{}", 2, 3000, &res);
+        int code_http = res.status_code;
         nflow_http_response_free(&res);
-        g_state->refresh();
+        if (st == NFLOW_OK && code_http == 200) {
+          g_state->status_msg = "Cleared exact cache.";
+          g_state->refresh();
+        } else if (st == NFLOW_OK && code_http == 401) {
+          g_state->status_msg = "Unauthorized (401): provide valid --api-key for /api/cache/clear.";
+          InvalidateRect(hwnd, nullptr, FALSE);
+        } else {
+          g_state->status_msg = "Failed to clear cache (HTTP " + std::to_string(code_http) + ").";
+          InvalidateRect(hwnd, nullptr, FALSE);
+        }
       } else if (id == ID_BTN_CHECK_UPDATE || id == ID_BTN_UPD_CHECK) {
         if (g_state->active_tab != 0) switch_tab(0);
         if (g_state->upd_busy) return 0;

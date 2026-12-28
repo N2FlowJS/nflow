@@ -403,6 +403,103 @@ inline bool build_eval_run_json(
   return true;
 }
 
+inline bool build_provider_upsert_json(
+    const char *name,
+    const char *model_prefix,
+    const char *url,
+    const char *api_key,
+    std::string *out_json,
+    std::string *out_err) {
+  if (!out_json) return false;
+  out_json->clear();
+  if (out_err) out_err->clear();
+
+  if (!name || name[0] == '\0') {
+    if (out_err) *out_err = "Provider name is required";
+    return false;
+  }
+  size_t nlen = 0U;
+  bool has_non_ws = false;
+  for (const unsigned char *p = reinterpret_cast<const unsigned char *>(name); *p != '\0'; ++p) {
+    if (*p < 0x20U || *p == '/') {
+      if (out_err) *out_err = "Invalid character in provider name";
+      return false;
+    }
+    if (*p != ' ' && *p != '\t') has_non_ws = true;
+    if (++nlen >= 64U) {
+      if (out_err) *out_err = "Provider name too long (max 63 chars)";
+      return false;
+    }
+  }
+  if (!has_non_ws) {
+    if (out_err) *out_err = "Provider name cannot be blank";
+    return false;
+  }
+
+  const char *pref = model_prefix ? model_prefix : "";
+  size_t plen = 0U;
+  for (const unsigned char *p = reinterpret_cast<const unsigned char *>(pref); *p != '\0'; ++p) {
+    if (*p < 0x20U) {
+      if (out_err) *out_err = "Invalid character in model_prefix";
+      return false;
+    }
+    if (++plen >= 64U) {
+      if (out_err) *out_err = "model_prefix too long (max 63 chars)";
+      return false;
+    }
+  }
+
+  if (!url || url[0] == '\0') {
+    if (out_err) *out_err = "Provider URL is required";
+    return false;
+  }
+  if (std::strlen(url) >= 256U) {
+    if (out_err) *out_err = "Provider URL too long (max 255 chars)";
+    return false;
+  }
+  char h[128] = {0};
+  uint16_t port = 0U;
+  char bpath[64] = {0};
+  if (!nflow_parse_http_url(url, h, sizeof(h), &port, bpath, sizeof(bpath)) || h[0] == '\0') {
+    if (out_err) *out_err = "Invalid Provider URL (expected http(s)://host[:port][/path])";
+    return false;
+  }
+
+  const char *key = api_key ? api_key : "";
+  size_t klen = 0U;
+  for (const unsigned char *p = reinterpret_cast<const unsigned char *>(key); *p != '\0'; ++p) {
+    if (*p < 0x20U) {
+      if (out_err) *out_err = "Invalid character in provider api_key";
+      return false;
+    }
+    if (++klen >= 256U) {
+      if (out_err) *out_err = "Provider api_key too long (max 255 chars)";
+      return false;
+    }
+  }
+
+  *out_json = "{\"name\":\"";
+  append_json_escaped(*out_json, name);
+  *out_json += "\",\"model_prefix\":\"";
+  append_json_escaped(*out_json, pref);
+  *out_json += "\",\"url\":\"";
+  append_json_escaped(*out_json, url);
+  *out_json += "\",\"api_key\":\"";
+  append_json_escaped(*out_json, key);
+  *out_json += "\"}";
+  return true;
+}
+
+inline std::string build_provider_action_path(const char *name, const char *suffix) {
+  std::string path = "/api/providers/" + url_encode_segment(name);
+  if (suffix && suffix[0] != '\0') path += suffix;
+  return path;
+}
+
+inline std::string build_trace_search_path(const char *query) {
+  return "/api/traces/search?q=" + url_encode_segment(query);
+}
+
 }  // namespace nflow_studio_cli
 
 #endif

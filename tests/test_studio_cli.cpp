@@ -134,11 +134,56 @@ static void test_prompt_and_eval_builders() {
   CHECK(url_encode_segment("rag qa/1") == "rag%20qa%2F1");
 }
 
+static void test_provider_and_path_builders() {
+  using nflow_studio_cli::build_provider_action_path;
+  using nflow_studio_cli::build_provider_upsert_json;
+  using nflow_studio_cli::build_trace_search_path;
+
+  std::string body, err;
+  CHECK(build_provider_upsert_json(
+      "openai-main", "gpt-", "https://api.openai.com/v1", "sk-\"secret\"\\1", &body, &err));
+  CHECK(err.empty());
+  CHECK(body ==
+        "{\"name\":\"openai-main\",\"model_prefix\":\"gpt-\",\"url\":\"https://api.openai.com/v1\","
+        "\"api_key\":\"sk-\\\"secret\\\"\\\\1\"}");
+
+  /* Optional prefix and api_key */
+  CHECK(build_provider_upsert_json("local", nullptr, "http://[::1]:11434/v1", nullptr, &body, &err));
+  CHECK(body ==
+        "{\"name\":\"local\",\"model_prefix\":\"\",\"url\":\"http://[::1]:11434/v1\",\"api_key\":\"\"}");
+
+  /* Name validation */
+  CHECK(!build_provider_upsert_json("", "*", "http://127.0.0.1:11434/v1", "", &body, &err) && !err.empty());
+  CHECK(!build_provider_upsert_json("   ", "*", "http://127.0.0.1:11434/v1", "", &body, &err) && !err.empty());
+  CHECK(!build_provider_upsert_json("bad/name", "*", "http://127.0.0.1:11434/v1", "", &body, &err) && !err.empty());
+  CHECK(!build_provider_upsert_json("bad\nname", "*", "http://127.0.0.1:11434/v1", "", &body, &err) && !err.empty());
+  std::string long_name(64U, 'p');
+  CHECK(!build_provider_upsert_json(long_name.c_str(), "*", "http://127.0.0.1:11434/v1", "", &body, &err) && !err.empty());
+
+  /* Prefix / URL / key validation */
+  std::string long_prefix(64U, 'x');
+  CHECK(!build_provider_upsert_json("p1", long_prefix.c_str(), "http://127.0.0.1:11434/v1", "", &body, &err) && !err.empty());
+  CHECK(!build_provider_upsert_json("p1", "*", "", "", &body, &err) && !err.empty());
+  CHECK(!build_provider_upsert_json("p1", "*", "not-a-url", "", &body, &err) && !err.empty());
+  CHECK(!build_provider_upsert_json("p1", "*", "ftp://127.0.0.1/v1", "", &body, &err) && !err.empty());
+  CHECK(!build_provider_upsert_json("p1", "*", "http://127.0.0.1:70000/v1", "", &body, &err) && !err.empty());
+  std::string long_url = "http://127.0.0.1:11434/" + std::string(240U, 'a');
+  CHECK(!build_provider_upsert_json("p1", "*", long_url.c_str(), "", &body, &err) && !err.empty());
+  std::string long_key(256U, 'k');
+  CHECK(!build_provider_upsert_json("p1", "*", "http://127.0.0.1:11434/v1", long_key.c_str(), &body, &err) && !err.empty());
+
+  /* Shared URL-encoded path builders */
+  CHECK(build_provider_action_path("edge node #1", nullptr) == "/api/providers/edge%20node%20%231");
+  CHECK(build_provider_action_path("edge node/1", "/reset-circuit") == "/api/providers/edge%20node%2F1/reset-circuit");
+  CHECK(build_trace_search_path("timeout & retry?") == "/api/traces/search?q=timeout%20%26%20retry%3F");
+}
+
 int main() {
   test_parse_studio_args();
   test_build_config_patch_json();
   test_parse_double_range();
   test_prompt_and_eval_builders();
+  test_provider_and_path_builders();
   if (g_failures > 0) {
     std::fprintf(stderr, "test_studio_cli: %d failure(s)\n", g_failures);
     return 1;

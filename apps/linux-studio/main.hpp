@@ -78,8 +78,17 @@ struct ProvBtnCtx {
 inline void on_card_reset_cb(GtkButton *, gpointer data) {
   auto *ctx = static_cast<ProvBtnCtx *>(data);
   if (!ctx || !ctx->s) return;
-  std::string path = "/api/providers/" + ctx->name + "/reset-circuit";
-  ctx->s->http_call("POST", path.c_str(), "{}");
+  int code = 0;
+  std::string path = nflow_studio_cli::build_provider_action_path(ctx->name.c_str(), "/reset-circuit");
+  (void)ctx->s->http_call("POST", path.c_str(), "{}", &code);
+  if (code == 401) {
+    ctx->s->set_status("Unauthorized (check --api-key) resetting circuit breaker.");
+    return;
+  }
+  if (code != 200) {
+    ctx->s->set_status("Reset circuit failed (HTTP " + std::to_string(code) + ").");
+    return;
+  }
   refresh_providers(*ctx->s);
   ctx->s->set_status("Reset circuit breaker: " + ctx->name);
 }
@@ -93,8 +102,17 @@ inline void on_card_delete_cb(GtkButton *, gpointer data) {
   gint resp = gtk_dialog_run(GTK_DIALOG(dlg));
   gtk_widget_destroy(dlg);
   if (resp == GTK_RESPONSE_YES) {
-    std::string path = "/api/providers/" + ctx->name;
-    ctx->s->http_call("DELETE", path.c_str(), "");
+    int code = 0;
+    std::string path = nflow_studio_cli::build_provider_action_path(ctx->name.c_str(), nullptr);
+    (void)ctx->s->http_call("DELETE", path.c_str(), "", &code);
+    if (code == 401) {
+      ctx->s->set_status("Unauthorized (check --api-key) deleting provider.");
+      return;
+    }
+    if (code < 200 || code >= 300) {
+      ctx->s->set_status("Delete provider failed (HTTP " + std::to_string(code) + ").");
+      return;
+    }
     refresh_providers(*ctx->s);
     ctx->s->set_status("Deleted provider: " + ctx->name);
   }
@@ -440,17 +458,35 @@ inline void on_check_update(GtkButton *btn, gpointer data) {
 
 inline void on_probe_providers(GtkButton *, gpointer data) {
   State *s = static_cast<State *>(data);
-  std::string body = s->http_call("GET", "/api/providers/health");
+  int code = 0;
+  std::string body = s->http_call("GET", "/api/providers/health", "", &code);
   set_text_view(s->prov_view, body.empty() ? "No response from /api/providers/health" : pretty_json(body));
-  s->set_status("Probed all provider health endpoints.");
+  if (code == 401) {
+    s->set_status("Unauthorized (check --api-key) probing provider health.");
+    return;
+  }
+  s->set_status(code == 200 ? "Probed all provider health endpoints."
+                            : ("Provider health probe failed (HTTP " + std::to_string(code) + ")."));
 }
 
 inline void on_reset_circuit(GtkButton *, gpointer data) {
   State *s = static_cast<State *>(data);
   const char *name = gtk_entry_get_text(GTK_ENTRY(s->reset_name));
-  if (!name || !name[0]) return;
-  std::string path = std::string("/api/providers/") + name + "/reset-circuit";
-  s->http_call("POST", path.c_str(), "{}");
+  if (!name || !name[0]) {
+    s->set_status("Enter provider name to reset circuit breaker.");
+    return;
+  }
+  int code = 0;
+  std::string path = nflow_studio_cli::build_provider_action_path(name, "/reset-circuit");
+  (void)s->http_call("POST", path.c_str(), "{}", &code);
+  if (code == 401) {
+    s->set_status("Unauthorized (check --api-key) resetting circuit breaker.");
+    return;
+  }
+  if (code != 200) {
+    s->set_status("Reset circuit failed (HTTP " + std::to_string(code) + ").");
+    return;
+  }
   refresh_providers(*s);
   s->set_status(std::string("Reset circuit breaker: ") + name);
 }
@@ -461,15 +497,21 @@ inline void on_add_provider(GtkButton *, gpointer data) {
   const char *p = gtk_entry_get_text(GTK_ENTRY(s->prov_prefix));
   const char *u = gtk_entry_get_text(GTK_ENTRY(s->prov_url));
   const char *k = gtk_entry_get_text(GTK_ENTRY(s->prov_key));
-  if (!n || !n[0] || !u || !u[0]) return;
-  char en[128], ep[128], eu[512], ek[512];
-  nflow_json_escape(n, en, sizeof(en));
-  nflow_json_escape(p ? p : "", ep, sizeof(ep));
-  nflow_json_escape(u, eu, sizeof(eu));
-  nflow_json_escape(k ? k : "", ek, sizeof(ek));
-  std::string body = std::string("{\"name\":\"") + en + "\",\"model_prefix\":\"" + ep +
-                     "\",\"url\":\"" + eu + "\",\"api_key\":\"" + ek + "\"}";
-  s->http_call("POST", "/api/providers", body);
+  std::string body, err;
+  if (!nflow_studio_cli::build_provider_upsert_json(n, p, u, k, &body, &err)) {
+    s->set_status(err.empty() ? "Invalid provider inputs." : err);
+    return;
+  }
+  int code = 0;
+  (void)s->http_call("POST", "/api/providers", body, &code);
+  if (code == 401) {
+    s->set_status("Unauthorized (check --api-key) adding provider.");
+    return;
+  }
+  if (code != 200 && code != 201) {
+    s->set_status("Add provider failed (HTTP " + std::to_string(code) + ").");
+    return;
+  }
   gtk_entry_set_text(GTK_ENTRY(s->prov_name), "");
   gtk_entry_set_text(GTK_ENTRY(s->prov_prefix), "");
   gtk_entry_set_text(GTK_ENTRY(s->prov_url), "");
@@ -485,22 +527,46 @@ inline void on_search_traces_nbase(GtkButton *, gpointer data) {
     refresh_traces(*s);
     return;
   }
-  std::string path = std::string("/api/traces/search?q=") + q;
-  std::string res = s->http_call("GET", path.c_str());
+  int code = 0;
+  std::string path = nflow_studio_cli::build_trace_search_path(q);
+  std::string res = s->http_call("GET", path.c_str(), "", &code);
   set_text_view(s->trace_view, res.empty() ? "No matching traces." : pretty_json(res));
-  s->set_status(std::string("BM25 trace search on nbase: ") + q);
+  if (code == 401) {
+    s->set_status("Unauthorized (check --api-key) searching traces.");
+    return;
+  }
+  s->set_status(code == 200 ? (std::string("BM25 trace search on nbase: ") + q)
+                            : ("Trace search failed (HTTP " + std::to_string(code) + ")."));
 }
 
 inline void on_clear_cache(GtkButton *, gpointer data) {
   State *s = static_cast<State *>(data);
-  s->http_call("POST", "/api/cache/clear", "{}");
+  int code = 0;
+  (void)s->http_call("POST", "/api/cache/clear", "{}", &code);
+  if (code == 401) {
+    s->set_status("Unauthorized (check --api-key) clearing cache.");
+    return;
+  }
+  if (code != 200) {
+    s->set_status("Clear cache failed (HTTP " + std::to_string(code) + ").");
+    return;
+  }
   refresh_overview(*s);
   s->set_status("Cleared exact cache.");
 }
 
 inline void on_clear_traces(GtkButton *, gpointer data) {
   State *s = static_cast<State *>(data);
-  s->http_call("POST", "/api/traces/clear", "{}");
+  int code = 0;
+  (void)s->http_call("POST", "/api/traces/clear", "{}", &code);
+  if (code == 401) {
+    s->set_status("Unauthorized (check --api-key) clearing traces.");
+    return;
+  }
+  if (code != 200) {
+    s->set_status("Clear traces failed (HTTP " + std::to_string(code) + ").");
+    return;
+  }
   refresh_traces(*s);
   s->set_status("Cleared gateway traces.");
 }
