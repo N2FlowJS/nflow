@@ -500,6 +500,39 @@ inline std::string build_trace_search_path(const char *query) {
   return "/api/traces/search?q=" + url_encode_segment(query);
 }
 
+inline bool build_trace_search_path_checked(
+    const char *query,
+    std::string *out_path,
+    std::string *out_err) {
+  if (!out_path) return false;
+  out_path->clear();
+  if (out_err) out_err->clear();
+
+  if (!query || query[0] == '\0') {
+    if (out_err) *out_err = "Trace search query is empty";
+    return false;
+  }
+  size_t len = 0U;
+  bool has_non_ws = false;
+  for (const unsigned char *p = reinterpret_cast<const unsigned char *>(query); *p != '\0'; ++p) {
+    if (*p < 0x20U) {
+      if (out_err) *out_err = "Invalid control character in trace search query";
+      return false;
+    }
+    if (*p != ' ' && *p != '\t') has_non_ws = true;
+    if (++len >= 256U) {
+      if (out_err) *out_err = "Trace search query too long (max 255 chars)";
+      return false;
+    }
+  }
+  if (!has_non_ws) {
+    if (out_err) *out_err = "Trace search query cannot be blank";
+    return false;
+  }
+  *out_path = build_trace_search_path(query);
+  return true;
+}
+
 inline bool build_providers_save_json(
     const char *path,
     std::string *out_json,

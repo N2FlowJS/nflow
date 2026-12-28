@@ -173,9 +173,19 @@ static void test_provider_and_path_builders() {
   CHECK(!build_provider_upsert_json("p1", "*", "http://127.0.0.1:11434/v1", long_key.c_str(), &body, &err) && !err.empty());
 
   /* Shared URL-encoded path builders */
+  using nflow_studio_cli::build_trace_search_path_checked;
   CHECK(build_provider_action_path("edge node #1", nullptr) == "/api/providers/edge%20node%20%231");
   CHECK(build_provider_action_path("edge node/1", "/reset-circuit") == "/api/providers/edge%20node%2F1/reset-circuit");
   CHECK(build_trace_search_path("timeout & retry?") == "/api/traces/search?q=timeout%20%26%20retry%3F");
+
+  std::string tpath;
+  CHECK(build_trace_search_path_checked("timeout & retry?", &tpath, &err) &&
+        tpath == "/api/traces/search?q=timeout%20%26%20retry%3F" && err.empty());
+  CHECK(!build_trace_search_path_checked("", &tpath, &err) && !err.empty());
+  CHECK(!build_trace_search_path_checked("   \t ", &tpath, &err) && !err.empty());
+  CHECK(!build_trace_search_path_checked("bad\nquery", &tpath, &err) && !err.empty());
+  std::string long_q(256U, 'q');
+  CHECK(!build_trace_search_path_checked(long_q.c_str(), &tpath, &err) && !err.empty());
 
   /* Providers save payload builder */
   using nflow_studio_cli::build_providers_save_json;

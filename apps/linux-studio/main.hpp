@@ -547,8 +547,12 @@ inline void on_search_traces_nbase(GtkButton *, gpointer data) {
     refresh_traces(*s);
     return;
   }
+  std::string path, err;
+  if (!nflow_studio_cli::build_trace_search_path_checked(q, &path, &err)) {
+    s->set_status(err.empty() ? "Invalid trace search query." : err);
+    return;
+  }
   int code = 0;
-  std::string path = nflow_studio_cli::build_trace_search_path(q);
   std::string res = s->http_call("GET", path.c_str(), "", &code);
   set_text_view(s->trace_view, res.empty() ? "No matching traces." : pretty_json(res));
   if (code == 401) {
@@ -557,6 +561,19 @@ inline void on_search_traces_nbase(GtkButton *, gpointer data) {
   }
   s->set_status(code == 200 ? (std::string("BM25 trace search on nbase: ") + q)
                             : ("Trace search failed (HTTP " + std::to_string(code) + ")."));
+}
+
+inline void on_export_traces_nbase(GtkButton *, gpointer data) {
+  State *s = static_cast<State *>(data);
+  int code = 0;
+  std::string res = s->http_call("GET", "/api/traces/export", "", &code);
+  set_text_view(s->trace_view, res.empty() ? "No exported traces." : res);
+  if (code == 401) {
+    s->set_status("Unauthorized (check --api-key) exporting traces.");
+    return;
+  }
+  s->set_status(code == 200 ? "Exported gateway traces (JSONL)."
+                            : ("Export traces failed (HTTP " + std::to_string(code) + ")."));
 }
 
 inline void on_clear_cache(GtkButton *, gpointer data) {
@@ -935,10 +952,13 @@ inline int run_studio(int argc, char **argv) {
   GtkWidget *qbtn = gtk_button_new_with_label("Search nbase");
   ui::add_class(qbtn, "nb-btn-primary");
   g_signal_connect(qbtn, "clicked", G_CALLBACK(on_search_traces_nbase), &s);
+  GtkWidget *tr_exp = gtk_button_new_with_label("Export JSONL");
+  g_signal_connect(tr_exp, "clicked", G_CALLBACK(on_export_traces_nbase), &s);
   GtkWidget *tr_clr = gtk_button_new_with_label("Clear Traces");
   g_signal_connect(tr_clr, "clicked", G_CALLBACK(on_clear_traces), &s);
   gtk_box_pack_start(GTK_BOX(qrow), s.trace_query, TRUE, TRUE, 0);
   gtk_box_pack_start(GTK_BOX(qrow), qbtn, FALSE, FALSE, 0);
+  gtk_box_pack_start(GTK_BOX(qrow), tr_exp, FALSE, FALSE, 0);
   gtk_box_pack_start(GTK_BOX(qrow), tr_clr, FALSE, FALSE, 0);
   gtk_box_pack_start(GTK_BOX(t_tr), qrow, FALSE, FALSE, 0);
   GtkWidget *tr_sw = make_readonly_text_view(360);

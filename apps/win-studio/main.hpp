@@ -78,6 +78,9 @@ enum {
   ID_BTN_RUN_EVAL = 136,
   ID_BTN_PROBE_PROV = 137,
   ID_BTN_SAVE_PROV = 138,
+  ID_EDIT_TRACE_QUERY = 139,
+  ID_BTN_SEARCH_TRACES = 140,
+  ID_BTN_EXPORT_TRACES = 141,
   ID_TIMER_STATS = 301
 };
 
@@ -134,6 +137,9 @@ struct State {
   HWND btn_del_prov = nullptr;
   HWND btn_probe_prov = nullptr;
   HWND btn_save_prov = nullptr;
+  HWND edit_trace_query = nullptr;
+  HWND btn_search_traces = nullptr;
+  HWND btn_export_traces = nullptr;
   HWND btn_clear_traces = nullptr;
   HWND btn_upd_check = nullptr;
   HWND edit_upd_tag = nullptr;
@@ -536,6 +542,7 @@ inline void layout_controls(HWND hwnd, int w, int h) {
 
   const bool is_ov = (s->active_tab == 0);
   const bool is_prov = (s->active_tab == 1);
+  const bool is_trace = (s->active_tab == 2);
   const bool is_prm = (s->active_tab == 3);
   const bool is_list_tab = (s->active_tab == 1 || s->active_tab == 2 || s->active_tab == 3);
   const bool is_cfg = (s->active_tab == 4);
@@ -627,7 +634,22 @@ inline void layout_controls(HWND hwnd, int w, int h) {
     }
   }
 
-  const int card_y = is_ov ? (upd_y + upd_h + 12) : (is_prov ? 236 : (is_prm ? 288 : 178));
+  // Inline Trace Search bar on Traces tab (y=178, h=46)
+  {
+    const int tr_btn_w = 124;
+    int tr_q_w = cw - 28 - tr_btn_w - 8;
+    if (tr_q_w < 120) tr_q_w = 120;
+    if (s->edit_trace_query) {
+      ShowWindow(s->edit_trace_query, is_trace ? SW_SHOW : SW_HIDE);
+      MoveWindow(s->edit_trace_query, 36, 188, tr_q_w, 26, TRUE);
+    }
+    if (s->btn_search_traces) {
+      ShowWindow(s->btn_search_traces, is_trace ? SW_SHOW : SW_HIDE);
+      MoveWindow(s->btn_search_traces, 22 + cw - 14 - tr_btn_w, 187, tr_btn_w, 28, TRUE);
+    }
+  }
+
+  const int card_y = is_ov ? (upd_y + upd_h + 12) : ((is_prov || is_trace) ? 236 : (is_prm ? 288 : 178));
   const int card_h = (h - 40) - card_y;
 
   // Config bar
@@ -709,8 +731,14 @@ inline void layout_controls(HWND hwnd, int w, int h) {
       }
     }
     if (s->btn_clear_traces) {
-      ShowWindow(s->btn_clear_traces, s->active_tab == 2 ? SW_SHOW : SW_HIDE);
-      MoveWindow(s->btn_clear_traces, 36, card_y + card_h - 42, list_w - 28 > 80 ? list_w - 28 : 80, 28, TRUE);
+      const int btn_total = list_w - 28 > 80 ? list_w - 28 : 80;
+      const int half_w = (btn_total - 8) / 2;
+      if (s->btn_export_traces) {
+        ShowWindow(s->btn_export_traces, is_trace ? SW_SHOW : SW_HIDE);
+        MoveWindow(s->btn_export_traces, 36, card_y + card_h - 42, half_w, 28, TRUE);
+      }
+      ShowWindow(s->btn_clear_traces, is_trace ? SW_SHOW : SW_HIDE);
+      MoveWindow(s->btn_clear_traces, 36 + half_w + 8, card_y + card_h - 42, btn_total - half_w - 8, 28, TRUE);
     }
     if (s->btn_del_prompt) {
       ShowWindow(s->btn_del_prompt, is_prm ? SW_SHOW : SW_HIDE);
@@ -725,6 +753,7 @@ inline void layout_controls(HWND hwnd, int w, int h) {
     if (s->btn_save_prov) ShowWindow(s->btn_save_prov, SW_HIDE);
     if (s->btn_reset_cb) ShowWindow(s->btn_reset_cb, SW_HIDE);
     if (s->btn_del_prov) ShowWindow(s->btn_del_prov, SW_HIDE);
+    if (s->btn_export_traces) ShowWindow(s->btn_export_traces, SW_HIDE);
     if (s->btn_clear_traces) ShowWindow(s->btn_clear_traces, SW_HIDE);
     if (s->btn_del_prompt) ShowWindow(s->btn_del_prompt, SW_HIDE);
     const int edit_top = is_cfg ? (card_y + 92) : (card_y + 14);
@@ -847,8 +876,8 @@ inline void paint_main(HWND hwnd) {
               DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
     ui::draw_card(hdc, 22, 368, cw, (cli.bottom - 40) - 368, s.theme);
   } else if (s.active_tab == 1 || s.active_tab == 2 || s.active_tab == 3) {
-    const int list_y = (s.active_tab == 1) ? 236 : (s.active_tab == 3 ? 288 : 178);
-    if (s.active_tab == 1) {
+    const int list_y = (s.active_tab == 1 || s.active_tab == 2) ? 236 : 288;
+    if (s.active_tab == 1 || s.active_tab == 2) {
       ui::draw_card(hdc, 22, 178, cw, 46, s.theme);
     } else if (s.active_tab == 3) {
       ui::draw_card(hdc, 22, 178, cw, 46, s.theme);
@@ -888,6 +917,7 @@ inline void paint_main(HWND hwnd) {
   ui::draw_input_border(hdc, s.edit_eval_model, hwnd, s.theme);
   ui::draw_input_border(hdc, s.edit_eval_input, hwnd, s.theme);
   ui::draw_input_border(hdc, s.edit_eval_expect, hwnd, s.theme);
+  ui::draw_input_border(hdc, s.edit_trace_query, hwnd, s.theme);
 
   SelectObject(hdc, old_font);
   EndPaint(hwnd, &ps);
@@ -986,7 +1016,18 @@ inline LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
       s->btn_save_prov = ui::make_button(hwnd, hinst, ID_BTN_SAVE_PROV, "Save Conf", 0, 0, 100, 28, s->theme.font_ui, BS_OWNERDRAW);
       s->btn_reset_cb = ui::make_button(hwnd, hinst, ID_BTN_RESET_CB, "Reset Circuit", 0, 0, 110, 28, s->theme.font_bold, BS_OWNERDRAW);
       s->btn_del_prov = ui::make_button(hwnd, hinst, ID_BTN_DEL_PROV, "Delete", 0, 0, 96, 28, s->theme.font_ui, BS_OWNERDRAW);
-      s->btn_clear_traces = ui::make_button(hwnd, hinst, ID_BTN_CLEAR_TRACES, "Clear Traces", 0, 0, 160, 28, s->theme.font_ui, BS_OWNERDRAW);
+      s->edit_trace_query = CreateWindowExW(0, L"EDIT", L"",
+                                            WS_CHILD | WS_TABSTOP | ES_AUTOHSCROLL, 0, 0, 320, 24,
+                                            hwnd, (HMENU)ID_EDIT_TRACE_QUERY, hinst, nullptr);
+      SendMessageW(s->edit_trace_query, WM_SETFONT, (WPARAM)s->theme.font_mono, TRUE);
+      SendMessageW(s->edit_trace_query, 0x00D3 /*EM_SETMARGINS*/, 1 | 2, MAKELPARAM(6, 6));
+      SendMessageW(s->edit_trace_query, 0x1501 /*EM_SETCUEBANNER*/, TRUE,
+                   reinterpret_cast<LPARAM>(L"Search persisted traces on nbase (BM25)..."));
+      s->btn_search_traces = ui::make_button(hwnd, hinst, ID_BTN_SEARCH_TRACES, "Search nbase", 0, 0, 124, 28,
+                                             s->theme.font_bold, BS_OWNERDRAW);
+      s->btn_export_traces = ui::make_button(hwnd, hinst, ID_BTN_EXPORT_TRACES, "Export JSONL", 0, 0, 120, 28,
+                                             s->theme.font_ui, BS_OWNERDRAW);
+      s->btn_clear_traces = ui::make_button(hwnd, hinst, ID_BTN_CLEAR_TRACES, "Clear Traces", 0, 0, 120, 28, s->theme.font_ui, BS_OWNERDRAW);
 
       s->edit_prov_name = CreateWindowExW(0, L"EDIT", L"",
                                           WS_CHILD | ES_AUTOHSCROLL, 0, 0, 104, 24,
@@ -1214,6 +1255,7 @@ inline LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
            dis->CtlID == ID_BTN_SAVE_CFG ||
            dis->CtlID == ID_BTN_SAVE_PROMPT ||
            dis->CtlID == ID_BTN_RUN_EVAL ||
+           dis->CtlID == ID_BTN_SEARCH_TRACES ||
            dis->CtlID == ID_BTN_UPD_CHECK ||
            dis->CtlID == ID_BTN_ADD_PROV ||
            (is_tab && static_cast<int>(dis->CtlID - ID_TAB_0) == g_state->active_tab));
@@ -1471,6 +1513,59 @@ inline LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             }
           }
         }
+      } else if (id == ID_BTN_SEARCH_TRACES) {
+        char qbuf[260] = {0};
+        if (g_state->edit_trace_query) GetWindowTextA(g_state->edit_trace_query, qbuf, static_cast<int>(sizeof(qbuf) - 1));
+        if (!qbuf[0]) {
+          g_state->refresh();
+          return 0;
+        }
+        std::string path, err;
+        if (!nflow_studio_cli::build_trace_search_path_checked(qbuf, &path, &err)) {
+          g_state->status_msg = err.empty() ? "Invalid trace search query." : err;
+          InvalidateRect(hwnd, nullptr, FALSE);
+          return 0;
+        }
+        nflow_http_response_t res;
+        std::memset(&res, 0, sizeof(res));
+        nflow_status_t st = nflow_http_request(g_state->host.c_str(), g_state->port, "GET", path.c_str(),
+                                               g_state->api_key.empty() ? nullptr : g_state->api_key.c_str(), nullptr,
+                                               "application/json", nullptr, 0, 5000, &res);
+        int code_http = res.status_code;
+        std::string rbody = (st == NFLOW_OK && res.body) ? std::string(res.body, res.body_len) : "";
+        nflow_http_response_free(&res);
+        g_state->set_detail_text(rbody.empty() ? "No matching traces."
+                                               : ("[BM25 Trace Search - GET " + path + "]\r\n" + State::pretty_json(rbody)));
+        if (st == NFLOW_OK && code_http == 200) {
+          g_state->status_msg = std::string("BM25 trace search on nbase: ") + qbuf;
+        } else if (st == NFLOW_OK && code_http == 401) {
+          g_state->status_msg = "Unauthorized (401): provide valid --api-key for /api/traces/search.";
+        } else {
+          g_state->status_msg = "Trace search failed (HTTP " + std::to_string(code_http) + ").";
+        }
+        InvalidateRect(hwnd, nullptr, FALSE);
+      } else if (id == ID_BTN_EXPORT_TRACES) {
+        nflow_http_response_t res;
+        std::memset(&res, 0, sizeof(res));
+        nflow_status_t st = nflow_http_request(g_state->host.c_str(), g_state->port, "GET", "/api/traces/export",
+                                               g_state->api_key.empty() ? nullptr : g_state->api_key.c_str(), nullptr,
+                                               "application/json", nullptr, 0, 5000, &res);
+        int code_http = res.status_code;
+        std::string rbody = (st == NFLOW_OK && res.body) ? std::string(res.body, res.body_len) : "";
+        nflow_http_response_free(&res);
+        if (!rbody.empty()) {
+          g_state->set_detail_text("[Exported Traces JSONL - GET /api/traces/export]\r\n" + rbody);
+        } else if (st == NFLOW_OK && code_http == 200) {
+          g_state->set_detail_text("[Exported Traces JSONL - GET /api/traces/export]\r\n(no traces)");
+        }
+        if (st == NFLOW_OK && code_http == 200) {
+          g_state->status_msg = "Exported gateway traces (JSONL).";
+        } else if (st == NFLOW_OK && code_http == 401) {
+          g_state->status_msg = "Unauthorized (401): provide valid --api-key for /api/traces/export.";
+        } else {
+          g_state->status_msg = "Export traces failed (HTTP " + std::to_string(code_http) + ").";
+        }
+        InvalidateRect(hwnd, nullptr, FALSE);
       } else if (id == ID_BTN_CLEAR_TRACES) {
         nflow_http_response_t res;
         std::memset(&res, 0, sizeof(res));
