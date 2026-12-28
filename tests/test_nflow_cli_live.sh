@@ -181,4 +181,39 @@ check_cmd '"upstream_timeout_ms":8000' config
 check_cmd '"daily_budget_usd":9.2500' config
 check_cmd '"embed_model":"text-embedding-3-large"' config
 
-echo "nflow-cli live integration test passed (48/48 checks)"
+# Verify provider config round-trip: reload saved_providers.conf on a fresh nflowd instance
+kill "$PID" 2>/dev/null || true
+wait "$PID" 2>/dev/null || true
+PID=""
+
+PORT_RELOAD=18792
+"$NFLOWD_BIN" --port "$PORT_RELOAD" --config "$TMP_DIR/saved_providers.conf" \
+  --prompts-file "$TMP_DIR/prompts.tsv" --trace-log "$TMP_DIR/traces.jsonl" >/dev/null 2>&1 &
+PID=$!
+RELOAD_READY=0
+for _ in $(seq 1 50); do
+  if "$CLI_BIN" health --url "http://127.0.0.1:$PORT_RELOAD" >/dev/null 2>&1; then
+    RELOAD_READY=1
+    break
+  fi
+  sleep 0.1
+done
+if [[ "$RELOAD_READY" -ne 1 ]]; then
+  echo "Reloaded nflowd did not become ready on port $PORT_RELOAD" >&2
+  exit 1
+fi
+URL="http://127.0.0.1:$PORT_RELOAD"
+check_cmd '"name":"cli_gw"' providers
+check_cmd '"model_prefix":"gw-"' providers
+check_cmd '"is_default":true' providers
+check_cmd '"cost_per_1k_prompt":0.500000' providers
+check_cmd '"cost_per_1k_completion":1.500000' providers
+check_cmd 'nflow_cache_hits_total{tier="exact"}' metrics
+check_cmd 'nflow_cache_hits_total{tier="semantic"}' metrics
+check_cmd 'nflow_cache_misses_total' metrics
+check_cmd 'nflow_upstream_errors_total' metrics
+check_cmd 'nflow_rate_limited_total' metrics
+check_cmd 'nflow_tokens_total{type="prompt"}' metrics
+check_cmd 'nflow_tokens_total{type="completion"}' metrics
+
+echo "nflow-cli live integration test passed (60/60 checks)"
