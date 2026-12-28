@@ -958,6 +958,31 @@ static void test_redact_metrics_and_budget_guardrail(void) {
   CHECK(strstr(out, "card=[REDACTED_NUM]") != NULL);
   CHECK(strstr(out, "tel=[REDACTED_NUM]") != NULL);
 
+  /* Word-boundary, JWT dots, trailing prefix (no OOB read), and exact small-buffer bounds */
+  const char *prose_words = "task-manager disk-0 ask-me-later trailing sk- AIza ghp_ Bearer ";
+  nflow_redact_pii(prose_words, out, sizeof(out));
+  CHECK(strcmp(out, prose_words) == 0);
+
+  nflow_redact_pii("Use Bearer eyJaaa.eyJbbb.ccc.", out, sizeof(out));
+  CHECK(strcmp(out, "Use Bearer [REDACTED].") == 0);
+
+  nflow_redact_pii("pat=github_pat_12345_abc", out, sizeof(out));
+  CHECK(strcmp(out, "pat=[REDACTED_KEY]") == 0);
+
+  char exact18[18];
+  memset(exact18, 'Z', sizeof(exact18));
+  nflow_redact_pii("Bearer secret123", exact18, sizeof(exact18));
+  CHECK(strcmp(exact18, "Bearer [REDACTED]") == 0);
+
+  char tight17[17];
+  memset(tight17, 'Z', sizeof(tight17));
+  nflow_redact_pii("Bearer secret123", tight17, sizeof(tight17));
+  CHECK(tight17[0] == '\0');
+
+  char trunc10[10];
+  nflow_redact_pii("hello world", trunc10, sizeof(trunc10));
+  CHECK(strcmp(trunc10, "hello wor") == 0);
+
   /* 2. Prometheus /metrics full format check */
   nflow_tracer_t trc;
   nflow_tracer_init(&trc, NULL);

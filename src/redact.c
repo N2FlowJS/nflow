@@ -8,6 +8,39 @@ static bool is_key_char(unsigned char c) {
   return isalnum(c) || c == '_' || c == '-';
 }
 
+static bool is_token_char(const char *s, size_t idx) {
+  unsigned char c = (unsigned char)s[idx];
+  if (is_key_char(c)) return true;
+  if (c == '.' && is_key_char((unsigned char)s[idx + 1])) return true;
+  return false;
+}
+
+static bool has_word_boundary_before(const char *src, size_t i) {
+  return i == 0 || !is_key_char((unsigned char)src[i - 1]);
+}
+
+static size_t match_api_key_prefix(const char *src, size_t i) {
+  static const char *const PREFIXES[] = {"sk-", "AIza", "ghp_", "github_pat_"};
+  if (!has_word_boundary_before(src, i)) return 0;
+  for (size_t k = 0; k < sizeof(PREFIXES) / sizeof(PREFIXES[0]); k++) {
+    size_t plen = strlen(PREFIXES[k]);
+    if (strncmp(src + i, PREFIXES[k], plen) == 0 &&
+        is_key_char((unsigned char)src[i + plen])) {
+      size_t end = i + plen;
+      while (src[end] != '\0' && is_key_char((unsigned char)src[end])) end++;
+      return end - i;
+    }
+  }
+  return 0;
+}
+
+static bool append_literal(char *dst, size_t dst_cap, size_t *j, const char *lit, size_t len) {
+  if (*j + len >= dst_cap) return false;
+  memcpy(dst + *j, lit, len);
+  *j += len;
+  return true;
+}
+
 static size_t match_email(const char *s) {
   size_t i = 0;
   while (s[i] != '\0' && (isalnum((unsigned char)s[i]) || s[i] == '.' || s[i] == '_' || s[i] == '+' || s[i] == '-')) {
@@ -52,28 +85,27 @@ void nflow_redact_pii(const char *src, char *dst, size_t dst_cap) {
   }
   size_t i = 0;
   size_t j = 0;
-  while (src[i] != '\0' && j + 16 < dst_cap) {
+  while (src[i] != '\0' && j + 1 < dst_cap) {
     /* Bearer token */
-    if (strncmp(src + i, "Bearer ", 7) == 0 && is_key_char((unsigned char)src[i + 7])) {
-      memcpy(dst + j, "Bearer [REDACTED]", 17);
-      j += 17;
+    if (has_word_boundary_before(src, i) &&
+        strncmp(src + i, "Bearer ", 7) == 0 &&
+        is_key_char((unsigned char)src[i + 7])) {
+      if (!append_literal(dst, dst_cap, &j, "Bearer [REDACTED]", 17)) break;
       i += 7;
-      while (src[i] != '\0' && is_key_char((unsigned char)src[i])) i++;
+      while (src[i] != '\0' && is_token_char(src, i)) i++;
       continue;
     }
-    /* API key prefixes: sk-, AIza, ghp_ */
-    if ((strncmp(src + i, "sk-", 3) == 0 || strncmp(src + i, "AIza", 4) == 0 || strncmp(src + i, "ghp_", 4) == 0) &&
-        is_key_char((unsigned char)src[i + 4])) {
-      memcpy(dst + j, "[REDACTED_KEY]", 14);
-      j += 14;
-      while (src[i] != '\0' && is_key_char((unsigned char)src[i])) i++;
+    /* API key prefixes: sk-, AIza, ghp_, github_pat_ */
+    size_t klen = match_api_key_prefix(src, i);
+    if (klen > 0) {
+      if (!append_literal(dst, dst_cap, &j, "[REDACTED_KEY]", 14)) break;
+      i += klen;
       continue;
     }
     /* Email address */
     size_t elen = match_email(src + i);
     if (elen > 0) {
-      memcpy(dst + j, "[REDACTED_EMAIL]", 16);
-      j += 16;
+      if (!append_literal(dst, dst_cap, &j, "[REDACTED_EMAIL]", 16)) break;
       i += elen;
       continue;
     }
@@ -81,8 +113,7 @@ void nflow_redact_pii(const char *src, char *dst, size_t dst_cap) {
     if (isdigit((unsigned char)src[i]) && (i == 0 || !isalnum((unsigned char)src[i - 1]))) {
       size_t dlen = match_digit_run(src + i);
       if (dlen > 0) {
-        memcpy(dst + j, "[REDACTED_NUM]", 14);
-        j += 14;
+        if (!append_literal(dst, dst_cap, &j, "[REDACTED_NUM]", 14)) break;
         i += dlen;
         continue;
       }
