@@ -44,8 +44,10 @@ static void usage(const char *prog) {
       "  %s clear-traces [--url <url>] [--api-key <key>]\n"
       "  %s clear-cache [--url <url>] [--api-key <key>]\n"
       "  %s eval <suite.json> [--url <url>] [--api-key <key>] [--min-pass-rate <0..1>]\n"
+      "  %s eval-batch <suite.json> [--url <url>] [--api-key <key>] [--min-pass-rate <0..1>]\n"
       "  %s compare <model_a> <model_b> <input> <expected> [--url <url>] [--api-key <key>]\n",
       NFLOW_VERSION_STR,
+      prog,
       prog,
       prog,
       prog,
@@ -413,9 +415,7 @@ int main(int argc, char **argv) {
         fprintf(stderr, "Missing value for --min-pass-rate\n");
         return 1;
       }
-      char *end = NULL;
-      min_pass = strtod(argv[++i], &end);
-      if (end == argv[i] || *end != '\0' || min_pass < 0.0 || min_pass > 1.0) {
+      if (!parse_double_range(argv[++i], 0.0, 1.0, &min_pass)) {
         fprintf(stderr, "Invalid --min-pass-rate (must be 0..1): %s\n", argv[i]);
         return 1;
       }
@@ -645,7 +645,7 @@ int main(int argc, char **argv) {
       printf("%s\n", res.body ? res.body : "");
       exit_code = res.status_code == 200 ? 0 : 1;
     }
-  } else if (strcmp(cmd, "eval") == 0 && argc >= 3) {
+  } else if ((strcmp(cmd, "eval") == 0 || strcmp(cmd, "eval-batch") == 0) && argc >= 3) {
     size_t flen = 0;
     char *suite = read_entire_file(argv[2], &flen);
     if (!suite) {

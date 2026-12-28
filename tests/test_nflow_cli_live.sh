@@ -91,10 +91,12 @@ cat >"$TMP_DIR/suite.json" <<'EOF'
 {"cases":[{"model":"m1","input":"hi","expected_contains":"ok"}]}
 EOF
 check_cmd '"pass_rate"' eval "$TMP_DIR/suite.json"
+check_cmd '"total":1' eval-batch "$TMP_DIR/suite.json"
 cat >"$TMP_DIR/suite_fail.json" <<'EOF'
 {"cases":[{"model":"m1","input":"hi","expected_contains":"__nope__"}]}
 EOF
 check_cmd_fail 'Eval gate failed' eval "$TMP_DIR/suite_fail.json" --min-pass-rate 0.9
+check_cmd_fail 'Eval gate failed' eval-batch "$TMP_DIR/suite_fail.json" --min-pass-rate 0.9
 check_cmd '"winner"' compare 'm"1' 'm\2' 'hi "there"' 'ok'
 # search-traces requires a live nbase backend; accept either results or offline backend error cleanly
 SEARCH_OUT="$("$CLI_BIN" search-traces "hello world&x=1#frag" --url "$URL" 2>&1 || true)"
@@ -216,4 +218,4 @@ check_cmd 'nflow_rate_limited_total' metrics
 check_cmd 'nflow_tokens_total{type="prompt"}' metrics
 check_cmd 'nflow_tokens_total{type="completion"}' metrics
 
-echo "nflow-cli live integration test passed (60/60 checks)"
+echo "nflow-cli live integration test passed (62/62 checks)"
