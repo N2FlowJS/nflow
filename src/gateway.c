@@ -639,7 +639,8 @@ static void handle_config_get(nflow_gateway_t *gw, int fd) {
       sizeof(buf),
       "{\"listen_port\":%u,\"bind_host\":\"%s\",\"nbase_host\":\"%s\",\"nbase_port\":%u,"
       "\"embed_model\":\"%s\",\"enable_exact_cache\":%s,\"enable_semantic_cache\":%s,"
-      "\"semantic_threshold\":%.3f,\"cache_ttl_sec\":%u,\"cache_max_entries\":%u}",
+      "\"semantic_threshold\":%.3f,\"cache_ttl_sec\":%u,\"cache_max_entries\":%u,"
+      "\"rate_limit_rps\":%u,\"upstream_timeout_ms\":%u,\"daily_budget_usd\":%.4f}",
       (unsigned int)c.listen_port,
       c.bind_host,
       c.nbase_host,
@@ -649,8 +650,12 @@ static void handle_config_get(nflow_gateway_t *gw, int fd) {
       c.enable_semantic_cache ? "true" : "false",
       c.semantic_threshold,
       c.cache_ttl_sec,
-      c.cache_max_entries);
-  nflow_http_send_response(fd, 200, "OK", "application/json", NULL, buf, (size_t)n);
+      c.cache_max_entries,
+      c.rate_limit_rps,
+      c.upstream_timeout_ms,
+      c.daily_budget_usd);
+  size_t out_len = (n > 0 && (size_t)n < sizeof(buf)) ? (size_t)n : (sizeof(buf) - 1U);
+  nflow_http_send_response(fd, 200, "OK", "application/json", NULL, buf, out_len);
 }
 
 static void handle_config_post(nflow_gateway_t *gw, int fd, const char *body) {

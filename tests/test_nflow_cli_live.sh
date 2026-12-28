@@ -122,4 +122,37 @@ check_cmd '"cleared":true' clear-cache --api-key "cli-secret"
 check_cmd_fail 'unauthorized' clear-cache --api-key "wrong-secret"
 check_cmd_fail 'unauthorized' clear-cache
 
-echo "nflow-cli live integration test passed (23/23 checks)"
+kill "$PID" 2>/dev/null || true
+wait "$PID" 2>/dev/null || true
+PID=""
+
+# Verify cache/rate-limit/timeout/budget flags and bracketed IPv6 --nbase-url via config
+PORT_CFG=18791
+"$NFLOWD_BIN" --port "$PORT_CFG" --cache-max 64 --cache-ttl 120 --rate-limit 50 \
+  --timeout-ms 15000 --daily-budget-usd 2.5 --no-exact-cache \
+  --nbase-url "http://[::1]:1307" \
+  --prompts-file "$TMP_DIR/prompts.tsv" --trace-log "$TMP_DIR/traces.jsonl" >/dev/null 2>&1 &
+PID=$!
+CFG_READY=0
+for _ in $(seq 1 50); do
+  if "$CLI_BIN" health --url "http://127.0.0.1:$PORT_CFG" >/dev/null 2>&1; then
+    CFG_READY=1
+    break
+  fi
+  sleep 0.1
+done
+if [[ "$CFG_READY" -ne 1 ]]; then
+  echo "Configured nflowd did not become ready on port $PORT_CFG" >&2
+  exit 1
+fi
+URL="http://127.0.0.1:$PORT_CFG"
+check_cmd '"cache_max_entries":64' config
+check_cmd '"cache_ttl_sec":120' config
+check_cmd '"enable_exact_cache":false' config
+check_cmd '"enable_semantic_cache":true' config
+check_cmd '"nbase_host":"::1"' config
+check_cmd '"rate_limit_rps":50' config
+check_cmd '"upstream_timeout_ms":15000' config
+check_cmd '"daily_budget_usd":2.5000' config
+
+echo "nflow-cli live integration test passed (31/31 checks)"
