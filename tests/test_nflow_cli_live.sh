@@ -137,6 +137,12 @@ check_cmd_fail 'unauthorized' config-set --rate-limit 10 --api-key "wrong-secret
 check_cmd_fail 'unauthorized' provider-add x_unauth "http://127.0.0.1:9999/v1" --api-key "wrong-secret"
 check_cmd_fail 'unauthorized' providers-save "$TMP_DIR/unauth.conf"
 check_cmd_fail 'unauthorized' provider-delete ollama
+check_cmd_fail 'unauthorized' memory-recall "hi"
+check_cmd_fail 'unauthorized' eval-batch "$TMP_DIR/suite.json"
+check_cmd_fail 'unauthorized' clear-traces
+check_cmd_fail 'unauthorized' reset-circuit ollama
+check_cmd_fail 'unauthorized' prompt-set p s
+check_cmd '"cleared":true' clear-traces --api-key "cli-secret"
 
 kill "$PID" 2>/dev/null || true
 wait "$PID" 2>/dev/null || true
@@ -224,4 +230,4 @@ if [[ "$RECALL_OUT" != *'"results"'* && "$RECALL_OUT" != *'nbase'* ]]; then
   exit 1
 fi
 
-echo "nflow-cli live integration test passed (64/64 checks)"
+echo "nflow-cli live integration test passed (70/70 checks)"
