@@ -95,7 +95,7 @@ void nflow_cache_put_exact(
     const char *body,
     size_t body_len,
     int64_t now_ms) {
-  if (!body || body_len == 0) {
+  if (!c || !body || body_len == 0) {
     return;
   }
   char *copy = (char *)malloc(body_len + 1);
@@ -105,32 +105,42 @@ void nflow_cache_put_exact(
   memcpy(copy, body, body_len);
   copy[body_len] = '\0';
 
+  const char *eff_model = model ? model : "";
   nflow_mutex_lock(&c->mu);
-  size_t slot = 0;
-  bool found_free = false;
+  size_t match_slot = SIZE_MAX;
+  size_t free_slot = SIZE_MAX;
+  size_t oldest_slot = 0;
   int64_t oldest = INT64_MAX;
   for (size_t i = 0; i < c->max_entries; i++) {
     nflow_cache_entry_t *e = &c->entries[i];
-    if (e->used && e->key_hash == key_hash && strcmp(e->model, model ? model : "") == 0) {
-      slot = i;
-      found_free = true;
+    if (e->used && e->expires_ms > 0 && now_ms > e->expires_ms) {
+      free(e->response_body);
+      e->response_body = NULL;
+      e->response_len = 0;
+      e->used = false;
+    }
+    if (e->used && e->key_hash == key_hash && strcmp(e->model, eff_model) == 0) {
+      match_slot = i;
       break;
     }
     if (!e->used) {
-      slot = i;
-      found_free = true;
-      break;
+      if (free_slot == SIZE_MAX) {
+        free_slot = i;
+      }
+      continue;
     }
     if (e->created_ms < oldest) {
       oldest = e->created_ms;
-      slot = i;
+      oldest_slot = i;
     }
   }
-  (void)found_free;
+  size_t slot = (match_slot != SIZE_MAX) ? match_slot
+              : (free_slot != SIZE_MAX)  ? free_slot
+                                         : oldest_slot;
   nflow_cache_entry_t *dst = &c->entries[slot];
   free(dst->response_body);
   dst->key_hash = key_hash;
-  strncpy(dst->model, model ? model : "", sizeof(dst->model) - 1);
+  strncpy(dst->model, eff_model, sizeof(dst->model) - 1);
   dst->model[sizeof(dst->model) - 1] = '\0';
   dst->response_body = copy;
   dst->response_len = body_len;

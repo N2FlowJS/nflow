@@ -86,7 +86,13 @@ void nflow_tracer_record(nflow_tracer_t *t, const nflow_trace_t *tr) {
   if (t->log_path[0] != '\0') {
     FILE *fp = fopen(t->log_path, "a");
     if (fp) {
+      char esc_ep[256];
+      char esc_model[256];
+      char esc_prov[192];
       char esc_preview[400];
+      nflow_json_escape(entry.endpoint, esc_ep, sizeof(esc_ep));
+      nflow_json_escape(entry.model, esc_model, sizeof(esc_model));
+      nflow_json_escape(entry.provider, esc_prov, sizeof(esc_prov));
       nflow_json_escape(entry.prompt_preview, esc_preview, sizeof(esc_preview));
       fprintf(
           fp,
@@ -95,9 +101,9 @@ void nflow_tracer_record(nflow_tracer_t *t, const nflow_trace_t *tr) {
           "\"prompt_tokens\":%u,\"completion_tokens\":%u,\"cost_usd\":%.6f,\"preview\":\"%s\"}\n",
           (unsigned long long)entry.id,
           (long long)entry.timestamp_ms,
-          entry.endpoint,
-          entry.model,
-          entry.provider,
+          esc_ep,
+          esc_model,
+          esc_prov,
           nflow_cache_status_str(entry.cache_status),
           entry.http_status,
           entry.latency_ms,
@@ -172,6 +178,9 @@ size_t nflow_tracer_recent_filtered(
 }
 
 size_t nflow_tracer_format_prometheus(nflow_tracer_t *t, size_t cache_entries, char *buf, size_t cap) {
+  if (!t || !buf || cap == 0) {
+    return 0;
+  }
   nflow_stats_t s;
   nflow_tracer_get_stats(t, cache_entries, &s);
   int n = snprintf(
@@ -229,5 +238,9 @@ size_t nflow_tracer_format_prometheus(nflow_tracer_t *t, size_t cache_entries, c
       s.max_latency_ms,
       s.p95_latency_ms,
       (unsigned long long)s.cache_entries);
-  return n > 0 ? (size_t)n : 0;
+  if (n <= 0) {
+    buf[0] = '\0';
+    return 0;
+  }
+  return ((size_t)n >= cap) ? (cap - 1) : (size_t)n;
 }

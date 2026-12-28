@@ -111,15 +111,41 @@ static void test_exact_cache(void) {
   CHECK(!nflow_cache_get_exact(&c, h, "m1", t0 + 1500, &out, &olen));
   CHECK(nflow_cache_count(&c) == 0);
 
+  /* Overwrite must update existing key in place even when earlier slots are free (no duplicates). */
+  nflow_cache_put_exact(&c, h, "m1", "{\"v\":1}", 7, t0 + 2000);
+  uint64_t h2 = nflow_cache_hash_request("m1", "{\"msg\":2}", 9);
+  nflow_cache_put_exact(&c, h2, "m1", "{\"v\":2}", 7, t0 + 2001);
+  CHECK(nflow_cache_count(&c) == 2);
+  /* Clear slot 0 by replacing cache scenario: put h2 first, then overwrite h2 after free slot exists at 0. */
+  nflow_cache_clear(&c);
+  nflow_cache_put_exact(&c, h, "m1", "{\"slot\":0}", 10, t0 + 3000);
+  nflow_cache_put_exact(&c, h2, "m1", "{\"slot\":1}", 10, t0 + 3001);
+  /* Force slot 0 to expire (t0 + 4050) while h2 at slot 1 stays alive with longer insert time? Make slot 0 old: */
+  nflow_cache_clear(&c);
+  nflow_cache_put_exact(&c, h, "m1", "{\"exp\":0}", 9, t0 + 4000);
+  nflow_cache_put_exact(&c, h2, "m1", "{\"old\":1}", 9, t0 + 4500);
+  /* At t0 + 5100, slot 0 expired (4000+1000=5000 < 5100), slot 1 still live (4500+1000=5500); updating h2 reuses slot 1 with count==1! */
+  nflow_cache_put_exact(&c, h2, "m1", "{\"new\":1}", 9, t0 + 5100);
+  CHECK(nflow_cache_count(&c) == 1);
+  CHECK(nflow_cache_get_exact(&c, h2, "m1", t0 + 5200, &out, &olen));
+  CHECK(strcmp(out, "{\"new\":1}") == 0);
+  free(out);
+
   nflow_cache_destroy(&c);
 }
 
 static void test_trace_and_prometheus(void) {
   nflow_tracer_t t;
-  nflow_tracer_init(&t, NULL);
+  const char *log_path = "/tmp/nflow_trace_escape_test.jsonl";
+  remove(log_path);
+  nflow_tracer_init(&t, log_path);
 
   nflow_trace_t tr;
   memset(&tr, 0, sizeof(tr));
+  snprintf(tr.endpoint, sizeof(tr.endpoint), "/v1/chat?q=\"x\"");
+  snprintf(tr.model, sizeof(tr.model), "m\\\"quoted\\nmodel");
+  snprintf(tr.provider, sizeof(tr.provider), "prov\"1");
+  snprintf(tr.prompt_preview, sizeof(tr.prompt_preview), "line1\n\"line2\"");
   tr.http_status = 200;
   tr.cache_status = NFLOW_CACHE_HIT_EXACT;
   tr.latency_ms = 2.5;
@@ -128,9 +154,25 @@ static void test_trace_and_prometheus(void) {
   tr.est_cost_usd = 0.001;
   nflow_tracer_record(&t, &tr);
 
+  memset(&tr, 0, sizeof(tr));
+  snprintf(tr.endpoint, sizeof(tr.endpoint), "/v1/chat");
+  snprintf(tr.model, sizeof(tr.model), "m2");
+  snprintf(tr.provider, sizeof(tr.provider), "prov2");
+  tr.http_status = 200;
   tr.cache_status = NFLOW_CACHE_MISS;
   tr.latency_ms = 40.0;
   nflow_tracer_record(&t, &tr);
+
+  /* JSONL trace log must escape endpoint, model, provider onto a single valid line per entry. */
+  FILE *lfp = fopen(log_path, "rb");
+  CHECK(lfp != NULL);
+  char lbuf[1024] = {0};
+  size_t lr = fread(lbuf, 1U, sizeof(lbuf) - 1U, lfp);
+  fclose(lfp);
+  remove(log_path);
+  CHECK(lr > 0U);
+  CHECK(strstr(lbuf, "\"endpoint\":\"/v1/chat?q=\\\"x\\\"\"") != NULL);
+  CHECK(strstr(lbuf, "\"provider\":\"prov\\\"1\"") != NULL);
 
   nflow_stats_t s;
   nflow_tracer_get_stats(&t, 3, &s);
@@ -142,9 +184,15 @@ static void test_trace_and_prometheus(void) {
 
   char prom[2048];
   size_t pn = nflow_tracer_format_prometheus(&t, 3, prom, sizeof(prom));
-  CHECK(pn > 0);
+  CHECK(pn > 0 && pn < sizeof(prom));
   CHECK(strstr(prom, "nflow_requests_total 2") != NULL);
   CHECK(strstr(prom, "nflow_cache_hits_total{tier=\"exact\"} 1") != NULL);
+
+  /* Truncated Prometheus buffer must clamp return value strictly below cap. */
+  char tiny_prom[32];
+  size_t tp = nflow_tracer_format_prometheus(&t, 3, tiny_prom, sizeof(tiny_prom));
+  CHECK(tp == sizeof(tiny_prom) - 1U);
+  CHECK(tiny_prom[tp] == '\0');
   nflow_tracer_destroy(&t);
 }
 
