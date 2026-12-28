@@ -634,7 +634,11 @@ static void handle_config_get(nflow_gateway_t *gw, int fd) {
   nflow_mutex_lock(&gw->cfg_mu);
   nflow_config_t c = gw->cfg;
   nflow_mutex_unlock(&gw->cfg_mu);
-  char buf[1024];
+  char esc_bind[256], esc_nbase[256], esc_embed[384];
+  nflow_json_escape(c.bind_host, esc_bind, sizeof(esc_bind));
+  nflow_json_escape(c.nbase_host, esc_nbase, sizeof(esc_nbase));
+  nflow_json_escape(c.embed_model, esc_embed, sizeof(esc_embed));
+  char buf[1536];
   int n = snprintf(
       buf,
       sizeof(buf),
@@ -643,10 +647,10 @@ static void handle_config_get(nflow_gateway_t *gw, int fd) {
       "\"semantic_threshold\":%.3f,\"cache_ttl_sec\":%u,\"cache_max_entries\":%u,"
       "\"rate_limit_rps\":%u,\"upstream_timeout_ms\":%u,\"daily_budget_usd\":%.4f}",
       (unsigned int)c.listen_port,
-      c.bind_host,
-      c.nbase_host,
+      esc_bind,
+      esc_nbase,
       (unsigned int)c.nbase_port,
-      c.embed_model,
+      esc_embed,
       c.enable_exact_cache ? "true" : "false",
       c.enable_semantic_cache ? "true" : "false",
       c.semantic_threshold,
@@ -690,7 +694,10 @@ static void handle_config_post(nflow_gateway_t *gw, int fd, const char *body) {
   if (nflow_json_get_double(body, "daily_budget_usd", &d) && isfinite(d) && d >= 0.0 && d <= 1e9) {
     gw->cfg.daily_budget_usd = d;
   }
-  (void)nflow_json_get_string(body, "embed_model", gw->cfg.embed_model, sizeof(gw->cfg.embed_model));
+  char emb[64] = {0};
+  if (nflow_json_get_string(body, "embed_model", emb, sizeof(emb)) && emb[0] != '\0') {
+    snprintf(gw->cfg.embed_model, sizeof(gw->cfg.embed_model), "%s", emb);
+  }
   nflow_mutex_unlock(&gw->cfg_mu);
   if (reset_rl) {
     nflow_mutex_lock(&gw->rl_mu);
@@ -1345,16 +1352,19 @@ static void handle_nbase_status(nflow_gateway_t *gw, int fd) {
   bool reachable = (st == NFLOW_OK && res.status_code == 200);
   nflow_http_response_free(&res);
 
-  char buf[256];
+  char esc_host[256];
+  nflow_json_escape(host, esc_host, sizeof(esc_host));
+  char buf[384];
   int n = snprintf(
       buf,
       sizeof(buf),
       "{\"enabled\":%s,\"host\":\"%s\",\"port\":%u,\"reachable\":%s}",
       enabled ? "true" : "false",
-      host,
+      esc_host,
       (unsigned int)port,
       reachable ? "true" : "false");
-  nflow_http_send_response(fd, 200, "OK", "application/json", NULL, buf, (size_t)n);
+  size_t out_n = (n > 0 && (size_t)n < sizeof(buf)) ? (size_t)n : (sizeof(buf) - 1U);
+  nflow_http_send_response(fd, 200, "OK", "application/json", NULL, buf, out_n);
 }
 
 static void handle_check_update(int fd) {

@@ -426,7 +426,8 @@ static void test_control_plane_and_fallback(void) {
   /* /api/config live toggle */
   const char *cpost =
       "{\"enable_exact_cache\":false,\"semantic_threshold\":0.85,\"cache_ttl_sec\":120,"
-      "\"rate_limit_rps\":25,\"upstream_timeout_ms\":15000,\"daily_budget_usd\":3.25}";
+      "\"rate_limit_rps\":25,\"upstream_timeout_ms\":15000,\"daily_budget_usd\":3.25,"
+      "\"embed_model\":\"emb\\\"1\\\\x\"}";
   nflow_http_response_t rc;
   CHECK(nflow_http_request("127.0.0.1", 18801, "POST", "/api/config", NULL, NULL, "application/json", cpost, strlen(cpost), 2000, &rc) == NFLOW_OK);
   CHECK(rc.status_code == 200 &&
@@ -434,17 +435,19 @@ static void test_control_plane_and_fallback(void) {
         strstr(rc.body, "\"cache_ttl_sec\":120") != NULL &&
         strstr(rc.body, "\"rate_limit_rps\":25") != NULL &&
         strstr(rc.body, "\"upstream_timeout_ms\":15000") != NULL &&
-        strstr(rc.body, "\"daily_budget_usd\":3.2500") != NULL);
+        strstr(rc.body, "\"daily_budget_usd\":3.2500") != NULL &&
+        strstr(rc.body, "\"embed_model\":\"emb\\\"1\\\\x\"") != NULL);
   nflow_http_response_free(&rc);
 
-  /* Out-of-range values on /api/config must not overwrite valid settings */
+  /* Out-of-range values & empty embed_model on /api/config must not overwrite valid settings */
   const char *cbad =
-      "{\"rate_limit_rps\":-5,\"upstream_timeout_ms\":0,\"daily_budget_usd\":-1.0}";
+      "{\"rate_limit_rps\":-5,\"upstream_timeout_ms\":0,\"daily_budget_usd\":-1.0,\"embed_model\":\"\"}";
   CHECK(nflow_http_request("127.0.0.1", 18801, "POST", "/api/config", NULL, NULL, "application/json", cbad, strlen(cbad), 2000, &rc) == NFLOW_OK);
   CHECK(rc.status_code == 200 &&
         strstr(rc.body, "\"rate_limit_rps\":25") != NULL &&
         strstr(rc.body, "\"upstream_timeout_ms\":15000") != NULL &&
-        strstr(rc.body, "\"daily_budget_usd\":3.2500") != NULL);
+        strstr(rc.body, "\"daily_budget_usd\":3.2500") != NULL &&
+        strstr(rc.body, "\"embed_model\":\"emb\\\"1\\\\x\"") != NULL);
   nflow_http_response_free(&rc);
 
   /* /v1/models */
