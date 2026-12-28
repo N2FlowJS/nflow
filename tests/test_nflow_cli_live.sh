@@ -72,6 +72,15 @@ check_cmd_fail() {
     exit 1
   fi
 }
+check_cmd '"added":true' provider-add cli_gw "http://127.0.0.1:9999/v1" --prefix gw- --prompt-cost 0.5 --completion-cost 1.5 --default
+check_cmd '"cli_gw"' providers
+check_cmd '"saved":true' providers-save "$TMP_DIR/saved_providers.conf"
+if ! grep -q "cli_gw" "$TMP_DIR/saved_providers.conf"; then
+  echo "FAIL: saved_providers.conf missing cli_gw" >&2
+  exit 1
+fi
+check_cmd '"deleted":true' provider-delete cli_gw
+check_cmd_fail '"provider not found"' provider-delete cli_gw
 check_cmd_fail 'provider' reset-circuit 'missing prov&x=1#frag'
 check_cmd_fail '"prompt not found"' prompt-get cli_test
 check_cmd_fail '"prompt not found"' prompt-delete 'missing prompt&x=1#frag'
@@ -123,6 +132,9 @@ check_cmd_fail 'unauthorized' clear-cache --api-key "wrong-secret"
 check_cmd_fail 'unauthorized' clear-cache
 check_cmd '"rate_limit_rps":75' config-set --rate-limit 75 --api-key "cli-secret"
 check_cmd_fail 'unauthorized' config-set --rate-limit 10 --api-key "wrong-secret"
+check_cmd_fail 'unauthorized' provider-add x_unauth "http://127.0.0.1:9999/v1" --api-key "wrong-secret"
+check_cmd_fail 'unauthorized' providers-save "$TMP_DIR/unauth.conf"
+check_cmd_fail 'unauthorized' provider-delete ollama
 
 kill "$PID" 2>/dev/null || true
 wait "$PID" 2>/dev/null || true
@@ -169,4 +181,4 @@ check_cmd '"upstream_timeout_ms":8000' config
 check_cmd '"daily_budget_usd":9.2500' config
 check_cmd '"embed_model":"text-embedding-3-large"' config
 
-echo "nflow-cli live integration test passed (39/39 checks)"
+echo "nflow-cli live integration test passed (48/48 checks)"

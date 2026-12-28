@@ -28,6 +28,11 @@ static void usage(const char *prog) {
       "  %s metrics [--url <url>]\n"
       "  %s providers [--url <url>]\n"
       "  %s providers-health [--url <url>]\n"
+      "  %s provider-add <name> <url> [--prefix <pfx>] [--provider-key <key>]\n"
+      "                 [--prompt-cost <usd>] [--completion-cost <usd>] [--default]\n"
+      "                 [--url <url>] [--api-key <key>]\n"
+      "  %s provider-delete <name> [--url <url>] [--api-key <key>]\n"
+      "  %s providers-save [path] [--url <url>] [--api-key <key>]\n"
       "  %s reset-circuit <name> [--url <url>] [--api-key <key>]\n"
       "  %s prompts [--url <url>]\n"
       "  %s prompt-set <name> <system> [--url <url>] [--api-key <key>]\n"
@@ -41,6 +46,9 @@ static void usage(const char *prog) {
       "  %s eval <suite.json> [--url <url>] [--api-key <key>] [--min-pass-rate <0..1>]\n"
       "  %s compare <model_a> <model_b> <input> <expected> [--url <url>] [--api-key <key>]\n",
       NFLOW_VERSION_STR,
+      prog,
+      prog,
+      prog,
       prog,
       prog,
       prog,
@@ -207,6 +215,145 @@ static int run_config_set(
   return res->status_code == 200 ? 0 : 1;
 }
 
+static int run_provider_add(
+    int argc,
+    char **argv,
+    const char *host,
+    uint16_t port,
+    const char *url,
+    const char *api_key,
+    nflow_http_response_t *res) {
+  if (argc < 4) {
+    fprintf(stderr, "Usage: provider-add <name> <url> [options]\n");
+    return 1;
+  }
+  const char *pname = argv[2];
+  const char *purl = argv[3];
+  if (pname[0] == '\0' || strlen(pname) >= 64U) {
+    fprintf(stderr, "Invalid provider name (1..63 chars)\n");
+    return 1;
+  }
+  char phost[128];
+  uint16_t pport = 0;
+  if (!nflow_parse_http_url(purl, phost, sizeof(phost), &pport, NULL, 0)) {
+    fprintf(stderr, "Invalid provider URL: %s\n", purl);
+    return 1;
+  }
+
+  const char *prefix = "";
+  const char *pkey = "";
+  double prompt_cost = 0.0;
+  double comp_cost = 0.0;
+  bool is_default = false;
+
+  for (int i = 4; i < argc; i++) {
+    const char *flag = argv[i];
+    if (strcmp(flag, "--url") == 0 || strcmp(flag, "--api-key") == 0) {
+      i++;
+      continue;
+    }
+    if (strcmp(flag, "--default") == 0) {
+      is_default = true;
+      continue;
+    }
+    if (i + 1 >= argc) {
+      fprintf(stderr, "Missing value for %s\n", flag);
+      return 1;
+    }
+    const char *val = argv[++i];
+    if (strcmp(flag, "--prefix") == 0) {
+      if (strlen(val) >= 64U) {
+        fprintf(stderr, "Invalid --prefix (too long)\n");
+        return 1;
+      }
+      prefix = val;
+    } else if (strcmp(flag, "--provider-key") == 0) {
+      if (strlen(val) >= 256U) {
+        fprintf(stderr, "Invalid --provider-key (too long)\n");
+        return 1;
+      }
+      pkey = val;
+    } else if (strcmp(flag, "--prompt-cost") == 0) {
+      if (!parse_double_range(val, 0.0, 1e6, &prompt_cost)) {
+        fprintf(stderr, "Invalid --prompt-cost (must be 0..1e6): %s\n", val);
+        return 1;
+      }
+    } else if (strcmp(flag, "--completion-cost") == 0) {
+      if (!parse_double_range(val, 0.0, 1e6, &comp_cost)) {
+        fprintf(stderr, "Invalid --completion-cost (must be 0..1e6): %s\n", val);
+        return 1;
+      }
+    } else {
+      fprintf(stderr, "Unknown provider-add flag: %s\n", flag);
+      return 1;
+    }
+  }
+
+  char ename[256], eurl[512], epfx[256], ekey[512], body[1792];
+  int n = -1;
+  bool ok = (nflow_json_escape_exact(pname, ename, sizeof(ename)) &&
+             nflow_json_escape_exact(purl, eurl, sizeof(eurl)) &&
+             nflow_json_escape_exact(prefix, epfx, sizeof(epfx)) &&
+             nflow_json_escape_exact(pkey, ekey, sizeof(ekey)));
+  if (ok) {
+    n = snprintf(
+        body,
+        sizeof(body),
+        "{\"name\":\"%s\",\"url\":\"%s\",\"model_prefix\":\"%s\",\"api_key\":\"%s\","
+        "\"cost_per_1k_prompt\":%.6f,\"cost_per_1k_completion\":%.6f,\"is_default\":%s}",
+        ename,
+        eurl,
+        epfx,
+        ekey,
+        prompt_cost,
+        comp_cost,
+        is_default ? "true" : "false");
+  }
+  if (!ok || n < 0 || (size_t)n >= sizeof(body)) {
+    fprintf(stderr, "Invalid or too-large provider payload\n");
+    return 1;
+  }
+  if (nflow_http_request(host, port, "POST", "/api/providers", api_key, NULL, "application/json", body, (size_t)n, 5000, res) != NFLOW_OK) {
+    fprintf(stderr, "Failed to reach %s/api/providers\n", url);
+    return 1;
+  }
+  printf("%s\n", res->body ? res->body : "");
+  return (res->status_code == 200 || res->status_code == 201) ? 0 : 1;
+}
+
+static int run_providers_save(
+    int argc,
+    char **argv,
+    const char *host,
+    uint16_t port,
+    const char *url,
+    const char *api_key,
+    nflow_http_response_t *res) {
+  char body[640] = "{}";
+  size_t blen = 2U;
+  if (argc >= 3 && (strcmp(argv[2], "--url") != 0 && strcmp(argv[2], "--api-key") != 0)) {
+    const char *path_arg = argv[2];
+    char epath[512];
+    if (path_arg[0] == '\0' || strlen(path_arg) >= 256U ||
+        !nflow_json_escape_exact(path_arg, epath, sizeof(epath))) {
+      fprintf(stderr, "Invalid or too-long providers file path\n");
+      return 1;
+    }
+    int n = snprintf(body, sizeof(body), "{\"path\":\"%s\"}", epath);
+    if (n < 0 || (size_t)n >= sizeof(body)) {
+      fprintf(stderr, "Invalid or too-long providers file path\n");
+      return 1;
+    }
+    blen = (size_t)n;
+  }
+  if (nflow_http_request(host, port, "POST", "/api/providers/save", api_key, NULL, "application/json", body, blen, 5000, res) != NFLOW_OK) {
+    fprintf(stderr, "Failed to reach %s/api/providers/save\n", url);
+    return 1;
+  }
+  printf("%s\n", res->body ? res->body : "");
+  return res->status_code == 200 ? 0 : 1;
+}
+
 static char *read_entire_file(const char *path, size_t *out_len) {
   FILE *fp = fopen(path, "rb");
   if (!fp) return NULL;
@@ -336,6 +483,27 @@ int main(int argc, char **argv) {
     }
   } else if (strcmp(cmd, "config-set") == 0) {
     exit_code = run_config_set(argc, argv, host, port, url, api_key, &res);
+  } else if (strcmp(cmd, "provider-add") == 0) {
+    exit_code = run_provider_add(argc, argv, host, port, url, api_key, &res);
+  } else if (strcmp(cmd, "provider-delete") == 0 && argc >= 3) {
+    char enc[256];
+    char path[320];
+    if (argv[2][0] == '\0' || strlen(argv[2]) >= 64U ||
+        !nflow_url_encode_component(argv[2], enc, sizeof(enc))) {
+      fprintf(stderr, "Invalid or too-long provider name: %s\n", argv[2]);
+      exit_code = 1;
+    } else {
+      snprintf(path, sizeof(path), "/api/providers/%s", enc);
+      if (nflow_http_request(host, port, "DELETE", path, api_key, NULL, "application/json", NULL, 0, 5000, &res) != NFLOW_OK) {
+        fprintf(stderr, "Failed to reach %s%s\n", url, path);
+        exit_code = 1;
+      } else {
+        printf("%s\n", res.body ? res.body : "");
+        exit_code = res.status_code == 200 ? 0 : 1;
+      }
+    }
+  } else if (strcmp(cmd, "providers-save") == 0) {
+    exit_code = run_providers_save(argc, argv, host, port, url, api_key, &res);
   } else if (strcmp(cmd, "prompts") == 0) {
     if (nflow_http_request(host, port, "GET", "/api/prompts", api_key, NULL, "application/json", NULL, 0, 5000, &res) != NFLOW_OK) {
       fprintf(stderr, "Failed to reach %s/api/prompts\n", url);
