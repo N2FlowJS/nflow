@@ -66,6 +66,7 @@ static void handle_tools_list(const char *id_raw) {
       "{\"name\":\"nflow_save_prompt\",\"description\":\"Save a new prompt version\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"},\"system\":{\"type\":\"string\"},\"user_template\":{\"type\":\"string\"}},\"required\":[\"name\",\"system\"]}}",
       "{\"name\":\"nflow_delete_prompt\",\"description\":\"Delete all versions of a named prompt\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"}},\"required\":[\"name\"]}}",
       "{\"name\":\"nflow_run_eval\",\"description\":\"Run an automated eval assertion against a model\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"model\":{\"type\":\"string\"},\"input\":{\"type\":\"string\"},\"expected_contains\":{\"type\":\"string\"}},\"required\":[\"input\"]}}",
+      "{\"name\":\"nflow_eval_batch\",\"description\":\"Run a batch eval suite against nflowd (up to 32 cases)\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"cases\":{\"type\":\"array\",\"items\":{\"type\":\"object\"}},\"suite_json\":{\"type\":\"string\"}}}}",
       "{\"name\":\"nflow_compare_models\",\"description\":\"Compare two models A vs B on the same eval input\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"model_a\":{\"type\":\"string\"},\"model_b\":{\"type\":\"string\"},\"input\":{\"type\":\"string\"},\"expected_contains\":{\"type\":\"string\"}},\"required\":[\"model_a\",\"model_b\",\"input\"]}}",
       "{\"name\":\"nflow_clear_cache\",\"description\":\"Clear the exact in-memory response cache\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}}",
       "{\"name\":\"nflow_clear_traces\",\"description\":\"Clear in-memory trace buffer and reset counters\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}}",
@@ -84,6 +85,125 @@ static void handle_tools_list(const char *id_raw) {
   }
   fputs("]}}\n", stdout);
   fflush(stdout);
+}
+
+static const char *skip_ws(const char *p) {
+  while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n') p++;
+  return p;
+}
+
+static bool scan_json_array_span(const char *start, size_t *span_len, size_t *obj_count) {
+  if (!start || *start != '[') return false;
+  const char *p = start;
+  int arr_depth = 0;
+  int obj_depth = 0;
+  bool in_str = false;
+  size_t objects = 0;
+  while (*p != '\0') {
+    if (in_str) {
+      if (*p == '\\') {
+        if (p[1] == '\0') return false;
+        p += 2;
+        continue;
+      }
+      if (*p == '"') in_str = false;
+      p++;
+      continue;
+    }
+    if (*p == '"') {
+      in_str = true;
+    } else if (*p == '[') {
+      arr_depth++;
+    } else if (*p == ']') {
+      arr_depth--;
+      if (arr_depth == 0) {
+        if (obj_depth != 0) return false;
+        p++;
+        if (span_len) *span_len = (size_t)(p - start);
+        if (obj_count) *obj_count = objects;
+        return true;
+      }
+    } else if (*p == '{') {
+      obj_depth++;
+    } else if (*p == '}') {
+      if (obj_depth <= 0) return false;
+      obj_depth--;
+      if (obj_depth == 0 && arr_depth == 1) objects++;
+    }
+    p++;
+  }
+  return false;
+}
+
+static const char *args_object_start(const char *args) {
+  if (!args) return NULL;
+  const char *p = skip_ws(args);
+  if (*p == '{') return p;
+  if (strncmp(p, "\"arguments\"", 11) == 0) {
+    p = skip_ws(p + 11);
+    if (*p == ':') {
+      p = skip_ws(p + 1);
+      if (*p == '{') return p;
+    }
+  }
+  return NULL;
+}
+
+/* Finds a top-level key in a JSON object and returns whether the key exists.
+ * If the value is a balanced JSON array, sets *arr_start, *arr_len, *obj_count. */
+static bool find_key_array_value(
+    const char *obj,
+    const char *key,
+    bool *found_key,
+    const char **arr_start,
+    size_t *arr_len,
+    size_t *obj_count) {
+  if (found_key) *found_key = false;
+  if (!obj || *obj != '{' || !key) return false;
+  size_t klen = strlen(key);
+  const char *p = obj + 1;
+  int depth = 1;
+  bool in_str = false;
+  while (*p != '\0' && depth > 0) {
+    p = skip_ws(p);
+    if (in_str) {
+      if (*p == '\\' && p[1] != '\0') {
+        p += 2;
+        continue;
+      }
+      if (*p == '"') in_str = false;
+      p++;
+      continue;
+    }
+    if (depth == 1 && *p == '"') {
+      const char *ks = p + 1;
+      const char *ke = ks;
+      while (*ke != '\0' && *ke != '"') {
+        if (*ke == '\\' && ke[1] != '\0') ke += 2;
+        else ke++;
+      }
+      if (*ke != '"') return false;
+      bool match = ((size_t)(ke - ks) == klen && strncmp(ks, key, klen) == 0);
+      p = skip_ws(ke + 1);
+      if (*p != ':') {
+        continue;
+      }
+      p = skip_ws(p + 1);
+      if (match) {
+        if (found_key) *found_key = true;
+        if (*p != '[') return false;
+        if (!scan_json_array_span(p, arr_len, obj_count)) return false;
+        if (arr_start) *arr_start = p;
+        return true;
+      }
+      continue;
+    }
+    if (*p == '"') in_str = true;
+    else if (*p == '{' || *p == '[') depth++;
+    else if (*p == '}' || *p == ']') depth--;
+    if (*p != '\0') p++;
+  }
+  return false;
 }
 
 static void call_http(const char *id_raw, const char *method, const char *path, const char *body) {
@@ -276,6 +396,68 @@ static void handle_tools_call(const char *id_raw, const char *line) {
       return;
     }
     call_http(id_raw, "POST", "/api/evals/run", body);
+  } else if (strcmp(name, "nflow_eval_batch") == 0) {
+    const char *args_obj = args_object_start(args);
+    bool found_cases = false;
+    const char *arr = NULL;
+    size_t arr_len = 0;
+    size_t obj_count = 0;
+    bool valid = false;
+    char *suite = NULL;
+
+    if (args_obj && find_key_array_value(args_obj, "cases", &found_cases, &arr, &arr_len, &obj_count)) {
+      valid = true;
+    } else if (found_cases) {
+      write_tool_result(id_raw, "Invalid cases array for nflow_eval_batch", true);
+      return;
+    } else {
+      const size_t suite_cap = 32768;
+      suite = (char *)malloc(suite_cap);
+      if (!suite) {
+        write_tool_result(id_raw, "Out of memory", true);
+        return;
+      }
+      if (!nflow_json_get_string(args, "suite_json", suite, suite_cap)) {
+        free(suite);
+        write_tool_result(id_raw, "Provide a non-empty cases array or suite_json string", true);
+        return;
+      }
+      const char *s = skip_ws(suite);
+      if (*s == '[') {
+        if (scan_json_array_span(s, &arr_len, &obj_count) && *skip_ws(s + arr_len) == '\0') {
+          arr = s;
+          valid = true;
+        }
+      } else if (*s == '{') {
+        bool inner_found = false;
+        if (find_key_array_value(s, "cases", &inner_found, &arr, &arr_len, &obj_count)) {
+          valid = true;
+        }
+      }
+    }
+
+    if (!valid || !arr || arr_len == 0 || arr_len > 32768 || obj_count == 0 || obj_count > 32) {
+      free(suite);
+      write_tool_result(id_raw, "Invalid or empty eval batch payload (expected 1..32 case objects)", true);
+      return;
+    }
+
+    size_t body_cap = arr_len + 16;
+    char *body = (char *)malloc(body_cap);
+    if (!body) {
+      free(suite);
+      write_tool_result(id_raw, "Out of memory", true);
+      return;
+    }
+    int n = snprintf(body, body_cap, "{\"cases\":%.*s}", (int)arr_len, arr);
+    free(suite);
+    if (n < 0 || (size_t)n >= body_cap) {
+      free(body);
+      write_tool_result(id_raw, "Failed to encode eval batch payload", true);
+      return;
+    }
+    call_http(id_raw, "POST", "/api/evals/batch", body);
+    free(body);
   } else if (strcmp(name, "nflow_compare_models") == 0) {
     char ma[64] = "default", mb[64] = "default", input[1024] = {0}, exp[256] = {0};
     char ema[192], emb[192], ein[2048], eexp[512], body[3328];

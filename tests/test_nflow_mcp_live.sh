@@ -46,6 +46,8 @@ OUT="$(printf '%s\n' \
   '{"jsonrpc":"2.0","id":15,"method":"tools/call","params":{"name":"nflow_get_prompt","arguments":{"name":"mcp & prompt"}}}' \
   '{"jsonrpc":"2.0","id":16,"method":"tools/call","params":{"name":"nflow_delete_prompt","arguments":{"name":"mcp & prompt"}}}' \
   '{"jsonrpc":"2.0","id":17,"method":"tools/call","params":{"name":"nflow_compare_models","arguments":{"model_a":"m\"a","model_b":"m\\b","input":"hi \"mcp\"","expected_contains":"ok"}}}' \
+  '{"jsonrpc":"2.0","id":30,"method":"tools/call","params":{"name":"nflow_eval_batch","arguments":{"cases":[{"case_id":"c1","model":"default","input":"hi","expected_contains":"ok"},{"case_id":"c2","model":"default","input":"ping","expected_contains":"pong"}]}}}' \
+  '{"jsonrpc":"2.0","id":31,"method":"tools/call","params":{"name":"nflow_eval_batch","arguments":{"suite_json":"{\"cases\":[{\"case_id\":\"s1\",\"model\":\"default\",\"input\":\"hello\",\"expected_contains\":\"world\"}]}"}}}' \
   '{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"nflow_list_traces","arguments":{"limit":5}}}' \
   '{"jsonrpc":"2.0","id":29,"method":"tools/call","params":{"name":"nflow_export_traces","arguments":{}}}' \
   '{"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"nflow_clear_traces","arguments":{}}}' \
@@ -61,9 +63,17 @@ OUT="$(printf '%s\n' \
 
 ERR_COUNT="$(printf '%s\n' "$OUT" | grep -c '"isError":true' || true)"
 OK_COUNT="$(printf '%s\n' "$OUT" | grep -c '"isError":false' || true)"
-if [[ "$ERR_COUNT" -ne 0 || "$OK_COUNT" -ne 24 ]]; then
-  echo "Expected 24 successful MCP calls, got ok=$OK_COUNT err=$ERR_COUNT" >&2
+if [[ "$ERR_COUNT" -ne 0 || "$OK_COUNT" -ne 26 ]]; then
+  echo "Expected 26 successful MCP calls, got ok=$OK_COUNT err=$ERR_COUNT" >&2
   echo "$OUT" >&2
+  exit 1
+fi
+if ! printf '%s\n' "$OUT" | grep -q 'id":30.*total.*2'; then
+  echo "Expected nflow_eval_batch cases call to report total 2: $OUT" >&2
+  exit 1
+fi
+if ! printf '%s\n' "$OUT" | grep -q 'id":31.*total.*1'; then
+  echo "Expected nflow_eval_batch suite_json call to report total 1: $OUT" >&2
   exit 1
 fi
 if ! printf '%s\n' "$OUT" | grep -q 'rate_limit_rps.*90'; then
@@ -85,10 +95,14 @@ BAD_CFG_OUT="$(printf '%s\n' \
   '{"jsonrpc":"2.0","id":24,"method":"tools/call","params":{"name":"nflow_delete_provider","arguments":{"name":"mcp_gw"}}}' \
   '{"jsonrpc":"2.0","id":25,"method":"tools/call","params":{"name":"nflow_add_provider","arguments":{"name":"bad_url","url":"ftp://example.com/v1"}}}' \
   '{"jsonrpc":"2.0","id":26,"method":"tools/call","params":{"name":"nflow_add_provider","arguments":{"name":"bad_cost","url":"http://127.0.0.1:19999/v1","cost_per_1k_prompt":-1}}}' \
+  '{"jsonrpc":"2.0","id":32,"method":"tools/call","params":{"name":"nflow_eval_batch","arguments":{}}}' \
+  '{"jsonrpc":"2.0","id":33,"method":"tools/call","params":{"name":"nflow_eval_batch","arguments":{"cases":[]}}}' \
+  '{"jsonrpc":"2.0","id":34,"method":"tools/call","params":{"name":"nflow_eval_batch","arguments":{"suite_json":"not-json"}}}' \
+  '{"jsonrpc":"2.0","id":35,"method":"tools/call","params":{"name":"nflow_eval_batch","arguments":{"cases":"invalid"}}}' \
   | "$MCP_BIN" --url "http://127.0.0.1:$PORT")"
 BAD_ERR_COUNT="$(printf '%s\n' "$BAD_CFG_OUT" | grep -c '"isError":true' || true)"
-if [[ "$BAD_ERR_COUNT" -ne 5 ]]; then
-  echo "Expected 5 validation/not-found errors from MCP calls, got $BAD_ERR_COUNT: $BAD_CFG_OUT" >&2
+if [[ "$BAD_ERR_COUNT" -ne 9 ]]; then
+  echo "Expected 9 validation/not-found errors from MCP calls, got $BAD_ERR_COUNT: $BAD_CFG_OUT" >&2
   exit 1
 fi
 
@@ -141,4 +155,4 @@ if [[ "$WRONG_ERR_COUNT" -ne 4 || "$WRONG_MSG_COUNT" -ne 4 ]]; then
   exit 1
 fi
 
-echo "nflow-mcp live integration test passed (24/24 calls + 5 error checks + 9 auth checks)"
+echo "nflow-mcp live integration test passed (26/26 calls + 9 error checks + 9 auth checks)"

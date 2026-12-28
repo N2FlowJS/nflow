@@ -27,6 +27,8 @@ file(WRITE "${REQ_FILE}"
   "{\"jsonrpc\":\"2.0\",\"id\":8,\"method\":\"tools/call\",\"params\":{\"name\":\"nflow_memory_recall\",\"arguments\":{\"query\":\"\"}}}\n"
   "{\"jsonrpc\":\"2.0\",\"id\":9,\"method\":\"tools/call\",\"params\":{\"name\":\"nflow_add_provider\",\"arguments\":{\"name\":\"bad\",\"url\":\"ftp://invalid\"}}}\n"
   "{\"jsonrpc\":\"2.0\",\"id\":10,\"method\":\"tools/call\",\"params\":{\"name\":\"nflow_delete_provider\",\"arguments\":{}}}\n"
+  "{\"jsonrpc\":\"2.0\",\"id\":11,\"method\":\"tools/call\",\"params\":{\"name\":\"nflow_eval_batch\",\"arguments\":{}}}\n"
+  "{\"jsonrpc\":\"2.0\",\"id\":12,\"method\":\"tools/call\",\"params\":{\"name\":\"nflow_eval_batch\",\"arguments\":{\"cases\":[]}}}\n"
   "{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"unknown/method\"}\n"
 )
 
@@ -42,7 +44,7 @@ if(NOT MCP_RC EQUAL 0)
   message(FATAL_ERROR "nflow-mcp exited with code ${MCP_RC}")
 endif()
 
-# Expect protocolVersion, ping result, 24 tools, unknown tool error, and -32601 error
+# Expect protocolVersion, ping result, 25 tools, unknown tool error, and -32601 error
 if(NOT MCP_OUT MATCHES "\"protocolVersion\":\"2024-11-05\"")
   message(FATAL_ERROR "Missing protocolVersion in output:\n${MCP_OUT}")
 endif()
@@ -51,8 +53,11 @@ if(NOT MCP_OUT MATCHES "\"id\":2,\"result\":\\{\\}")
 endif()
 string(REGEX MATCHALL "\"name\":\"nflow_[^\"]+\"" TOOL_MATCHES "${MCP_OUT}")
 list(LENGTH TOOL_MATCHES TOOL_COUNT)
-if(NOT TOOL_COUNT EQUAL 24)
-  message(FATAL_ERROR "Expected 24 MCP tools, got ${TOOL_COUNT}:\n${MCP_OUT}")
+if(NOT TOOL_COUNT EQUAL 25)
+  message(FATAL_ERROR "Expected 25 MCP tools, got ${TOOL_COUNT}:\n${MCP_OUT}")
+endif()
+if(NOT MCP_OUT MATCHES "\"name\":\"nflow_eval_batch\"")
+  message(FATAL_ERROR "Missing nflow_eval_batch in tools/list:\n${MCP_OUT}")
 endif()
 if(NOT MCP_OUT MATCHES "\"name\":\"nflow_export_traces\"")
   message(FATAL_ERROR "Missing nflow_export_traces in tools/list:\n${MCP_OUT}")
@@ -92,6 +97,12 @@ if(NOT MCP_OUT MATCHES "\"id\":9,.*Invalid or missing provider URL")
 endif()
 if(NOT MCP_OUT MATCHES "\"id\":10,.*Invalid or missing provider name")
   message(FATAL_ERROR "Missing empty provider name rejection in output:\n${MCP_OUT}")
+endif()
+if(NOT MCP_OUT MATCHES "\"id\":11,.*Provide a non-empty cases array or suite_json string")
+  message(FATAL_ERROR "Missing empty nflow_eval_batch rejection in output:\n${MCP_OUT}")
+endif()
+if(NOT MCP_OUT MATCHES "\"id\":12,.*Invalid or empty eval batch payload")
+  message(FATAL_ERROR "Missing empty cases array rejection in output:\n${MCP_OUT}")
 endif()
 
 execute_process(COMMAND "${PROG}" --url "http://" RESULT_VARIABLE BAD_URL_RC ERROR_VARIABLE BAD_URL_ERR)
