@@ -403,6 +403,82 @@ inline bool build_eval_run_json(
   return true;
 }
 
+inline bool build_eval_compare_json(
+    const char *model_a,
+    const char *model_b,
+    const char *input,
+    const char *expected_contains,
+    std::string *out_json,
+    std::string *out_err) {
+  if (!out_json) return false;
+  out_json->clear();
+  if (out_err) out_err->clear();
+
+  auto check_model = [&](const char *m, const char *label) -> bool {
+    if (!m || m[0] == '\0') {
+      if (out_err) *out_err = std::string(label) + " is required";
+      return false;
+    }
+    size_t len = 0U;
+    bool has_non_ws = false;
+    for (const unsigned char *p = reinterpret_cast<const unsigned char *>(m); *p != '\0'; ++p) {
+      if (*p < 0x20U) {
+        if (out_err) *out_err = std::string("Invalid control character in ") + label;
+        return false;
+      }
+      if (*p != ' ' && *p != '\t') has_non_ws = true;
+      if (++len >= 64U) {
+        if (out_err) *out_err = std::string(label) + " too long (max 63 chars)";
+        return false;
+      }
+    }
+    if (!has_non_ws) {
+      if (out_err) *out_err = std::string(label) + " cannot be blank";
+      return false;
+    }
+    return true;
+  };
+
+  if (!check_model(model_a, "model_a") || !check_model(model_b, "model_b")) {
+    return false;
+  }
+  if (!input || input[0] == '\0') {
+    if (out_err) *out_err = "Eval input is required";
+    return false;
+  }
+  bool in_non_ws = false;
+  for (const unsigned char *p = reinterpret_cast<const unsigned char *>(input); *p != '\0'; ++p) {
+    if (*p != ' ' && *p != '\t' && *p != '\r' && *p != '\n') {
+      in_non_ws = true;
+      break;
+    }
+  }
+  if (!in_non_ws) {
+    if (out_err) *out_err = "Eval input cannot be blank";
+    return false;
+  }
+  if (std::strlen(input) >= 1024U) {
+    if (out_err) *out_err = "Eval input too long (max 1023 chars)";
+    return false;
+  }
+  const char *exp = expected_contains ? expected_contains : "";
+  if (std::strlen(exp) >= 256U) {
+    if (out_err) *out_err = "expected_contains too long (max 255 chars)";
+    return false;
+  }
+
+  *out_json = "{\"model_a\":\"";
+  append_json_escaped(*out_json, model_a);
+  *out_json += "\",\"model_b\":\"";
+  append_json_escaped(*out_json, model_b);
+  *out_json += "\",\"input\":\"";
+  append_json_escaped(*out_json, input);
+  *out_json += "\",\"expected_contains\":\"";
+  append_json_escaped(*out_json, exp);
+  *out_json += "\"}";
+  return true;
+}
+
 inline bool build_provider_upsert_json(
     const char *name,
     const char *model_prefix,

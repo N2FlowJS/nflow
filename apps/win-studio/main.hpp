@@ -83,6 +83,8 @@ enum {
   ID_BTN_EXPORT_TRACES = 141,
   ID_BTN_RECALL_MEMORY = 142,
   ID_BTN_NBASE_STATUS = 143,
+  ID_EDIT_EVAL_MODEL_B = 144,
+  ID_BTN_COMPARE_EVAL = 145,
   ID_TIMER_STATS = 301
 };
 
@@ -171,9 +173,11 @@ struct State {
   HWND btn_save_prompt = nullptr;
   HWND btn_del_prompt = nullptr;
   HWND edit_eval_model = nullptr;
+  HWND edit_eval_model_b = nullptr;
   HWND edit_eval_input = nullptr;
   HWND edit_eval_expect = nullptr;
   HWND btn_run_eval = nullptr;
+  HWND btn_compare_eval = nullptr;
   HWND list_items = nullptr;
   HWND edit_out = nullptr;
   ui::Theme theme;
@@ -614,15 +618,20 @@ inline void layout_controls(HWND hwnd, int w, int h) {
       MoveWindow(s->btn_save_prompt, 22 + cw - 14 - pr_btn_w, 187, pr_btn_w, 28, TRUE);
     }
 
-    const int ev_mdl_w = 104, ev_exp_w = 148, ev_btn_w = 96;
-    int ev_in_w = cw - 28 - ev_mdl_w - ev_exp_w - ev_btn_w - 24;
-    if (ev_in_w < 120) ev_in_w = 120;
+    const int ev_mdl_w = 92, ev_mdlb_w = 92, ev_exp_w = 128, ev_btn_w = 84, ev_cmp_w = 98;
+    int ev_in_w = cw - 28 - ev_mdl_w - ev_mdlb_w - ev_exp_w - ev_btn_w - ev_cmp_w - 40;
+    if (ev_in_w < 100) ev_in_w = 100;
     int ex = 36;
     if (s->edit_eval_model) {
       ShowWindow(s->edit_eval_model, is_prm ? SW_SHOW : SW_HIDE);
       MoveWindow(s->edit_eval_model, ex, 242, ev_mdl_w, 26, TRUE);
     }
     ex += ev_mdl_w + 8;
+    if (s->edit_eval_model_b) {
+      ShowWindow(s->edit_eval_model_b, is_prm ? SW_SHOW : SW_HIDE);
+      MoveWindow(s->edit_eval_model_b, ex, 242, ev_mdlb_w, 26, TRUE);
+    }
+    ex += ev_mdlb_w + 8;
     if (s->edit_eval_input) {
       ShowWindow(s->edit_eval_input, is_prm ? SW_SHOW : SW_HIDE);
       MoveWindow(s->edit_eval_input, ex, 242, ev_in_w, 26, TRUE);
@@ -634,7 +643,11 @@ inline void layout_controls(HWND hwnd, int w, int h) {
     }
     if (s->btn_run_eval) {
       ShowWindow(s->btn_run_eval, is_prm ? SW_SHOW : SW_HIDE);
-      MoveWindow(s->btn_run_eval, 22 + cw - 14 - ev_btn_w, 241, ev_btn_w, 28, TRUE);
+      MoveWindow(s->btn_run_eval, 22 + cw - 14 - ev_cmp_w - 8 - ev_btn_w, 241, ev_btn_w, 28, TRUE);
+    }
+    if (s->btn_compare_eval) {
+      ShowWindow(s->btn_compare_eval, is_prm ? SW_SHOW : SW_HIDE);
+      MoveWindow(s->btn_compare_eval, 22 + cw - 14 - ev_cmp_w, 241, ev_cmp_w, 28, TRUE);
     }
   }
 
@@ -934,6 +947,7 @@ inline void paint_main(HWND hwnd) {
   ui::draw_input_border(hdc, s.edit_prompt_name, hwnd, s.theme);
   ui::draw_input_border(hdc, s.edit_prompt_sys, hwnd, s.theme);
   ui::draw_input_border(hdc, s.edit_eval_model, hwnd, s.theme);
+  ui::draw_input_border(hdc, s.edit_eval_model_b, hwnd, s.theme);
   ui::draw_input_border(hdc, s.edit_eval_input, hwnd, s.theme);
   ui::draw_input_border(hdc, s.edit_eval_expect, hwnd, s.theme);
   ui::draw_input_border(hdc, s.edit_trace_query, hwnd, s.theme);
@@ -1093,11 +1107,14 @@ inline LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                                            s->theme.font_bold, BS_OWNERDRAW);
       s->btn_del_prompt = ui::make_button(hwnd, hinst, ID_BTN_DEL_PROMPT, "Delete Prompt", 0, 0, 160, 28,
                                           s->theme.font_ui, BS_OWNERDRAW);
-      s->edit_eval_model = make_prompt_edit(ID_EDIT_EVAL_MODEL, L"model", 104);
-      s->edit_eval_input = make_prompt_edit(ID_EDIT_EVAL_INPUT, L"eval input", 260);
-      s->edit_eval_expect = make_prompt_edit(ID_EDIT_EVAL_EXPECT, L"expected contains", 148);
-      s->btn_run_eval = ui::make_button(hwnd, hinst, ID_BTN_RUN_EVAL, "Run Eval", 0, 0, 96, 28,
+      s->edit_eval_model = make_prompt_edit(ID_EDIT_EVAL_MODEL, L"model A", 92);
+      s->edit_eval_model_b = make_prompt_edit(ID_EDIT_EVAL_MODEL_B, L"model B", 92);
+      s->edit_eval_input = make_prompt_edit(ID_EDIT_EVAL_INPUT, L"eval input", 220);
+      s->edit_eval_expect = make_prompt_edit(ID_EDIT_EVAL_EXPECT, L"expected contains", 128);
+      s->btn_run_eval = ui::make_button(hwnd, hinst, ID_BTN_RUN_EVAL, "Run Eval", 0, 0, 84, 28,
                                         s->theme.font_bold, BS_OWNERDRAW);
+      s->btn_compare_eval = ui::make_button(hwnd, hinst, ID_BTN_COMPARE_EVAL, "Compare A/B", 0, 0, 98, 28,
+                                            s->theme.font_ui, BS_OWNERDRAW);
 
       s->btn_upd_check = ui::make_button(hwnd, hinst, ID_BTN_UPD_CHECK, "Check & Update", 0, 0, 130, 26, s->theme.font_bold, BS_OWNERDRAW);
       s->edit_upd_tag = CreateWindowExW(0, L"EDIT", L"latest",
@@ -1744,6 +1761,40 @@ inline LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
           g_state->status_msg = "Unauthorized (401): provide valid --api-key for /api/evals/run.";
         } else {
           g_state->status_msg = "Eval failed (HTTP " + std::to_string(code_http) + ").";
+        }
+        InvalidateRect(hwnd, nullptr, FALSE);
+      } else if (id == ID_BTN_COMPARE_EVAL) {
+        char ma[128] = {0}, mb[128] = {0}, ein[1056] = {0}, eexp[320] = {0};
+        if (g_state->edit_eval_model) GetWindowTextA(g_state->edit_eval_model, ma, static_cast<int>(sizeof(ma) - 1));
+        if (g_state->edit_eval_model_b) GetWindowTextA(g_state->edit_eval_model_b, mb, static_cast<int>(sizeof(mb) - 1));
+        if (g_state->edit_eval_input) GetWindowTextA(g_state->edit_eval_input, ein, static_cast<int>(sizeof(ein) - 1));
+        if (g_state->edit_eval_expect) GetWindowTextA(g_state->edit_eval_expect, eexp, static_cast<int>(sizeof(eexp) - 1));
+        std::string payload, err;
+        if (!nflow_studio_cli::build_eval_compare_json(ma, mb, ein, eexp, &payload, &err)) {
+          g_state->status_msg = err.empty() ? "Invalid A/B compare inputs." : err;
+          InvalidateRect(hwnd, nullptr, FALSE);
+          return 0;
+        }
+        nflow_http_response_t res;
+        std::memset(&res, 0, sizeof(res));
+        nflow_status_t st = nflow_http_request(g_state->host.c_str(), g_state->port, "POST", "/api/evals/compare",
+                                               g_state->api_key.empty() ? nullptr : g_state->api_key.c_str(), nullptr,
+                                               "application/json", payload.c_str(), payload.size(), 8000, &res);
+        int code_http = res.status_code;
+        std::string rbody = (st == NFLOW_OK && res.body) ? std::string(res.body, res.body_len) : "";
+        nflow_http_response_free(&res);
+        if (!rbody.empty()) {
+          g_state->set_detail_text("[A/B Model Compare - POST /api/evals/compare]\r\n" + State::pretty_json(rbody));
+        }
+        if (st == NFLOW_OK && code_http == 200) {
+          char winner[32] = {0};
+          nflow_json_get_string(rbody.c_str(), "winner", winner, sizeof(winner));
+          g_state->status_msg = winner[0] ? (std::string("A/B Compare complete: winner=") + winner)
+                                          : "A/B Compare complete.";
+        } else if (st == NFLOW_OK && code_http == 401) {
+          g_state->status_msg = "Unauthorized (401): provide valid --api-key for /api/evals/compare.";
+        } else {
+          g_state->status_msg = "A/B compare failed (HTTP " + std::to_string(code_http) + ").";
         }
         InvalidateRect(hwnd, nullptr, FALSE);
       } else if (id == ID_BTN_COPY_MCP) {

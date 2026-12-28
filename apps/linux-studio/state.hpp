@@ -60,6 +60,7 @@ struct State {
   GtkWidget *prompt_sys = nullptr;
   GtkWidget *prompt_view = nullptr;
   GtkWidget *eval_model = nullptr;
+  GtkWidget *eval_model_b = nullptr;
   GtkWidget *eval_input = nullptr;
   GtkWidget *eval_expect = nullptr;
   GtkWidget *eval_out = nullptr;

@@ -740,6 +740,34 @@ inline void on_run_eval(GtkButton *, gpointer data) {
   s->set_status(code == 200 ? "Eval finished." : ("Eval failed (HTTP " + std::to_string(code) + ")."));
 }
 
+inline void on_compare_eval(GtkButton *, gpointer data) {
+  State *s = static_cast<State *>(data);
+  const char *ma = gtk_entry_get_text(GTK_ENTRY(s->eval_model));
+  const char *mb = s->eval_model_b ? gtk_entry_get_text(GTK_ENTRY(s->eval_model_b)) : "";
+  const char *in = gtk_entry_get_text(GTK_ENTRY(s->eval_input));
+  const char *ex = gtk_entry_get_text(GTK_ENTRY(s->eval_expect));
+  std::string body, err;
+  if (!nflow_studio_cli::build_eval_compare_json(ma, mb, in, ex, &body, &err)) {
+    s->set_status(err.empty() ? "Invalid A/B compare inputs." : err);
+    return;
+  }
+  int code = 0;
+  std::string res = s->http_call("POST", "/api/evals/compare", body, &code);
+  set_text_view(s->eval_out, res.empty() ? "No response from /api/evals/compare" : pretty_json(res));
+  if (code == 401) {
+    s->set_status("Unauthorized (check --api-key) running A/B compare.");
+    return;
+  }
+  if (code != 200) {
+    s->set_status("A/B compare failed (HTTP " + std::to_string(code) + ").");
+    return;
+  }
+  char winner[32] = {0};
+  nflow_json_get_string(res.c_str(), "winner", winner, sizeof(winner));
+  s->set_status(winner[0] ? (std::string("A/B Compare complete: winner=") + winner)
+                          : "A/B Compare complete.");
+}
+
 inline void on_apply_cfg(GtkButton *, gpointer data) {
   State *s = static_cast<State *>(data);
   const char *raw_url = gtk_entry_get_text(GTK_ENTRY(s->cfg_url));
@@ -1037,15 +1065,20 @@ inline int run_studio(int argc, char **argv) {
   s.prompt_view = gtk_bin_get_child(GTK_BIN(pv2_sw));
   gtk_box_pack_start(GTK_BOX(t_pe), pv2_sw, TRUE, TRUE, 0);
   GtkWidget *ev_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
-  s.eval_model = gtk_entry_new(); gtk_entry_set_placeholder_text(GTK_ENTRY(s.eval_model), "model");
+  s.eval_model = gtk_entry_new(); gtk_entry_set_placeholder_text(GTK_ENTRY(s.eval_model), "model A");
+  s.eval_model_b = gtk_entry_new(); gtk_entry_set_placeholder_text(GTK_ENTRY(s.eval_model_b), "model B (compare)");
   s.eval_input = gtk_entry_new(); gtk_entry_set_placeholder_text(GTK_ENTRY(s.eval_input), "eval input");
   s.eval_expect = gtk_entry_new(); gtk_entry_set_placeholder_text(GTK_ENTRY(s.eval_expect), "expected contains");
   GtkWidget *ev_btn = gtk_button_new_with_label("Run Eval");
   g_signal_connect(ev_btn, "clicked", G_CALLBACK(on_run_eval), &s);
+  GtkWidget *cmp_btn = gtk_button_new_with_label("Compare A/B");
+  g_signal_connect(cmp_btn, "clicked", G_CALLBACK(on_compare_eval), &s);
   gtk_box_pack_start(GTK_BOX(ev_row), s.eval_model, FALSE, FALSE, 0);
+  gtk_box_pack_start(GTK_BOX(ev_row), s.eval_model_b, FALSE, FALSE, 0);
   gtk_box_pack_start(GTK_BOX(ev_row), s.eval_input, TRUE, TRUE, 0);
   gtk_box_pack_start(GTK_BOX(ev_row), s.eval_expect, FALSE, FALSE, 0);
   gtk_box_pack_start(GTK_BOX(ev_row), ev_btn, FALSE, FALSE, 0);
+  gtk_box_pack_start(GTK_BOX(ev_row), cmp_btn, FALSE, FALSE, 0);
   gtk_box_pack_start(GTK_BOX(t_pe), ev_row, FALSE, FALSE, 0);
   GtkWidget *ev_sw = make_readonly_text_view(140);
   s.eval_out = gtk_bin_get_child(GTK_BIN(ev_sw));

@@ -132,6 +132,25 @@ static void test_prompt_and_eval_builders() {
 
   CHECK(!build_eval_run_json("win-studio", "gpt-4o", "", "ok", &body, &err) && !err.empty());
   CHECK(url_encode_segment("rag qa/1") == "rag%20qa%2F1");
+
+  /* A/B model compare payload builder */
+  using nflow_studio_cli::build_eval_compare_json;
+  CHECK(build_eval_compare_json("gpt-\"a\"", "claude\\b", "compare\nhello", "ok", &body, &err) && err.empty());
+  CHECK(body ==
+        "{\"model_a\":\"gpt-\\\"a\\\"\",\"model_b\":\"claude\\\\b\","
+        "\"input\":\"compare\\nhello\",\"expected_contains\":\"ok\"}");
+  CHECK(!build_eval_compare_json("", "gpt-4o-mini", "hi", "ok", &body, &err) && !err.empty());
+  CHECK(!build_eval_compare_json("gpt-4o", "   ", "hi", "ok", &body, &err) && !err.empty());
+  CHECK(!build_eval_compare_json("bad\nmodel", "gpt-4o", "hi", "ok", &body, &err) && !err.empty());
+  std::string long_mdl(64U, 'm');
+  CHECK(!build_eval_compare_json(long_mdl.c_str(), "gpt-4o", "hi", "ok", &body, &err) && !err.empty());
+  CHECK(!build_eval_compare_json("gpt-4o", long_mdl.c_str(), "hi", "ok", &body, &err) && !err.empty());
+  CHECK(!build_eval_compare_json("gpt-4o", "gpt-4o-mini", "", "ok", &body, &err) && !err.empty());
+  CHECK(!build_eval_compare_json("gpt-4o", "gpt-4o-mini", "  \n ", "ok", &body, &err) && !err.empty());
+  std::string long_in(1024U, 'i');
+  CHECK(!build_eval_compare_json("gpt-4o", "gpt-4o-mini", long_in.c_str(), "ok", &body, &err) && !err.empty());
+  std::string long_exp(256U, 'e');
+  CHECK(!build_eval_compare_json("gpt-4o", "gpt-4o-mini", "hi", long_exp.c_str(), &body, &err) && !err.empty());
 }
 
 static void test_provider_and_path_builders() {
