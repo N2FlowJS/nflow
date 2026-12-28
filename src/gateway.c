@@ -602,7 +602,7 @@ static void handle_stats(nflow_gateway_t *gw, int fd) {
       "\"total_prompt_tokens\":%llu,\"total_completion_tokens\":%llu,"
       "\"total_cost_usd\":%.6f,\"daily_spend_usd\":%.6f,\"daily_budget_usd\":%.6f,"
       "\"avg_latency_ms\":%.3f,\"min_latency_ms\":%.3f,\"max_latency_ms\":%.3f,\"p95_latency_ms\":%.3f,"
-      "\"cache_entries\":%zu,\"trace_count\":%zu,\"semantic_cache_enabled\":%s,"
+      "\"cache_entries\":%llu,\"trace_count\":%llu,\"semantic_cache_enabled\":%s,"
       "\"pii_redact_enabled\":%s,\"sqlite_enabled\":%s}",
       NFLOW_VERSION_STR,
       (long long)(uptime_sec > 0 ? uptime_sec : 0),
@@ -622,8 +622,8 @@ static void handle_stats(nflow_gateway_t *gw, int fd) {
       s.min_latency_ms,
       s.max_latency_ms,
       s.p95_latency_ms,
-      s.cache_entries,
-      s.trace_count,
+      (unsigned long long)s.cache_entries,
+      (unsigned long long)s.trace_count,
       sem_on ? "true" : "false",
       pii_on ? "true" : "false",
       sql_on ? "true" : "false");
@@ -1180,10 +1180,10 @@ static void handle_eval_batch(nflow_gateway_t *gw, int fd, const char *body) {
   int n = snprintf(
       resp,
       sizeof(resp),
-      "{\"total\":%zu,\"passed\":%zu,\"failed\":%zu,\"pass_rate\":%.3f,\"results\":[%.*s]}",
-      total,
-      passed,
-      total - passed,
+      "{\"total\":%llu,\"passed\":%llu,\"failed\":%llu,\"pass_rate\":%.3f,\"results\":[%.*s]}",
+      (unsigned long long)total,
+      (unsigned long long)passed,
+      (unsigned long long)(total - passed),
       rate,
       (int)roff,
       results_buf);
@@ -1443,10 +1443,10 @@ static void handle_info(nflow_gateway_t *gw, int fd) {
       buf,
       sizeof(buf),
       "{\"name\":\"nflow\",\"version\":\"%s\",\"standard\":\"C11\",\"uptime_sec\":%lld,"
-      "\"provider_count\":%zu,\"semantic_cache\":%s,\"rate_limit_rps\":%u,\"cb_cooldown_sec\":%u}",
+      "\"provider_count\":%llu,\"semantic_cache\":%s,\"rate_limit_rps\":%u,\"cb_cooldown_sec\":%u}",
       NFLOW_VERSION_STR,
       (long long)(up > 0 ? up : 0),
-      pcnt,
+      (unsigned long long)pcnt,
       sem_on ? "true" : "false",
       rps,
       cb);
@@ -1575,7 +1575,7 @@ static void handle_prompt_delete(nflow_gateway_t *gw, int fd, const char *name) 
   }
   if (removed > 0) {
     char resp[128];
-    int n = snprintf(resp, sizeof(resp), "{\"deleted\":%zu}", removed);
+    int n = snprintf(resp, sizeof(resp), "{\"deleted\":%llu}", (unsigned long long)removed);
     nflow_http_send_response(fd, 200, "OK", "application/json", NULL, resp, (size_t)n);
   } else {
     const char *nf = "{\"error\":\"prompt not found\"}";
@@ -1606,11 +1606,11 @@ static void handle_health_full(nflow_gateway_t *gw, int fd) {
   int n = snprintf(
       buf,
       sizeof(buf),
-      "{\"status\":\"ok\",\"version\":\"%s\",\"providers\":%zu,\"open_circuits\":%zu,"
+      "{\"status\":\"ok\",\"version\":\"%s\",\"providers\":%llu,\"open_circuits\":%llu,"
       "\"semantic_cache\":%s,\"nbase_reachable\":%s,\"sqlite_enabled\":%s}",
       NFLOW_VERSION_STR,
-      pcnt,
-      open_cb,
+      (unsigned long long)pcnt,
+      (unsigned long long)open_cb,
       sem_on ? "true" : "false",
       nb_ok ? "true" : "false",
       nflow_storage_is_enabled(gw->storage) ? "true" : "false");

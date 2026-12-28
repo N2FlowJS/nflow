@@ -303,13 +303,13 @@ nflow_status_t nflow_http_request_ex(
       "Host: %s:%u\r\n"
       "Connection: close\r\n"
       "Content-Type: %s\r\n"
-      "Content-Length: %zu\r\n",
+      "Content-Length: %llu\r\n",
       method,
       path,
       host,
       (unsigned int)port,
       content_type ? content_type : "application/json",
-      body ? body_len : 0);
+      (unsigned long long)(body ? body_len : 0));
   if (hlen < 0 || (size_t)hlen >= sizeof(hdr)) {
     io_close(&io);
     return NFLOW_ERR_INVALID;
@@ -447,12 +447,12 @@ nflow_status_t nflow_http_stream_proxy(
       "Connection: close\r\n"
       "Accept: text/event-stream\r\n"
       "Content-Type: application/json\r\n"
-      "Content-Length: %zu\r\n",
+      "Content-Length: %llu\r\n",
       method,
       path,
       host,
       (unsigned int)port,
-      body ? body_len : 0);
+      (unsigned long long)(body ? body_len : 0));
   if (hlen < 0 || (size_t)hlen >= sizeof(req_hdr)) {
     io_close(&io);
     return NFLOW_ERR_INVALID;
@@ -645,7 +645,12 @@ bool nflow_http_read_request_ex(
     *line_end = '\0';
   }
   char fmt[64];
-  snprintf(fmt, sizeof(fmt), "%%%zus %%%zus", method_cap - 1, path_cap - 1);
+  snprintf(
+      fmt,
+      sizeof(fmt),
+      "%%%llus %%%llus",
+      (unsigned long long)(method_cap - 1),
+      (unsigned long long)(path_cap - 1));
   if (sscanf(buf, fmt, method, path) != 2) {
     free(buf);
     return false;
@@ -714,7 +719,7 @@ void nflow_http_send_response(
       sizeof(hdr),
       "HTTP/1.1 %d %s\r\n"
       "Content-Type: %s\r\n"
-      "Content-Length: %zu\r\n"
+      "Content-Length: %llu\r\n"
       "Access-Control-Allow-Origin: *\r\n"
       "Access-Control-Allow-Headers: Content-Type, Authorization, X-API-Key, X-NFlow-Cache\r\n"
       "Access-Control-Allow-Methods: GET, POST, DELETE, OPTIONS\r\n"
@@ -724,7 +729,7 @@ void nflow_http_send_response(
       status_code,
       status_text ? status_text : "OK",
       content_type ? content_type : "application/json",
-      body ? body_len : 0,
+      (unsigned long long)(body ? body_len : 0),
       extra_headers ? extra_headers : "");
   if (hlen > 0) {
     (void)send_all(fd, hdr, (size_t)hlen);

@@ -287,11 +287,11 @@ int main(int argc, char **argv) {
 #endif
 
   printf(
-      "nflowd v%s listening on http://%s:%u (providers=%zu, semantic_cache=%s)\n",
+      "nflowd v%s listening on http://%s:%u (providers=%llu, semantic_cache=%s)\n",
       NFLOW_VERSION_STR,
       cfg.bind_host,
       (unsigned int)cfg.listen_port,
-      cfg.provider_count,
+      (unsigned long long)cfg.provider_count,
       cfg.enable_semantic_cache ? "on" : "off");
   fflush(stdout);
 

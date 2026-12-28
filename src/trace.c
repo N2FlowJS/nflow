@@ -214,7 +214,7 @@ size_t nflow_tracer_format_prometheus(nflow_tracer_t *t, size_t cache_entries, c
       "nflow_latency_ms_p95 %.3f\n"
       "# HELP nflow_cache_entries Current exact cache entries.\n"
       "# TYPE nflow_cache_entries gauge\n"
-      "nflow_cache_entries %zu\n",
+      "nflow_cache_entries %llu\n",
       (unsigned long long)s.total_requests,
       (unsigned long long)s.cache_hits_exact,
       (unsigned long long)s.cache_hits_semantic,
@@ -228,6 +228,6 @@ size_t nflow_tracer_format_prometheus(nflow_tracer_t *t, size_t cache_entries, c
       s.min_latency_ms,
       s.max_latency_ms,
       s.p95_latency_ms,
-      s.cache_entries);
+      (unsigned long long)s.cache_entries);
   return n > 0 ? (size_t)n : 0;
 }
