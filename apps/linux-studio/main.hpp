@@ -206,11 +206,48 @@ inline void refresh_prompts(State &s) {
   set_text_view(s.prompt_view, body.empty() ? "No prompts yet." : pretty_json(body));
 }
 
+inline void refresh_config(State &s) {
+  if (s.cfg_synced) return;
+  int code = 0;
+  std::string body = s.http_call("GET", "/api/config", "", &code);
+  if (code != 200 || body.empty()) return;
+
+  bool ex = true, sm = false;
+  double th = 0.92, budget = 0.0;
+  int64_t rps = 0, timeout_ms = 30000;
+  if (s.cfg_exact && nflow_json_get_bool(body.c_str(), "enable_exact_cache", &ex)) {
+    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(s.cfg_exact), ex ? TRUE : FALSE);
+  }
+  if (s.cfg_semantic && nflow_json_get_bool(body.c_str(), "enable_semantic_cache", &sm)) {
+    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(s.cfg_semantic), sm ? TRUE : FALSE);
+  }
+  if (s.cfg_thresh && nflow_json_get_double(body.c_str(), "semantic_threshold", &th)) {
+    gtk_range_set_value(GTK_RANGE(s.cfg_thresh), th);
+  }
+  if (s.cfg_rate_limit && nflow_json_get_i64(body.c_str(), "rate_limit_rps", &rps)) {
+    char buf[32];
+    std::snprintf(buf, sizeof(buf), "%lld", static_cast<long long>(rps));
+    gtk_entry_set_text(GTK_ENTRY(s.cfg_rate_limit), buf);
+  }
+  if (s.cfg_timeout_ms && nflow_json_get_i64(body.c_str(), "upstream_timeout_ms", &timeout_ms)) {
+    char buf[32];
+    std::snprintf(buf, sizeof(buf), "%lld", static_cast<long long>(timeout_ms));
+    gtk_entry_set_text(GTK_ENTRY(s.cfg_timeout_ms), buf);
+  }
+  if (s.cfg_budget_usd && nflow_json_get_double(body.c_str(), "daily_budget_usd", &budget)) {
+    char buf[32];
+    std::snprintf(buf, sizeof(buf), "%.2f", budget);
+    gtk_entry_set_text(GTK_ENTRY(s.cfg_budget_usd), buf);
+  }
+  s.cfg_synced = true;
+}
+
 inline void refresh_all(State &s) {
   refresh_overview(s);
   refresh_providers(s);
   refresh_traces(s);
   refresh_prompts(s);
+  refresh_config(s);
 }
 
 inline GtkWidget *make_kpi_card(const char *title, GtkWidget **out_val) {
@@ -522,15 +559,35 @@ inline void on_run_eval(GtkButton *, gpointer data) {
 
 inline void on_apply_cfg(GtkButton *, gpointer data) {
   State *s = static_cast<State *>(data);
-  s->apply_url(gtk_entry_get_text(GTK_ENTRY(s->cfg_url)));
+  const char *raw_url = gtk_entry_get_text(GTK_ENTRY(s->cfg_url));
+  if (!s->apply_url(raw_url ? raw_url : "")) {
+    s->set_status("Invalid Gateway URL (expected http://host:port)");
+    return;
+  }
   bool ex = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(s->cfg_exact));
   bool sm = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(s->cfg_semantic));
   double th = gtk_range_get_value(GTK_RANGE(s->cfg_thresh));
-  char body[256];
-  std::snprintf(body, sizeof(body),
-                "{\"enable_exact_cache\":%s,\"enable_semantic_cache\":%s,\"semantic_threshold\":%.2f}",
-                ex ? "true" : "false", sm ? "true" : "false", th);
-  s->http_call("POST", "/api/config", body);
+  const char *rps_str = s->cfg_rate_limit ? gtk_entry_get_text(GTK_ENTRY(s->cfg_rate_limit)) : "0";
+  const char *tmo_str = s->cfg_timeout_ms ? gtk_entry_get_text(GTK_ENTRY(s->cfg_timeout_ms)) : "30000";
+  const char *bdg_str = s->cfg_budget_usd ? gtk_entry_get_text(GTK_ENTRY(s->cfg_budget_usd)) : "0";
+
+  std::string body, err;
+  if (!nflow_studio_cli::build_config_patch_json(ex, sm, th, rps_str, tmo_str, bdg_str, &body, &err)) {
+    s->set_status(err);
+    return;
+  }
+  int code = 0;
+  (void)s->http_call("POST", "/api/config", body, &code);
+  if (code == 401) {
+    s->set_status("Unauthorized (check --api-key) applying config to " + s->url);
+    return;
+  }
+  if (code != 200) {
+    s->set_status(code == 0 ? ("Failed to reach " + s->url)
+                            : ("Config rejected (HTTP " + std::to_string(code) + ")"));
+    return;
+  }
+  s->cfg_synced = false;
   refresh_all(*s);
   s->set_status("Applied config to " + s->url);
 }
@@ -808,6 +865,28 @@ inline int run_studio(int argc, char **argv) {
   gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(s.cfg_semantic), TRUE);
   s.cfg_thresh = gtk_scale_new_with_range(GTK_ORIENTATION_HORIZONTAL, 0.5, 0.99, 0.01);
   gtk_range_set_value(GTK_RANGE(s.cfg_thresh), 0.92);
+  s.cfg_rate_limit = gtk_entry_new();
+  gtk_entry_set_text(GTK_ENTRY(s.cfg_rate_limit), "0");
+  s.cfg_timeout_ms = gtk_entry_new();
+  gtk_entry_set_text(GTK_ENTRY(s.cfg_timeout_ms), "30000");
+  s.cfg_budget_usd = gtk_entry_new();
+  gtk_entry_set_text(GTK_ENTRY(s.cfg_budget_usd), "0.00");
+  GtkWidget *cf_grid = gtk_grid_new();
+  gtk_grid_set_column_spacing(GTK_GRID(cf_grid), 8);
+  gtk_grid_set_row_spacing(GTK_GRID(cf_grid), 6);
+  gtk_grid_set_column_homogeneous(GTK_GRID(cf_grid), TRUE);
+  GtkWidget *l_rps = gtk_label_new("Rate Limit (req/s, 0 = unlimited):");
+  gtk_widget_set_halign(l_rps, GTK_ALIGN_START);
+  GtkWidget *l_tmo = gtk_label_new("Upstream Timeout (ms):");
+  gtk_widget_set_halign(l_tmo, GTK_ALIGN_START);
+  GtkWidget *l_bdg = gtk_label_new("Daily Budget Cap (USD, 0 = unlimited):");
+  gtk_widget_set_halign(l_bdg, GTK_ALIGN_START);
+  gtk_grid_attach(GTK_GRID(cf_grid), l_rps, 0, 0, 1, 1);
+  gtk_grid_attach(GTK_GRID(cf_grid), l_tmo, 1, 0, 1, 1);
+  gtk_grid_attach(GTK_GRID(cf_grid), l_bdg, 2, 0, 1, 1);
+  gtk_grid_attach(GTK_GRID(cf_grid), s.cfg_rate_limit, 0, 1, 1, 1);
+  gtk_grid_attach(GTK_GRID(cf_grid), s.cfg_timeout_ms, 1, 1, 1, 1);
+  gtk_grid_attach(GTK_GRID(cf_grid), s.cfg_budget_usd, 2, 1, 1, 1);
   GtkWidget *cf_btns = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
   GtkWidget *ap_btn = gtk_button_new_with_label("Apply Config");
   ui::add_class(ap_btn, "nb-btn-primary");
@@ -822,6 +901,7 @@ inline int run_studio(int argc, char **argv) {
   gtk_box_pack_start(GTK_BOX(t_cf), s.cfg_semantic, FALSE, FALSE, 0);
   gtk_box_pack_start(GTK_BOX(t_cf), gtk_label_new("Semantic Similarity Threshold:"), FALSE, FALSE, 0);
   gtk_box_pack_start(GTK_BOX(t_cf), s.cfg_thresh, FALSE, FALSE, 0);
+  gtk_box_pack_start(GTK_BOX(t_cf), cf_grid, FALSE, FALSE, 0);
   gtk_box_pack_start(GTK_BOX(t_cf), cf_btns, FALSE, FALSE, 0);
   gtk_notebook_append_page(GTK_NOTEBOOK(s.notebook), t_cf, gtk_label_new("Configuration"));
 

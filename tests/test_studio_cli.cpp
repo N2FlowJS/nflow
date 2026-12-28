@@ -1,0 +1,105 @@
+#include "studio_cli.hpp"
+
+#include <cmath>
+#include <cstdio>
+#include <string>
+
+static int g_failures = 0;
+
+#define CHECK(cond)                                                               \
+  do {                                                                            \
+    if (!(cond)) {                                                                \
+      std::fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond);        \
+      g_failures++;                                                               \
+      return;                                                                     \
+    }                                                                             \
+  } while (0)
+
+static void test_parse_studio_args() {
+  using nflow_studio_cli::StudioCliOptions;
+  using nflow_studio_cli::parse_studio_args;
+
+  StudioCliOptions opts;
+  char arg0[] = "nflow-studio";
+  char f_url[] = "--url";
+  char v_url[] = "http://[::1]:18888";
+  char f_key[] = "--api-key";
+  char v_key[] = "studio-secret";
+  char f_dump[] = "--dump-status";
+  char *argv_ok[] = {arg0, f_url, v_url, f_key, v_key, f_dump};
+  CHECK(parse_studio_args(6, argv_ok, &opts));
+  CHECK(opts.host == "::1");
+  CHECK(opts.port == 18888);
+  CHECK(opts.api_key == "studio-secret");
+  CHECK(opts.dump_status);
+
+  StudioCliOptions opts_bad;
+  char v_bad[] = "http://127.0.0.1:70000";
+  char *argv_bad[] = {arg0, f_url, v_bad};
+  CHECK(!parse_studio_args(3, argv_bad, &opts_bad));
+
+  StudioCliOptions opts_miss;
+  char *argv_miss[] = {arg0, f_key};
+  CHECK(!parse_studio_args(2, argv_miss, &opts_miss));
+
+  StudioCliOptions opts_empty_key;
+  char empty[] = "";
+  char *argv_ek[] = {arg0, f_key, empty};
+  CHECK(!parse_studio_args(3, argv_ek, &opts_empty_key));
+
+  StudioCliOptions opts_unk;
+  char f_unk[] = "--unknown";
+  char *argv_unk[] = {arg0, f_unk};
+  CHECK(!parse_studio_args(2, argv_unk, &opts_unk));
+}
+
+static void test_build_config_patch_json() {
+  using nflow_studio_cli::build_config_patch_json;
+
+  std::string body, err;
+  CHECK(build_config_patch_json(true, false, 0.92, "120", "15000", "25.5", &body, &err));
+  CHECK(err.empty());
+  CHECK(body.find("\"enable_exact_cache\":true") != std::string::npos);
+  CHECK(body.find("\"enable_semantic_cache\":false") != std::string::npos);
+  CHECK(body.find("\"semantic_threshold\":0.92") != std::string::npos);
+  CHECK(body.find("\"rate_limit_rps\":120") != std::string::npos);
+  CHECK(body.find("\"upstream_timeout_ms\":15000") != std::string::npos);
+  CHECK(body.find("\"daily_budget_usd\":25.5000") != std::string::npos);
+
+  /* Boundary valid values */
+  CHECK(build_config_patch_json(false, true, 0.0, " 0 ", "3600000", "0", &body, &err));
+  CHECK(build_config_patch_json(true, true, 1.0, "1000000", "1", "1000000000", &body, &err));
+
+  /* Threshold validation */
+  CHECK(!build_config_patch_json(true, true, -0.01, "0", "30000", "0", &body, &err) && !err.empty());
+  CHECK(!build_config_patch_json(true, true, 1.01, "0", "30000", "0", &body, &err) && !err.empty());
+  CHECK(!build_config_patch_json(true, true, std::nan(""), "0", "30000", "0", &body, &err) && !err.empty());
+
+  /* Rate limit validation */
+  CHECK(!build_config_patch_json(true, true, 0.92, "", "30000", "0", &body, &err));
+  CHECK(!build_config_patch_json(true, true, 0.92, "-1", "30000", "0", &body, &err));
+  CHECK(!build_config_patch_json(true, true, 0.92, "1000001", "30000", "0", &body, &err));
+  CHECK(!build_config_patch_json(true, true, 0.92, "10x", "30000", "0", &body, &err));
+
+  /* Timeout validation */
+  CHECK(!build_config_patch_json(true, true, 0.92, "0", "0", "0", &body, &err));
+  CHECK(!build_config_patch_json(true, true, 0.92, "0", "3600001", "0", &body, &err));
+  CHECK(!build_config_patch_json(true, true, 0.92, "0", "abc", "0", &body, &err));
+
+  /* Daily budget validation */
+  CHECK(!build_config_patch_json(true, true, 0.92, "0", "30000", "-0.1", &body, &err));
+  CHECK(!build_config_patch_json(true, true, 0.92, "0", "30000", "nan", &body, &err));
+  CHECK(!build_config_patch_json(true, true, 0.92, "0", "30000", "inf", &body, &err));
+  CHECK(!build_config_patch_json(true, true, 0.92, "0", "30000", "2e9", &body, &err));
+}
+
+int main() {
+  test_parse_studio_args();
+  test_build_config_patch_json();
+  if (g_failures > 0) {
+    std::fprintf(stderr, "test_studio_cli: %d failure(s)\n", g_failures);
+    return 1;
+  }
+  std::printf("test_studio_cli: ALL PASSED\n");
+  return 0;
+}

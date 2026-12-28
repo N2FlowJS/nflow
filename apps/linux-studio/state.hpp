@@ -69,6 +69,10 @@ struct State {
   GtkWidget *cfg_exact = nullptr;
   GtkWidget *cfg_semantic = nullptr;
   GtkWidget *cfg_thresh = nullptr;
+  GtkWidget *cfg_rate_limit = nullptr;
+  GtkWidget *cfg_timeout_ms = nullptr;
+  GtkWidget *cfg_budget_usd = nullptr;
+  bool cfg_synced = false;
 
   std::string http_call(const char *method, const char *path, const std::string &body = "", int *out_code = nullptr) {
     nflow_http_response_t res;
@@ -95,14 +99,16 @@ struct State {
     if (status_label) gtk_label_set_text(GTK_LABEL(status_label), msg.c_str());
   }
 
-  void apply_url(const std::string &new_url) {
+  bool apply_url(const std::string &new_url) {
     char h[128] = "127.0.0.1";
     uint16_t p = 8787;
-    if (nflow_parse_http_url(new_url.c_str(), h, sizeof(h), &p, nullptr, 0)) {
+    if (nflow_parse_http_url(new_url.c_str(), h, sizeof(h), &p, nullptr, 0) && h[0] != '\0') {
       url = new_url;
       host = h;
       port = p;
+      return true;
     }
+    return false;
   }
 };
 

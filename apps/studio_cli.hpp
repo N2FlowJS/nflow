@@ -9,6 +9,8 @@
 #endif
 
 #include <cctype>
+#include <cerrno>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -188,6 +190,96 @@ inline void dump_studio_status_json(const StudioCliOptions &opts) {
       health.c_str(),
       stats.c_str(),
       config.c_str());
+}
+
+inline bool parse_u32_range(const char *s, uint32_t min_v, uint32_t max_v, uint32_t *out) {
+  if (!s || !out) return false;
+  while (*s == ' ' || *s == '\t') s++;
+  if (*s == '\0') return false;
+  const char *p = s;
+  while (*p >= '0' && *p <= '9') p++;
+  if (p == s) return false;
+  const char *trail = p;
+  while (*trail == ' ' || *trail == '\t') trail++;
+  if (*trail != '\0') return false;
+  errno = 0;
+  char *endp = nullptr;
+  unsigned long long v = std::strtoull(s, &endp, 10);
+  if (errno == ERANGE || endp != p || v < static_cast<unsigned long long>(min_v) ||
+      v > static_cast<unsigned long long>(max_v)) {
+    return false;
+  }
+  *out = static_cast<uint32_t>(v);
+  return true;
+}
+
+inline bool parse_double_range(const char *s, double min_v, double max_v, double *out) {
+  if (!s || !out) return false;
+  while (*s == ' ' || *s == '\t') s++;
+  if (*s == '\0') return false;
+  errno = 0;
+  char *endp = nullptr;
+  double v = std::strtod(s, &endp);
+  if (errno == ERANGE || !endp || endp == s) return false;
+  while (*endp == ' ' || *endp == '\t') endp++;
+  if (*endp != '\0' || !std::isfinite(v) || v < min_v || v > max_v) {
+    return false;
+  }
+  *out = v;
+  return true;
+}
+
+inline bool build_config_patch_json(
+    bool exact_cache,
+    bool semantic_cache,
+    double semantic_threshold,
+    const char *rate_limit_str,
+    const char *timeout_ms_str,
+    const char *daily_budget_str,
+    std::string *out_json,
+    std::string *out_err) {
+  if (!out_json) return false;
+  out_json->clear();
+  if (out_err) out_err->clear();
+
+  if (!std::isfinite(semantic_threshold) || semantic_threshold < 0.0 || semantic_threshold > 1.0) {
+    if (out_err) *out_err = "Invalid semantic_threshold (expected 0.00..1.00)";
+    return false;
+  }
+  uint32_t rps = 0U;
+  if (!parse_u32_range(rate_limit_str, 0U, 1000000U, &rps)) {
+    if (out_err) *out_err = "Invalid rate_limit_rps (expected 0..1000000)";
+    return false;
+  }
+  uint32_t timeout_ms = 0U;
+  if (!parse_u32_range(timeout_ms_str, 1U, 3600000U, &timeout_ms)) {
+    if (out_err) *out_err = "Invalid upstream_timeout_ms (expected 1..3600000)";
+    return false;
+  }
+  double budget_usd = 0.0;
+  if (!parse_double_range(daily_budget_str, 0.0, 1e9, &budget_usd)) {
+    if (out_err) *out_err = "Invalid daily_budget_usd (expected 0..1000000000)";
+    return false;
+  }
+
+  char buf[320];
+  int n = std::snprintf(
+      buf,
+      sizeof(buf),
+      "{\"enable_exact_cache\":%s,\"enable_semantic_cache\":%s,\"semantic_threshold\":%.2f,"
+      "\"rate_limit_rps\":%u,\"upstream_timeout_ms\":%u,\"daily_budget_usd\":%.4f}",
+      exact_cache ? "true" : "false",
+      semantic_cache ? "true" : "false",
+      semantic_threshold,
+      static_cast<unsigned int>(rps),
+      static_cast<unsigned int>(timeout_ms),
+      budget_usd);
+  if (n <= 0 || static_cast<size_t>(n) >= sizeof(buf)) {
+    if (out_err) *out_err = "Config payload too large";
+    return false;
+  }
+  out_json->assign(buf, static_cast<size_t>(n));
+  return true;
 }
 
 }  // namespace nflow_studio_cli

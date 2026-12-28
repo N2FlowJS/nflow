@@ -169,6 +169,11 @@ if(NFLOW_BUILD_TESTS)
   target_compile_options(test_nflow PRIVATE ${NFLOW_COMMON_FLAGS})
   target_link_libraries(test_nflow PRIVATE nflow_static)
   add_test(NAME nflow_suite COMMAND test_nflow)
+  add_executable(test_studio_cli tests/test_studio_cli.cpp)
+  target_include_directories(test_studio_cli PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/apps)
+  target_compile_options(test_studio_cli PRIVATE ${NFLOW_COMMON_FLAGS})
+  target_link_libraries(test_studio_cli PRIVATE nflow_static)
+  add_test(NAME nflow_studio_cli_suite COMMAND test_studio_cli)
   add_test(
     NAME nflow_mcp_smoke
     COMMAND ${CMAKE_COMMAND} -DPROG=$<TARGET_FILE:nflow-mcp> -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_nflow_mcp.cmake
