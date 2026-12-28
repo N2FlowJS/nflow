@@ -469,6 +469,26 @@ inline void on_probe_providers(GtkButton *, gpointer data) {
                             : ("Provider health probe failed (HTTP " + std::to_string(code) + ")."));
 }
 
+inline void on_save_providers(GtkButton *, gpointer data) {
+  State *s = static_cast<State *>(data);
+  std::string body, err;
+  if (!nflow_studio_cli::build_providers_save_json(nullptr, &body, &err)) {
+    s->set_status(err.empty() ? "Invalid providers save request." : err);
+    return;
+  }
+  int code = 0;
+  (void)s->http_call("POST", "/api/providers/save", body, &code);
+  if (code == 401) {
+    s->set_status("Unauthorized (check --api-key) saving providers.");
+    return;
+  }
+  if (code != 200) {
+    s->set_status("Save providers failed (HTTP " + std::to_string(code) + ").");
+    return;
+  }
+  s->set_status("Saved providers configuration to disk.");
+}
+
 inline void on_reset_circuit(GtkButton *, gpointer data) {
   State *s = static_cast<State *>(data);
   const char *name = gtk_entry_get_text(GTK_ENTRY(s->reset_name));
@@ -869,11 +889,14 @@ inline int run_studio(int argc, char **argv) {
   GtkWidget *p_bar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
   GtkWidget *probe_btn = gtk_button_new_with_label("Probe Health");
   g_signal_connect(probe_btn, "clicked", G_CALLBACK(on_probe_providers), &s);
+  GtkWidget *save_prov_btn = gtk_button_new_with_label("Save Providers");
+  g_signal_connect(save_prov_btn, "clicked", G_CALLBACK(on_save_providers), &s);
   s.reset_name = gtk_entry_new();
   gtk_entry_set_placeholder_text(GTK_ENTRY(s.reset_name), "provider name");
   GtkWidget *rst_btn = gtk_button_new_with_label("Reset Circuit");
   g_signal_connect(rst_btn, "clicked", G_CALLBACK(on_reset_circuit), &s);
   gtk_box_pack_start(GTK_BOX(p_bar), probe_btn, FALSE, FALSE, 0);
+  gtk_box_pack_start(GTK_BOX(p_bar), save_prov_btn, FALSE, FALSE, 0);
   gtk_box_pack_start(GTK_BOX(p_bar), s.reset_name, TRUE, TRUE, 0);
   gtk_box_pack_start(GTK_BOX(p_bar), rst_btn, FALSE, FALSE, 0);
   gtk_box_pack_start(GTK_BOX(t_pv), p_bar, FALSE, FALSE, 0);

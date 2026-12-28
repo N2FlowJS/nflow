@@ -76,6 +76,8 @@ enum {
   ID_EDIT_EVAL_INPUT = 134,
   ID_EDIT_EVAL_EXPECT = 135,
   ID_BTN_RUN_EVAL = 136,
+  ID_BTN_PROBE_PROV = 137,
+  ID_BTN_SAVE_PROV = 138,
   ID_TIMER_STATS = 301
 };
 
@@ -130,6 +132,8 @@ struct State {
   HWND btn_copy_mcp = nullptr;
   HWND btn_reset_cb = nullptr;
   HWND btn_del_prov = nullptr;
+  HWND btn_probe_prov = nullptr;
+  HWND btn_save_prov = nullptr;
   HWND btn_clear_traces = nullptr;
   HWND btn_upd_check = nullptr;
   HWND edit_upd_tag = nullptr;
@@ -681,13 +685,27 @@ inline void layout_controls(HWND hwnd, int w, int h) {
       MoveWindow(s->list_items, 36, card_y + 14, list_w - 28 > 80 ? list_w - 28 : 80, list_h > 60 ? list_h : 60, TRUE);
     }
     if (s->btn_reset_cb) {
-      int btn_total = list_w - 28 > 80 ? list_w - 28 : 80;
-      int half_w = (btn_total - 8) / 2;
-      ShowWindow(s->btn_reset_cb, s->active_tab == 1 ? SW_SHOW : SW_HIDE);
-      MoveWindow(s->btn_reset_cb, 36, card_y + card_h - 42, half_w, 28, TRUE);
+      const int btn_total = list_w - 28 > 160 ? list_w - 28 : 160;
+      const int gap = 6;
+      const int bw = (btn_total - gap * 3) / 4;
+      const int by = card_y + card_h - 42;
+      int bx = 36;
+      if (s->btn_probe_prov) {
+        ShowWindow(s->btn_probe_prov, is_prov ? SW_SHOW : SW_HIDE);
+        MoveWindow(s->btn_probe_prov, bx, by, bw, 28, TRUE);
+      }
+      bx += bw + gap;
+      if (s->btn_save_prov) {
+        ShowWindow(s->btn_save_prov, is_prov ? SW_SHOW : SW_HIDE);
+        MoveWindow(s->btn_save_prov, bx, by, bw, 28, TRUE);
+      }
+      bx += bw + gap;
+      ShowWindow(s->btn_reset_cb, is_prov ? SW_SHOW : SW_HIDE);
+      MoveWindow(s->btn_reset_cb, bx, by, bw, 28, TRUE);
+      bx += bw + gap;
       if (s->btn_del_prov) {
-        ShowWindow(s->btn_del_prov, s->active_tab == 1 ? SW_SHOW : SW_HIDE);
-        MoveWindow(s->btn_del_prov, 36 + half_w + 8, card_y + card_h - 42, btn_total - half_w - 8, 28, TRUE);
+        ShowWindow(s->btn_del_prov, is_prov ? SW_SHOW : SW_HIDE);
+        MoveWindow(s->btn_del_prov, bx, by, (36 + btn_total) - bx, 28, TRUE);
       }
     }
     if (s->btn_clear_traces) {
@@ -703,6 +721,8 @@ inline void layout_controls(HWND hwnd, int w, int h) {
     }
   } else {
     if (s->list_items) ShowWindow(s->list_items, SW_HIDE);
+    if (s->btn_probe_prov) ShowWindow(s->btn_probe_prov, SW_HIDE);
+    if (s->btn_save_prov) ShowWindow(s->btn_save_prov, SW_HIDE);
     if (s->btn_reset_cb) ShowWindow(s->btn_reset_cb, SW_HIDE);
     if (s->btn_del_prov) ShowWindow(s->btn_del_prov, SW_HIDE);
     if (s->btn_clear_traces) ShowWindow(s->btn_clear_traces, SW_HIDE);
@@ -962,8 +982,10 @@ inline LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
       s->edit_budget = make_cfg_edit(ID_EDIT_BUDGET, L"0.00", 66);
       s->btn_save_cfg = ui::make_button(hwnd, hinst, ID_BTN_SAVE_CFG, "Save Config", 0, 0, 102, 28,
                                         s->theme.font_bold, BS_OWNERDRAW);
-      s->btn_reset_cb = ui::make_button(hwnd, hinst, ID_BTN_RESET_CB, "Reset Circuit Breaker", 0, 0, 160, 28, s->theme.font_bold, BS_OWNERDRAW);
-      s->btn_del_prov = ui::make_button(hwnd, hinst, ID_BTN_DEL_PROV, "Delete Provider", 0, 0, 140, 28, s->theme.font_ui, BS_OWNERDRAW);
+      s->btn_probe_prov = ui::make_button(hwnd, hinst, ID_BTN_PROBE_PROV, "Probe Health", 0, 0, 110, 28, s->theme.font_ui, BS_OWNERDRAW);
+      s->btn_save_prov = ui::make_button(hwnd, hinst, ID_BTN_SAVE_PROV, "Save Conf", 0, 0, 100, 28, s->theme.font_ui, BS_OWNERDRAW);
+      s->btn_reset_cb = ui::make_button(hwnd, hinst, ID_BTN_RESET_CB, "Reset Circuit", 0, 0, 110, 28, s->theme.font_bold, BS_OWNERDRAW);
+      s->btn_del_prov = ui::make_button(hwnd, hinst, ID_BTN_DEL_PROV, "Delete", 0, 0, 96, 28, s->theme.font_ui, BS_OWNERDRAW);
       s->btn_clear_traces = ui::make_button(hwnd, hinst, ID_BTN_CLEAR_TRACES, "Clear Traces", 0, 0, 160, 28, s->theme.font_ui, BS_OWNERDRAW);
 
       s->edit_prov_name = CreateWindowExW(0, L"EDIT", L"",
@@ -1382,6 +1404,48 @@ inline LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             }
           }
         }
+      } else if (id == ID_BTN_PROBE_PROV) {
+        nflow_http_response_t res;
+        std::memset(&res, 0, sizeof(res));
+        nflow_status_t st = nflow_http_request(g_state->host.c_str(), g_state->port, "GET", "/api/providers/health",
+                                               g_state->api_key.empty() ? nullptr : g_state->api_key.c_str(), nullptr,
+                                               "application/json", nullptr, 0, 5000, &res);
+        int code_http = res.status_code;
+        std::string rbody = (st == NFLOW_OK && res.body) ? std::string(res.body, res.body_len) : "";
+        nflow_http_response_free(&res);
+        if (!rbody.empty()) {
+          g_state->set_detail_text("[Provider Health - GET /api/providers/health]\r\n" + State::pretty_json(rbody));
+        }
+        if (st == NFLOW_OK && code_http == 200) {
+          g_state->status_msg = "Probed all provider health endpoints.";
+        } else if (st == NFLOW_OK && code_http == 401) {
+          g_state->status_msg = "Unauthorized (401): provide valid --api-key for /api/providers/health.";
+        } else {
+          g_state->status_msg = "Provider health probe failed (HTTP " + std::to_string(code_http) + ").";
+        }
+        InvalidateRect(hwnd, nullptr, FALSE);
+      } else if (id == ID_BTN_SAVE_PROV) {
+        std::string payload, err;
+        if (!nflow_studio_cli::build_providers_save_json(nullptr, &payload, &err)) {
+          g_state->status_msg = err.empty() ? "Invalid providers save payload." : err;
+          InvalidateRect(hwnd, nullptr, FALSE);
+          return 0;
+        }
+        nflow_http_response_t res;
+        std::memset(&res, 0, sizeof(res));
+        nflow_status_t st = nflow_http_request(g_state->host.c_str(), g_state->port, "POST", "/api/providers/save",
+                                               g_state->api_key.empty() ? nullptr : g_state->api_key.c_str(), nullptr,
+                                               "application/json", payload.c_str(), payload.size(), 3000, &res);
+        int code_http = res.status_code;
+        nflow_http_response_free(&res);
+        if (st == NFLOW_OK && code_http == 200) {
+          g_state->status_msg = "Saved providers configuration to disk.";
+        } else if (st == NFLOW_OK && code_http == 401) {
+          g_state->status_msg = "Unauthorized (401): provide valid --api-key for /api/providers/save.";
+        } else {
+          g_state->status_msg = "Save providers failed (HTTP " + std::to_string(code_http) + ").";
+        }
+        InvalidateRect(hwnd, nullptr, FALSE);
       } else if (id == ID_BTN_RESET_CB) {
         int sel = static_cast<int>(SendMessageW(g_state->list_items, LB_GETCURSEL, 0, 0));
         if (sel >= 0 && static_cast<size_t>(sel) < g_state->current_items.size()) {

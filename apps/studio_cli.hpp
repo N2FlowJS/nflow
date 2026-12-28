@@ -500,6 +500,41 @@ inline std::string build_trace_search_path(const char *query) {
   return "/api/traces/search?q=" + url_encode_segment(query);
 }
 
+inline bool build_providers_save_json(
+    const char *path,
+    std::string *out_json,
+    std::string *out_err) {
+  if (!out_json) return false;
+  out_json->clear();
+  if (out_err) out_err->clear();
+
+  if (!path || path[0] == '\0') {
+    *out_json = "{}";
+    return true;
+  }
+  size_t len = 0U;
+  bool has_non_ws = false;
+  for (const unsigned char *p = reinterpret_cast<const unsigned char *>(path); *p != '\0'; ++p) {
+    if (*p < 0x20U) {
+      if (out_err) *out_err = "Invalid character in providers save path";
+      return false;
+    }
+    if (*p != ' ' && *p != '\t') has_non_ws = true;
+    if (++len >= 256U) {
+      if (out_err) *out_err = "Providers save path too long (max 255 chars)";
+      return false;
+    }
+  }
+  if (!has_non_ws) {
+    if (out_err) *out_err = "Providers save path cannot be blank";
+    return false;
+  }
+  *out_json = "{\"path\":\"";
+  append_json_escaped(*out_json, path);
+  *out_json += "\"}";
+  return true;
+}
+
 }  // namespace nflow_studio_cli
 
 #endif

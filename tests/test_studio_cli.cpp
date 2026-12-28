@@ -176,6 +176,17 @@ static void test_provider_and_path_builders() {
   CHECK(build_provider_action_path("edge node #1", nullptr) == "/api/providers/edge%20node%20%231");
   CHECK(build_provider_action_path("edge node/1", "/reset-circuit") == "/api/providers/edge%20node%2F1/reset-circuit");
   CHECK(build_trace_search_path("timeout & retry?") == "/api/traces/search?q=timeout%20%26%20retry%3F");
+
+  /* Providers save payload builder */
+  using nflow_studio_cli::build_providers_save_json;
+  CHECK(build_providers_save_json(nullptr, &body, &err) && body == "{}" && err.empty());
+  CHECK(build_providers_save_json("", &body, &err) && body == "{}" && err.empty());
+  CHECK(build_providers_save_json("C:\\nflow\\providers \"main\".conf", &body, &err) && err.empty());
+  CHECK(body == "{\"path\":\"C:\\\\nflow\\\\providers \\\"main\\\".conf\"}");
+  CHECK(!build_providers_save_json("   ", &body, &err) && !err.empty());
+  CHECK(!build_providers_save_json("bad\npath", &body, &err) && !err.empty());
+  std::string long_path(256U, 'a');
+  CHECK(!build_providers_save_json(long_path.c_str(), &body, &err) && !err.empty());
 }
 
 int main() {
