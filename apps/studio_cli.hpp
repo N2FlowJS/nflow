@@ -16,6 +16,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <sys/stat.h>
 
 #include "nflow.h"
 extern "C" {
@@ -477,6 +478,185 @@ inline bool build_eval_compare_json(
   append_json_escaped(*out_json, exp);
   *out_json += "\"}";
   return true;
+}
+
+inline bool extract_eval_batch_payload(
+    const std::string &raw,
+    std::string *out_json,
+    std::string *out_err) {
+  if (!out_json) return false;
+  out_json->clear();
+  if (out_err) out_err->clear();
+
+  size_t s = 0U;
+  size_t e = raw.size();
+  while (s < e && std::isspace(static_cast<unsigned char>(raw[s]))) s++;
+  while (e > s && std::isspace(static_cast<unsigned char>(raw[e - 1U]))) e--;
+  if (s >= e || (e - s) > 32768U) {
+    if (out_err) *out_err = (s >= e) ? "Eval suite JSON is empty" : "Eval suite exceeds 32768 bytes";
+    return false;
+  }
+
+  size_t arr_start = std::string::npos;
+  size_t expect_end = e;
+  if (raw[s] == '[') {
+    arr_start = s;
+  } else if (raw[s] == '{') {
+    size_t pos = s + 1U;
+    bool in_str = false;
+    int depth = 1;
+    while (pos < e && depth > 0) {
+      char ch = raw[pos];
+      if (ch == '\\' && in_str && pos + 1U < e) {
+        pos += 2U;
+        continue;
+      }
+      if (ch == '"') {
+        if (!in_str && depth == 1 && (pos + 7U) < e &&
+            std::memcmp(raw.data() + pos, "\"cases\"", 7U) == 0) {
+          size_t q = pos + 7U;
+          while (q < e && std::isspace(static_cast<unsigned char>(raw[q]))) q++;
+          if (q < e && raw[q] == ':') {
+            q++;
+            while (q < e && std::isspace(static_cast<unsigned char>(raw[q]))) q++;
+            if (q < e && raw[q] == '[') {
+              arr_start = q;
+              break;
+            }
+          }
+        }
+        in_str = !in_str;
+      } else if (!in_str) {
+        if (ch == '{' || ch == '[') depth++;
+        else if (ch == '}' || ch == ']') depth--;
+      }
+      pos++;
+    }
+    if (arr_start == std::string::npos) {
+      if (out_err) *out_err = "Eval suite object must contain a \"cases\" array";
+      return false;
+    }
+  } else {
+    if (out_err) *out_err = "Eval suite must be a JSON array or {\"cases\":[...]}";
+    return false;
+  }
+
+  /* Scan balanced [...] array containing 1..32 case objects */
+  size_t p = arr_start + 1U;
+  size_t count = 0U;
+  size_t arr_end = std::string::npos;
+  while (p < expect_end) {
+    while (p < expect_end && (std::isspace(static_cast<unsigned char>(raw[p])) || raw[p] == ',')) p++;
+    if (p >= expect_end) break;
+    if (raw[p] == ']') {
+      arr_end = p + 1U;
+      break;
+    }
+    if (raw[p] != '{') {
+      if (out_err) *out_err = "Eval suite array must contain JSON objects";
+      return false;
+    }
+    if (++count > 32U) {
+      if (out_err) *out_err = "Eval suite supports at most 32 cases";
+      return false;
+    }
+    int depth = 0;
+    bool in_str = false;
+    while (p < expect_end) {
+      char ch = raw[p];
+      if (ch == '\\' && in_str && p + 1U < expect_end) {
+        p += 2U;
+        continue;
+      }
+      if (ch == '"') {
+        in_str = !in_str;
+      } else if (!in_str) {
+        if (ch == '{') depth++;
+        else if (ch == '}') {
+          depth--;
+          p++;
+          if (depth == 0) break;
+          continue;
+        }
+      }
+      p++;
+    }
+    if (depth != 0 || in_str) {
+      if (out_err) *out_err = "Unterminated eval case JSON object";
+      return false;
+    }
+    while (p < expect_end && std::isspace(static_cast<unsigned char>(raw[p]))) p++;
+    if (p < expect_end && raw[p] != ',' && raw[p] != ']') {
+      if (out_err) *out_err = "Unexpected token between eval suite cases";
+      return false;
+    }
+  }
+  if (arr_end == std::string::npos || count == 0U) {
+    if (out_err) *out_err = (count == 0U && arr_end != std::string::npos)
+                                ? "Eval suite must contain 1..32 case objects"
+                                : "Unterminated eval suite JSON array";
+    return false;
+  }
+  if (raw[s] == '[') {
+    size_t tail = arr_end;
+    while (tail < expect_end && std::isspace(static_cast<unsigned char>(raw[tail]))) tail++;
+    if (tail != expect_end) {
+      if (out_err) *out_err = "Unexpected trailing characters after eval suite array";
+      return false;
+    }
+  }
+  out_json->assign(raw.data() + arr_start, arr_end - arr_start);
+  return true;
+}
+
+inline bool read_eval_batch_suite_file(
+    const char *path,
+    std::string *out_json,
+    std::string *out_err) {
+  if (!out_json) return false;
+  out_json->clear();
+  if (out_err) out_err->clear();
+
+  if (!path || path[0] == '\0') {
+    if (out_err) *out_err = "Eval suite path is required";
+    return false;
+  }
+#ifdef _WIN32
+  struct _stat st;
+  if (_stat(path, &st) != 0 || (st.st_mode & _S_IFREG) == 0) {
+#else
+  struct stat st;
+  if (stat(path, &st) != 0 || !S_ISREG(st.st_mode)) {
+#endif
+    if (out_err) *out_err = "Eval suite must be an existing regular file";
+    return false;
+  }
+  FILE *fp = std::fopen(path, "rb");
+  if (!fp) {
+    if (out_err) *out_err = "Failed to open eval suite file";
+    return false;
+  }
+  std::string raw;
+  char buf[4096];
+  size_t total = 0U;
+  while (true) {
+    size_t n = std::fread(buf, 1U, sizeof(buf), fp);
+    if (n == 0U) break;
+    if (total + n > 32768U) {
+      std::fclose(fp);
+      if (out_err) *out_err = "Eval suite exceeds 32768 bytes";
+      return false;
+    }
+    raw.append(buf, n);
+    total += n;
+  }
+  bool io_err = std::ferror(fp) != 0;
+  std::fclose(fp);
+  if (io_err) {
+    if (out_err) *out_err = "Failed reading eval suite file";
+    return false;
+  }
+  return extract_eval_batch_payload(raw, out_json, out_err);
 }
 
 inline bool build_provider_upsert_json(

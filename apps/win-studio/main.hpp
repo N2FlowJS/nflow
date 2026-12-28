@@ -8,6 +8,7 @@
 #endif
 #include <winsock2.h>
 #include <windows.h>
+#include <commdlg.h>
 #include <shellapi.h>
 
 #include <cstdio>
@@ -85,6 +86,7 @@ enum {
   ID_BTN_NBASE_STATUS = 143,
   ID_EDIT_EVAL_MODEL_B = 144,
   ID_BTN_COMPARE_EVAL = 145,
+  ID_BTN_BATCH_EVAL = 146,
   ID_TIMER_STATS = 301
 };
 
@@ -178,6 +180,7 @@ struct State {
   HWND edit_eval_expect = nullptr;
   HWND btn_run_eval = nullptr;
   HWND btn_compare_eval = nullptr;
+  HWND btn_batch_eval = nullptr;
   HWND list_items = nullptr;
   HWND edit_out = nullptr;
   ui::Theme theme;
@@ -772,8 +775,14 @@ inline void layout_controls(HWND hwnd, int w, int h) {
       MoveWindow(s->btn_clear_traces, bx, by, (36 + btn_total) - bx, 28, TRUE);
     }
     if (s->btn_del_prompt) {
+      const int btn_total = list_w - 28 > 100 ? list_w - 28 : 100;
+      const int half_w = (btn_total - 8) / 2;
       ShowWindow(s->btn_del_prompt, is_prm ? SW_SHOW : SW_HIDE);
-      MoveWindow(s->btn_del_prompt, 36, card_y + card_h - 42, list_w - 28 > 80 ? list_w - 28 : 80, 28, TRUE);
+      MoveWindow(s->btn_del_prompt, 36, card_y + card_h - 42, half_w, 28, TRUE);
+      if (s->btn_batch_eval) {
+        ShowWindow(s->btn_batch_eval, is_prm ? SW_SHOW : SW_HIDE);
+        MoveWindow(s->btn_batch_eval, 36 + half_w + 8, card_y + card_h - 42, btn_total - half_w - 8, 28, TRUE);
+      }
     }
     if (s->edit_out) {
       MoveWindow(s->edit_out, detail_x + 14, card_y + 14, detail_w - 28 > 100 ? detail_w - 28 : 100, card_h - 28 > 80 ? card_h - 28 : 80, TRUE);
@@ -788,6 +797,7 @@ inline void layout_controls(HWND hwnd, int w, int h) {
     if (s->btn_nbase_status) ShowWindow(s->btn_nbase_status, SW_HIDE);
     if (s->btn_clear_traces) ShowWindow(s->btn_clear_traces, SW_HIDE);
     if (s->btn_del_prompt) ShowWindow(s->btn_del_prompt, SW_HIDE);
+    if (s->btn_batch_eval) ShowWindow(s->btn_batch_eval, SW_HIDE);
     const int edit_top = is_cfg ? (card_y + 92) : (card_y + 14);
     const int edit_h = (card_y + card_h - 14) - edit_top;
     if (s->edit_out) {
@@ -1105,7 +1115,9 @@ inline LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
       s->edit_prompt_sys = make_prompt_edit(ID_EDIT_PROMPT_SYS, L"system prompt", 320);
       s->btn_save_prompt = ui::make_button(hwnd, hinst, ID_BTN_SAVE_PROMPT, "Save Prompt", 0, 0, 104, 28,
                                            s->theme.font_bold, BS_OWNERDRAW);
-      s->btn_del_prompt = ui::make_button(hwnd, hinst, ID_BTN_DEL_PROMPT, "Delete Prompt", 0, 0, 160, 28,
+      s->btn_del_prompt = ui::make_button(hwnd, hinst, ID_BTN_DEL_PROMPT, "Delete Prompt", 0, 0, 120, 28,
+                                          s->theme.font_ui, BS_OWNERDRAW);
+      s->btn_batch_eval = ui::make_button(hwnd, hinst, ID_BTN_BATCH_EVAL, "Batch Suite", 0, 0, 120, 28,
                                           s->theme.font_ui, BS_OWNERDRAW);
       s->edit_eval_model = make_prompt_edit(ID_EDIT_EVAL_MODEL, L"model A", 92);
       s->edit_eval_model_b = make_prompt_edit(ID_EDIT_EVAL_MODEL_B, L"model B", 92);
@@ -1797,6 +1809,50 @@ inline LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
           g_state->status_msg = "A/B compare failed (HTTP " + std::to_string(code_http) + ").";
         }
         InvalidateRect(hwnd, nullptr, FALSE);
+      } else if (id == ID_BTN_BATCH_EVAL) {
+        wchar_t wpath[MAX_PATH] = {0};
+        OPENFILENAMEW ofn;
+        std::memset(&ofn, 0, sizeof(ofn));
+        ofn.lStructSize = sizeof(ofn);
+        ofn.hwndOwner = hwnd;
+        ofn.lpstrFilter = L"JSON Suites (*.json)\0*.json\0All Files\0*.*\0";
+        ofn.lpstrFile = wpath;
+        ofn.nMaxFile = MAX_PATH;
+        ofn.lpstrTitle = L"Select Eval Batch Suite JSON";
+        ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+        if (GetOpenFileNameW(&ofn)) {
+          char narrow[MAX_PATH * 3] = {0};
+          int np = WideCharToMultiByte(CP_ACP, 0, wpath, -1, narrow, static_cast<int>(sizeof(narrow)), nullptr, nullptr);
+          std::string payload, err;
+          if (np <= 0 || !nflow_studio_cli::read_eval_batch_suite_file(narrow, &payload, &err)) {
+            g_state->status_msg = err.empty() ? "Invalid eval suite file." : err;
+            InvalidateRect(hwnd, nullptr, FALSE);
+            return 0;
+          }
+          nflow_http_response_t res;
+          std::memset(&res, 0, sizeof(res));
+          nflow_status_t st = nflow_http_request(g_state->host.c_str(), g_state->port, "POST", "/api/evals/batch",
+                                                 g_state->api_key.empty() ? nullptr : g_state->api_key.c_str(), nullptr,
+                                                 "application/json", payload.c_str(), payload.size(), 15000, &res);
+          int code_http = res.status_code;
+          std::string rbody = (st == NFLOW_OK && res.body) ? std::string(res.body, res.body_len) : "";
+          nflow_http_response_free(&res);
+          if (!rbody.empty()) {
+            g_state->set_detail_text("[Batch Eval Result - POST /api/evals/batch]\r\n" + State::pretty_json(rbody));
+          }
+          if (st == NFLOW_OK && code_http == 200) {
+            int64_t passed = 0, total = 0;
+            nflow_json_get_i64(rbody.c_str(), "passed", &passed);
+            nflow_json_get_i64(rbody.c_str(), "total", &total);
+            g_state->status_msg = "Batch eval complete: " + std::to_string(static_cast<long long>(passed)) + "/" +
+                                  std::to_string(static_cast<long long>(total)) + " passed.";
+          } else if (st == NFLOW_OK && code_http == 401) {
+            g_state->status_msg = "Unauthorized (401): provide valid --api-key for /api/evals/batch.";
+          } else {
+            g_state->status_msg = "Batch eval failed (HTTP " + std::to_string(code_http) + ").";
+          }
+          InvalidateRect(hwnd, nullptr, FALSE);
+        }
       } else if (id == ID_BTN_COPY_MCP) {
         ui::copy_to_clipboard(hwnd, g_state->mcp_snippet().c_str());
         g_state->status_msg = "Copied VS Code / GitHub Copilot .mcp.json snippet.";

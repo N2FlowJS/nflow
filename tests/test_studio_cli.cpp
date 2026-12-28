@@ -217,6 +217,49 @@ static void test_provider_and_path_builders() {
   std::string long_path(256U, 'a');
   CHECK(!build_providers_save_json(long_path.c_str(), &body, &err) && !err.empty());
 
+  /* Eval batch suite extractor & file reader */
+  using nflow_studio_cli::extract_eval_batch_payload;
+  using nflow_studio_cli::read_eval_batch_suite_file;
+  std::string batch_json;
+  CHECK(extract_eval_batch_payload(
+      "  [{\"case_id\":\"c1\",\"input\":\"hello {world}\"},{\"case_id\":\"c2\",\"input\":\"[ok]\"}] ",
+      &batch_json, &err) && err.empty());
+  CHECK(batch_json == "[{\"case_id\":\"c1\",\"input\":\"hello {world}\"},{\"case_id\":\"c2\",\"input\":\"[ok]\"}]");
+  CHECK(extract_eval_batch_payload(
+      "{\"name\":\"smoke\",\"cases\":[{\"input\":\"ping\"}]}", &batch_json, &err) && err.empty());
+  CHECK(batch_json == "[{\"input\":\"ping\"}]");
+
+  CHECK(!extract_eval_batch_payload("", &batch_json, &err) && !err.empty());
+  CHECK(!extract_eval_batch_payload("[]", &batch_json, &err) && !err.empty());
+  CHECK(!extract_eval_batch_payload("{}", &batch_json, &err) && !err.empty());
+  CHECK(!extract_eval_batch_payload("[\"bad\"]", &batch_json, &err) && !err.empty());
+  CHECK(!extract_eval_batch_payload("[{\"input\":\"x\"}", &batch_json, &err) && !err.empty());
+  CHECK(!extract_eval_batch_payload("[{\"input\":\"x\"}] trailing", &batch_json, &err) && !err.empty());
+  std::string too_many = "[";
+  for (int i = 0; i < 33; i++) {
+    if (i > 0) too_many += ",";
+    too_many += "{\"input\":\"x\"}";
+  }
+  too_many += "]";
+  CHECK(!extract_eval_batch_payload(too_many, &batch_json, &err) && !err.empty());
+
+#ifdef _WIN32
+  const char *suite_path = "nflow_studio_test_suite.json";
+  const char *dir_path = ".";
+#else
+  const char *suite_path = "/tmp/nflow_studio_test_suite.json";
+  const char *dir_path = "/tmp";
+#endif
+  FILE *fp = std::fopen(suite_path, "wb");
+  CHECK(fp != nullptr);
+  const char *file_payload = "{\"cases\":[{\"case_id\":\"f1\",\"input\":\"hi\"}]}\n";
+  CHECK(std::fwrite(file_payload, 1U, std::strlen(file_payload), fp) == std::strlen(file_payload));
+  std::fclose(fp);
+  CHECK(read_eval_batch_suite_file(suite_path, &batch_json, &err) && batch_json == "[{\"case_id\":\"f1\",\"input\":\"hi\"}]");
+  std::remove(suite_path);
+  CHECK(!read_eval_batch_suite_file(suite_path, &batch_json, &err) && !err.empty());
+  CHECK(!read_eval_batch_suite_file(dir_path, &batch_json, &err) && !err.empty());
+
   /* Memory recall payload builder */
   using nflow_studio_cli::build_memory_recall_json;
   CHECK(build_memory_recall_json("deploy \"staging\"\\notes", nullptr, &body, &err) && err.empty());

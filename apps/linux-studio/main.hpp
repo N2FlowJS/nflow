@@ -768,6 +768,56 @@ inline void on_compare_eval(GtkButton *, gpointer data) {
                           : "A/B Compare complete.");
 }
 
+inline void on_batch_eval(GtkButton *, gpointer data) {
+  State *s = static_cast<State *>(data);
+  if (!s || !s->window) return;
+  GtkWidget *dlg = gtk_file_chooser_dialog_new(
+      "Select Eval Batch Suite JSON",
+      GTK_WINDOW(s->window),
+      GTK_FILE_CHOOSER_ACTION_OPEN,
+      "_Cancel", GTK_RESPONSE_CANCEL,
+      "_Run Batch", GTK_RESPONSE_ACCEPT,
+      nullptr);
+  GtkFileFilter *flt = gtk_file_filter_new();
+  gtk_file_filter_set_name(flt, "JSON Suites (*.json)");
+  gtk_file_filter_add_pattern(flt, "*.json");
+  gtk_file_chooser_add_filter(GTK_FILE_CHOOSER(dlg), flt);
+  std::string body, err;
+  bool picked = false;
+  if (gtk_dialog_run(GTK_DIALOG(dlg)) == GTK_RESPONSE_ACCEPT) {
+    char *fname = gtk_file_chooser_get_filename(GTK_FILE_CHOOSER(dlg));
+    if (fname && fname[0] != '\0') {
+      picked = true;
+      if (!nflow_studio_cli::read_eval_batch_suite_file(fname, &body, &err)) {
+        g_free(fname);
+        gtk_widget_destroy(dlg);
+        s->set_status(err.empty() ? "Invalid eval suite JSON." : err);
+        return;
+      }
+    }
+    if (fname) g_free(fname);
+  }
+  gtk_widget_destroy(dlg);
+  if (!picked) return;
+
+  int code = 0;
+  std::string res = s->http_call("POST", "/api/evals/batch", body, &code);
+  set_text_view(s->eval_out, res.empty() ? "No response from /api/evals/batch" : pretty_json(res));
+  if (code == 401) {
+    s->set_status("Unauthorized (check --api-key) running batch eval.");
+    return;
+  }
+  if (code != 200) {
+    s->set_status("Batch eval failed (HTTP " + std::to_string(code) + ").");
+    return;
+  }
+  int64_t passed = 0, total = 0;
+  nflow_json_get_i64(res.c_str(), "passed", &passed);
+  nflow_json_get_i64(res.c_str(), "total", &total);
+  s->set_status("Batch eval complete: " + std::to_string(static_cast<long long>(passed)) + "/" +
+                std::to_string(static_cast<long long>(total)) + " passed.");
+}
+
 inline void on_apply_cfg(GtkButton *, gpointer data) {
   State *s = static_cast<State *>(data);
   const char *raw_url = gtk_entry_get_text(GTK_ENTRY(s->cfg_url));
@@ -1056,10 +1106,13 @@ inline int run_studio(int argc, char **argv) {
   g_signal_connect(ps_btn, "clicked", G_CALLBACK(on_save_prompt), &s);
   GtkWidget *pd_btn = gtk_button_new_with_label("Del Prompt");
   g_signal_connect(pd_btn, "clicked", G_CALLBACK(on_delete_prompt), &s);
+  GtkWidget *be_btn = gtk_button_new_with_label("Batch Suite");
+  g_signal_connect(be_btn, "clicked", G_CALLBACK(on_batch_eval), &s);
   gtk_box_pack_start(GTK_BOX(pr_row), s.prompt_name, FALSE, FALSE, 0);
   gtk_box_pack_start(GTK_BOX(pr_row), s.prompt_sys, TRUE, TRUE, 0);
   gtk_box_pack_start(GTK_BOX(pr_row), ps_btn, FALSE, FALSE, 0);
   gtk_box_pack_start(GTK_BOX(pr_row), pd_btn, FALSE, FALSE, 0);
+  gtk_box_pack_start(GTK_BOX(pr_row), be_btn, FALSE, FALSE, 0);
   gtk_box_pack_start(GTK_BOX(t_pe), pr_row, FALSE, FALSE, 0);
   GtkWidget *pv2_sw = make_readonly_text_view(140);
   s.prompt_view = gtk_bin_get_child(GTK_BIN(pv2_sw));
