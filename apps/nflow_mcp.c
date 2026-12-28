@@ -73,6 +73,7 @@ static void handle_tools_list(const char *id_raw) {
       "{\"name\":\"nflow_set_config\",\"description\":\"Update bounded runtime gateway settings (cache, rate limit, timeout, daily budget, embed model)\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"enable_exact_cache\":{\"type\":\"boolean\"},\"enable_semantic_cache\":{\"type\":\"boolean\"},\"semantic_threshold\":{\"type\":\"number\"},\"cache_ttl_sec\":{\"type\":\"integer\"},\"rate_limit_rps\":{\"type\":\"integer\"},\"upstream_timeout_ms\":{\"type\":\"integer\"},\"daily_budget_usd\":{\"type\":\"number\"},\"embed_model\":{\"type\":\"string\"}}}}",
       "{\"name\":\"nflow_get_info\",\"description\":\"Read nflowd runtime info and compiled capabilities (TLS, SQLite, version)\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}}",
       "{\"name\":\"nflow_list_traces\",\"description\":\"List recent in-memory traces (works even when nbase is offline)\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"limit\":{\"type\":\"integer\"}}}}",
+      "{\"name\":\"nflow_export_traces\",\"description\":\"Export recent in-memory traces as JSONL\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}}",
       "{\"name\":\"nflow_check_update\",\"description\":\"Check GitHub Releases for a newer nflow version\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}}",
       "{\"name\":\"nflow_memory_recall\",\"description\":\"Recall agent memories stored in connected nbase via nflowd\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"query\":{\"type\":\"string\"},\"k\":{\"type\":\"integer\"}},\"required\":[\"query\"]}}"
   };
@@ -381,6 +382,8 @@ static void handle_tools_call(const char *id_raw, const char *line) {
     char path[96];
     snprintf(path, sizeof(path), "/api/traces?limit=%lld", (long long)limit);
     call_http(id_raw, "GET", path, NULL);
+  } else if (strcmp(name, "nflow_export_traces") == 0) {
+    call_http(id_raw, "GET", "/api/traces/export", NULL);
   } else if (strcmp(name, "nflow_check_update") == 0) {
     call_http(id_raw, "GET", "/api/admin/update", NULL);
   } else if (strcmp(name, "nflow_memory_recall") == 0) {

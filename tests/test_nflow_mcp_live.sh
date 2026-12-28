@@ -47,6 +47,7 @@ OUT="$(printf '%s\n' \
   '{"jsonrpc":"2.0","id":16,"method":"tools/call","params":{"name":"nflow_delete_prompt","arguments":{"name":"mcp & prompt"}}}' \
   '{"jsonrpc":"2.0","id":17,"method":"tools/call","params":{"name":"nflow_compare_models","arguments":{"model_a":"m\"a","model_b":"m\\b","input":"hi \"mcp\"","expected_contains":"ok"}}}' \
   '{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"nflow_list_traces","arguments":{"limit":5}}}' \
+  '{"jsonrpc":"2.0","id":29,"method":"tools/call","params":{"name":"nflow_export_traces","arguments":{}}}' \
   '{"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"nflow_clear_traces","arguments":{}}}' \
   '{"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"nflow_clear_cache","arguments":{}}}' \
   '{"jsonrpc":"2.0","id":12,"method":"tools/call","params":{"name":"nflow_get_info","arguments":{}}}' \
@@ -60,8 +61,8 @@ OUT="$(printf '%s\n' \
 
 ERR_COUNT="$(printf '%s\n' "$OUT" | grep -c '"isError":true' || true)"
 OK_COUNT="$(printf '%s\n' "$OUT" | grep -c '"isError":false' || true)"
-if [[ "$ERR_COUNT" -ne 0 || "$OK_COUNT" -ne 23 ]]; then
-  echo "Expected 23 successful MCP calls, got ok=$OK_COUNT err=$ERR_COUNT" >&2
+if [[ "$ERR_COUNT" -ne 0 || "$OK_COUNT" -ne 24 ]]; then
+  echo "Expected 24 successful MCP calls, got ok=$OK_COUNT err=$ERR_COUNT" >&2
   echo "$OUT" >&2
   exit 1
 fi
@@ -113,11 +114,31 @@ if [[ "$AUTH_READY" -ne 1 ]]; then
   exit 1
 fi
 
-UNAUTH_OUT="$(printf '{"jsonrpc":"2.0","id":99,"method":"tools/call","params":{"name":"nflow_clear_cache","arguments":{}}}\n' \
+UNAUTH_OUT="$(printf '%s\n' \
+  '{"jsonrpc":"2.0","id":99,"method":"tools/call","params":{"name":"nflow_clear_cache","arguments":{}}}' \
+  '{"jsonrpc":"2.0","id":100,"method":"tools/call","params":{"name":"nflow_set_config","arguments":{"rate_limit_rps":50}}}' \
+  '{"jsonrpc":"2.0","id":101,"method":"tools/call","params":{"name":"nflow_add_provider","arguments":{"name":"unauth_gw","url":"http://127.0.0.1:19999/v1"}}}' \
+  '{"jsonrpc":"2.0","id":102,"method":"tools/call","params":{"name":"nflow_delete_provider","arguments":{"name":"unauth_gw"}}}' \
+  "{\"jsonrpc\":\"2.0\",\"id\":103,\"method\":\"tools/call\",\"params\":{\"name\":\"nflow_save_providers\",\"arguments\":{\"path\":\"$TMP_DIR/unauth_providers.conf\"}}}" \
   | "$MCP_BIN" --url "http://127.0.0.1:$PORT_AUTH/")"
-if [[ "$UNAUTH_OUT" != *'"isError":true'* || "$UNAUTH_OUT" != *'unauthorized'* ]]; then
-  echo "Expected missing --api-key call to fail on protected nflowd: $UNAUTH_OUT" >&2
+UNAUTH_ERR_COUNT="$(printf '%s\n' "$UNAUTH_OUT" | grep -c '"isError":true' || true)"
+UNAUTH_MSG_COUNT="$(printf '%s\n' "$UNAUTH_OUT" | grep -c 'unauthorized' || true)"
+if [[ "$UNAUTH_ERR_COUNT" -ne 5 || "$UNAUTH_MSG_COUNT" -ne 5 ]]; then
+  echo "Expected 5 missing --api-key unauthorized rejections, got err=$UNAUTH_ERR_COUNT msg=$UNAUTH_MSG_COUNT: $UNAUTH_OUT" >&2
   exit 1
 fi
 
-echo "nflow-mcp live integration test passed (23/23 calls + 5 error checks)"
+WRONG_KEY_OUT="$(printf '%s\n' \
+  '{"jsonrpc":"2.0","id":104,"method":"tools/call","params":{"name":"nflow_set_config","arguments":{"rate_limit_rps":50}}}' \
+  '{"jsonrpc":"2.0","id":105,"method":"tools/call","params":{"name":"nflow_add_provider","arguments":{"name":"wrong_gw","url":"http://127.0.0.1:19999/v1"}}}' \
+  '{"jsonrpc":"2.0","id":106,"method":"tools/call","params":{"name":"nflow_delete_provider","arguments":{"name":"wrong_gw"}}}' \
+  "{\"jsonrpc\":\"2.0\",\"id\":107,\"method\":\"tools/call\",\"params\":{\"name\":\"nflow_save_providers\",\"arguments\":{\"path\":\"$TMP_DIR/wrong_providers.conf\"}}}" \
+  | "$MCP_BIN" --url "http://127.0.0.1:$PORT_AUTH/" --api-key "wrong-secret")"
+WRONG_ERR_COUNT="$(printf '%s\n' "$WRONG_KEY_OUT" | grep -c '"isError":true' || true)"
+WRONG_MSG_COUNT="$(printf '%s\n' "$WRONG_KEY_OUT" | grep -c 'unauthorized' || true)"
+if [[ "$WRONG_ERR_COUNT" -ne 4 || "$WRONG_MSG_COUNT" -ne 4 ]]; then
+  echo "Expected 4 wrong --api-key unauthorized rejections, got err=$WRONG_ERR_COUNT msg=$WRONG_MSG_COUNT: $WRONG_KEY_OUT" >&2
+  exit 1
+fi
+
+echo "nflow-mcp live integration test passed (24/24 calls + 5 error checks + 9 auth checks)"
