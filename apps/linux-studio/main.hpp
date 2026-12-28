@@ -14,6 +14,7 @@
 
 #include "components/ui.hpp"
 #include "state.hpp"
+#include "studio_cli.hpp"
 
 namespace linux_studio {
 
@@ -535,14 +536,28 @@ inline void on_apply_cfg(GtkButton *, gpointer data) {
 }
 
 inline int run_studio(int argc, char **argv) {
-  State s;
-  for (int i = 1; i < argc; i++) {
-    if (std::strcmp(argv[i], "--url") == 0 && i + 1 < argc) {
-      s.apply_url(argv[++i]);
-    } else if (std::strcmp(argv[i], "--api-key") == 0 && i + 1 < argc) {
-      s.api_key = argv[++i];
-    }
+  nflow_studio_cli::StudioCliOptions opts;
+  if (!nflow_studio_cli::parse_studio_args(argc, argv, &opts)) {
+    return 1;
   }
+  if (opts.show_help) {
+    nflow_studio_cli::print_studio_usage(argv[0]);
+    return 0;
+  }
+  if (opts.show_version) {
+    nflow_studio_cli::print_studio_version();
+    return 0;
+  }
+  if (opts.dump_status) {
+    nflow_studio_cli::dump_studio_status_json(opts);
+    return 0;
+  }
+
+  State s;
+  s.url = opts.url;
+  s.host = opts.host;
+  s.port = opts.port;
+  s.api_key = opts.api_key;
 
   gtk_init(&argc, &argv);
   s.dark_mode = load_dark_mode_pref();

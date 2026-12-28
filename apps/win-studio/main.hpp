@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "components/ui.hpp"
+#include "studio_cli.hpp"
 #include "nflow.h"
 extern "C" {
 #include "http.h"
@@ -78,6 +79,7 @@ struct State {
   std::string url = "http://127.0.0.1:8787";
   std::string host = "127.0.0.1";
   uint16_t port = 8787;
+  std::string api_key;
   bool dark = false;
   bool online = false;
   bool refresh_busy = false;
@@ -131,7 +133,8 @@ struct State {
   std::string http_get(const char *path) {
     nflow_http_response_t res;
     std::memset(&res, 0, sizeof(res));
-    nflow_status_t st = nflow_http_request(host.c_str(), port, "GET", path, nullptr, nullptr,
+    nflow_status_t st = nflow_http_request(host.c_str(), port, "GET", path,
+                                           api_key.empty() ? nullptr : api_key.c_str(), nullptr,
                                            "application/json", nullptr, 0, 2500, &res);
     std::string out = (st == NFLOW_OK && res.body) ? std::string(res.body, res.body_len) : "";
     nflow_http_response_free(&res);
@@ -1091,7 +1094,8 @@ inline LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         nflow_http_response_t res;
         std::memset(&res, 0, sizeof(res));
         nflow_status_t st = nflow_http_request(g_state->host.c_str(), g_state->port, "POST", "/api/providers",
-                                               nullptr, nullptr, "application/json", body, static_cast<size_t>(blen),
+                                               g_state->api_key.empty() ? nullptr : g_state->api_key.c_str(), nullptr,
+                                               "application/json", body, static_cast<size_t>(blen),
                                                3000, &res);
         bool ok = (st == NFLOW_OK && (res.status_code == 200 || res.status_code == 201));
         nflow_http_response_free(&res);
@@ -1113,7 +1117,8 @@ inline LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             nflow_http_response_t res;
             std::memset(&res, 0, sizeof(res));
             nflow_status_t st = nflow_http_request(g_state->host.c_str(), g_state->port, "DELETE", path.c_str(),
-                                                   nullptr, nullptr, "application/json", nullptr, 0, 3000, &res);
+                                                   g_state->api_key.empty() ? nullptr : g_state->api_key.c_str(), nullptr,
+                                                   "application/json", nullptr, 0, 3000, &res);
             bool ok = (st == NFLOW_OK && res.status_code >= 200 && res.status_code < 300);
             nflow_http_response_free(&res);
             g_state->status_msg = ok ? ("Deleted provider '" + pname + "'.")
@@ -1131,7 +1136,8 @@ inline LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             nflow_http_response_t res;
             std::memset(&res, 0, sizeof(res));
             (void)nflow_http_request(g_state->host.c_str(), g_state->port, "POST", path.c_str(),
-                                     nullptr, nullptr, "application/json", "{}", 2, 3000, &res);
+                                     g_state->api_key.empty() ? nullptr : g_state->api_key.c_str(), nullptr,
+                                     "application/json", "{}", 2, 3000, &res);
             nflow_http_response_free(&res);
             g_state->status_msg = "Reset circuit breaker for " + pname;
             g_state->refresh();
@@ -1141,7 +1147,8 @@ inline LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         nflow_http_response_t res;
         std::memset(&res, 0, sizeof(res));
         (void)nflow_http_request(g_state->host.c_str(), g_state->port, "POST", "/api/traces/clear",
-                                 nullptr, nullptr, "application/json", "{}", 2, 3000, &res);
+                                 g_state->api_key.empty() ? nullptr : g_state->api_key.c_str(), nullptr,
+                                 "application/json", "{}", 2, 3000, &res);
         nflow_http_response_free(&res);
         g_state->status_msg = "Cleared gateway traces.";
         g_state->refresh();
@@ -1155,7 +1162,8 @@ inline LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         nflow_http_response_t res;
         std::memset(&res, 0, sizeof(res));
         (void)nflow_http_request(g_state->host.c_str(), g_state->port, "POST", "/api/cache/clear",
-                                 nullptr, nullptr, "application/json", "{}", 2, 3000, &res);
+                                 g_state->api_key.empty() ? nullptr : g_state->api_key.c_str(), nullptr,
+                                 "application/json", "{}", 2, 3000, &res);
         nflow_http_response_free(&res);
         g_state->refresh();
       } else if (id == ID_BTN_CHECK_UPDATE || id == ID_BTN_UPD_CHECK) {
@@ -1246,11 +1254,15 @@ inline LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
   return DefWindowProcW(hwnd, msg, wp, lp);
 }
 
-inline int run_studio(HINSTANCE hinst) {
+inline int run_studio(HINSTANCE hinst, const nflow_studio_cli::StudioCliOptions &opts) {
   WSADATA wsa;
   (void)WSAStartup(MAKEWORD(2, 2), &wsa);
 
   State s;
+  s.url = opts.url;
+  s.host = opts.host;
+  s.port = opts.port;
+  s.api_key = opts.api_key;
   g_state = &s;
   WNDCLASSW wc = {};
   wc.lpfnWndProc = wnd_proc;
@@ -1363,8 +1375,9 @@ inline int run_studio(HINSTANCE hinst) {
       s.refresh_busy = true;
       std::string h = s.host;
       uint16_t p = s.port;
+      std::string k = s.api_key;
       HWND target = s.hwnd;
-      std::thread([h, p, target]() {
+      std::thread([h, p, k, target]() {
         struct RefreshSnap {
           bool online;
           std::string raw_health, raw_stats, raw_providers, raw_traces, raw_prompts, raw_config;
@@ -1372,7 +1385,7 @@ inline int run_studio(HINSTANCE hinst) {
         auto get_fast = [&](const char *path) -> std::string {
           nflow_http_response_t res;
           std::memset(&res, 0, sizeof(res));
-          nflow_status_t st = nflow_http_request(h.c_str(), p, "GET", path, nullptr, nullptr,
+          nflow_status_t st = nflow_http_request(h.c_str(), p, "GET", path, k.empty() ? nullptr : k.c_str(), nullptr,
                                                  "application/json", nullptr, 0, 1500, &res);
           std::string out = (st == NFLOW_OK && res.body) ? std::string(res.body, res.body_len) : "";
           nflow_http_response_free(&res);
@@ -1420,7 +1433,23 @@ inline int run_studio(HINSTANCE hinst) {
 }  // namespace win_studio
 
 int WINAPI WinMain(HINSTANCE hinst, HINSTANCE, LPSTR, int) {
-  return win_studio::run_studio(hinst);
+  nflow_studio_cli::StudioCliOptions opts;
+  if (!nflow_studio_cli::parse_studio_args(__argc, __argv, &opts)) {
+    return 1;
+  }
+  if (opts.show_help) {
+    nflow_studio_cli::print_studio_usage((__argc > 0 && __argv && __argv[0]) ? __argv[0] : "nflow-studio");
+    return 0;
+  }
+  if (opts.show_version) {
+    nflow_studio_cli::print_studio_version();
+    return 0;
+  }
+  if (opts.dump_status) {
+    nflow_studio_cli::dump_studio_status_json(opts);
+    return 0;
+  }
+  return win_studio::run_studio(hinst, opts);
 }
 
 #endif

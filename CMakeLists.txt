@@ -114,6 +114,7 @@ if(NFLOW_BUILD_STUDIO AND NOT ANDROID)
   if(WIN32)
     add_executable(nflow_studio WIN32 apps/nflow_studio.cpp)
     set_target_properties(nflow_studio PROPERTIES OUTPUT_NAME nflow-studio)
+    target_include_directories(nflow_studio PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/apps)
     target_link_libraries(nflow_studio PRIVATE nflow_static gdi32 user32 shell32 comctl32 ws2_32 winhttp bcrypt)
   else()
     find_package(PkgConfig REQUIRED)
@@ -189,6 +190,16 @@ if(NFLOW_BUILD_TESTS)
       NAME nflow_cli_live
       COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_nflow_cli_live.sh $<TARGET_FILE:nflowd> $<TARGET_FILE:nflow-cli>
     )
+    if(NFLOW_BUILD_STUDIO AND NOT ANDROID)
+      add_test(
+        NAME nflow_studio_smoke
+        COMMAND ${CMAKE_COMMAND} -DPROG=$<TARGET_FILE:nflow_studio> -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_nflow_studio.cmake
+      )
+      add_test(
+        NAME nflow_studio_live
+        COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_nflow_studio_live.sh $<TARGET_FILE:nflowd> $<TARGET_FILE:nflow_studio>
+      )
+    endif()
   endif()
 endif()
 
