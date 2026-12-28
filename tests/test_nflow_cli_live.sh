@@ -217,5 +217,11 @@ check_cmd 'nflow_upstream_errors_total' metrics
 check_cmd 'nflow_rate_limited_total' metrics
 check_cmd 'nflow_tokens_total{type="prompt"}' metrics
 check_cmd 'nflow_tokens_total{type="completion"}' metrics
+check_cmd '"reachable"' nbase-status
+RECALL_OUT="$("$CLI_BIN" memory-recall 'hello "mcp"' --k 3 --url "$URL" 2>&1 || true)"
+if [[ "$RECALL_OUT" != *'"results"'* && "$RECALL_OUT" != *'nbase'* ]]; then
+  echo "FAIL: nflow-cli memory-recall unexpected output: $RECALL_OUT" >&2
+  exit 1
+fi
 
-echo "nflow-cli live integration test passed (62/62 checks)"
+echo "nflow-cli live integration test passed (64/64 checks)"

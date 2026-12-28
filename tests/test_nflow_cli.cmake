@@ -202,4 +202,19 @@ if(PS_RC EQUAL 0 OR NOT PS_ERR MATCHES "Invalid or too-long providers file path"
   message(FATAL_ERROR "Expected empty providers-save path rejection: ${PS_RC} ${PS_ERR}")
 endif()
 
+execute_process(COMMAND "${PROG}" memory-recall "" RESULT_VARIABLE MR_EMPTY_RC ERROR_VARIABLE MR_EMPTY_ERR)
+if(MR_EMPTY_RC EQUAL 0 OR NOT MR_EMPTY_ERR MATCHES "Invalid or too-large memory-recall query")
+  message(FATAL_ERROR "Expected empty memory-recall rejection: ${MR_EMPTY_RC} ${MR_EMPTY_ERR}")
+endif()
+
+execute_process(COMMAND "${PROG}" memory-recall "hi" --k 0 RESULT_VARIABLE MR_K_RC ERROR_VARIABLE MR_K_ERR)
+if(MR_K_RC EQUAL 0 OR NOT MR_K_ERR MATCHES "Invalid --k")
+  message(FATAL_ERROR "Expected out-of-range --k rejection: ${MR_K_RC} ${MR_K_ERR}")
+endif()
+
+execute_process(COMMAND "${PROG}" memory-recall "hi" --bogus 1 RESULT_VARIABLE MR_UNK_RC ERROR_VARIABLE MR_UNK_ERR)
+if(MR_UNK_RC EQUAL 0 OR NOT MR_UNK_ERR MATCHES "Unknown memory-recall flag")
+  message(FATAL_ERROR "Expected unknown memory-recall flag rejection: ${MR_UNK_RC} ${MR_UNK_ERR}")
+endif()
+
 message(STATUS "nflow-cli smoke test passed (${VER_OUT})")

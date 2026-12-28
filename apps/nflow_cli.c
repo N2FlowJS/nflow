@@ -45,8 +45,14 @@ static void usage(const char *prog) {
       "  %s clear-cache [--url <url>] [--api-key <key>]\n"
       "  %s eval <suite.json> [--url <url>] [--api-key <key>] [--min-pass-rate <0..1>]\n"
       "  %s eval-batch <suite.json> [--url <url>] [--api-key <key>] [--min-pass-rate <0..1>]\n"
-      "  %s compare <model_a> <model_b> <input> <expected> [--url <url>] [--api-key <key>]\n",
+      "  %s compare <model_a> <model_b> <input> <expected> [--url <url>] [--api-key <key>]\n"
+      "  %s nbase-status [--url <url>]\n"
+      "  %s check-update [--url <url>]\n"
+      "  %s memory-recall <query> [--k <1..50>] [--url <url>]\n",
       NFLOW_VERSION_STR,
+      prog,
+      prog,
+      prog,
       prog,
       prog,
       prog,
@@ -687,6 +693,64 @@ int main(int argc, char **argv) {
       exit_code = 1;
     } else if (nflow_http_request(host, port, "POST", "/api/evals/compare", api_key, NULL, "application/json", body, (size_t)n, 60000, &res) != NFLOW_OK) {
       fprintf(stderr, "Compare request failed\n");
+      exit_code = 1;
+    } else {
+      printf("%s\n", res.body ? res.body : "");
+      exit_code = res.status_code == 200 ? 0 : 1;
+    }
+  } else if (strcmp(cmd, "nbase-status") == 0) {
+    if (nflow_http_request(host, port, "GET", "/api/nbase/status", api_key, NULL, "application/json", NULL, 0, 5000, &res) != NFLOW_OK) {
+      fprintf(stderr, "Failed to reach %s/api/nbase/status\n", url);
+      exit_code = 1;
+    } else {
+      printf("%s\n", res.body ? res.body : "");
+      exit_code = res.status_code == 200 ? 0 : 1;
+    }
+  } else if (strcmp(cmd, "check-update") == 0) {
+    if (nflow_http_request(host, port, "GET", "/api/admin/update", api_key, NULL, "application/json", NULL, 0, 5000, &res) != NFLOW_OK) {
+      fprintf(stderr, "Failed to reach %s/api/admin/update\n", url);
+      exit_code = 1;
+    } else {
+      printf("%s\n", res.body ? res.body : "");
+      exit_code = res.status_code == 200 ? 0 : 1;
+    }
+  } else if (strcmp(cmd, "memory-recall") == 0 && argc >= 3) {
+    const char *query = argv[2];
+    long long k = 5LL;
+    for (int i = 3; i < argc; i++) {
+      if (strcmp(argv[i], "--url") == 0 || strcmp(argv[i], "--api-key") == 0) {
+        i++;
+        continue;
+      }
+      if (strcmp(argv[i], "--k") == 0) {
+        if (i + 1 >= argc || !parse_i64_range(argv[++i], 1LL, 50LL, &k)) {
+          fprintf(stderr, "Invalid --k (must be 1..50)\n");
+          nflow_http_response_free(&res);
+#ifdef _WIN32
+          WSACleanup();
+#endif
+          return 1;
+        }
+      } else {
+        fprintf(stderr, "Unknown memory-recall flag: %s\n", argv[i]);
+        nflow_http_response_free(&res);
+#ifdef _WIN32
+        WSACleanup();
+#endif
+        return 1;
+      }
+    }
+    char eq[1024], body[1280];
+    int n = -1;
+    bool ok = (query[0] != '\0' && nflow_json_escape_exact(query, eq, sizeof(eq)));
+    if (ok) {
+      n = snprintf(body, sizeof(body), "{\"query\":\"%s\",\"k\":%lld}", eq, k);
+    }
+    if (!ok || n < 0 || (size_t)n >= sizeof(body)) {
+      fprintf(stderr, "Invalid or too-large memory-recall query\n");
+      exit_code = 1;
+    } else if (nflow_http_request(host, port, "POST", "/api/memory/recall", api_key, NULL, "application/json", body, (size_t)n, 15000, &res) != NFLOW_OK) {
+      fprintf(stderr, "Failed to reach %s/api/memory/recall\n", url);
       exit_code = 1;
     } else {
       printf("%s\n", res.body ? res.body : "");
