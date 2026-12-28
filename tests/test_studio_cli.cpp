@@ -93,9 +93,27 @@ static void test_build_config_patch_json() {
   CHECK(!build_config_patch_json(true, true, 0.92, "0", "30000", "2e9", &body, &err));
 }
 
+static void test_parse_double_range() {
+  using nflow_studio_cli::parse_double_range;
+
+  double val = -1.0;
+  CHECK(parse_double_range("0.00", 0.0, 1.0, &val) && std::fabs(val - 0.0) < 1e-9);
+  CHECK(parse_double_range(" 0.92 ", 0.0, 1.0, &val) && std::fabs(val - 0.92) < 1e-9);
+  CHECK(parse_double_range("1.0", 0.0, 1.0, &val) && std::fabs(val - 1.0) < 1e-9);
+
+  CHECK(!parse_double_range("", 0.0, 1.0, &val));
+  CHECK(!parse_double_range("   ", 0.0, 1.0, &val));
+  CHECK(!parse_double_range("-0.01", 0.0, 1.0, &val));
+  CHECK(!parse_double_range("1.01", 0.0, 1.0, &val));
+  CHECK(!parse_double_range("nan", 0.0, 1.0, &val));
+  CHECK(!parse_double_range("inf", 0.0, 1.0, &val));
+  CHECK(!parse_double_range("0.92abc", 0.0, 1.0, &val));
+}
+
 int main() {
   test_parse_studio_args();
   test_build_config_patch_json();
+  test_parse_double_range();
   if (g_failures > 0) {
     std::fprintf(stderr, "test_studio_cli: %d failure(s)\n", g_failures);
     return 1;

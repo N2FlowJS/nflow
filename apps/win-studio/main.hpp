@@ -61,6 +61,13 @@ enum {
   ID_EDIT_PROV_KEY = 119,
   ID_BTN_ADD_PROV = 120,
   ID_BTN_DEL_PROV = 121,
+  ID_CHK_EXACT = 122,
+  ID_CHK_SEMANTIC = 123,
+  ID_EDIT_THRESH = 124,
+  ID_EDIT_RPS = 125,
+  ID_EDIT_TIMEOUT = 126,
+  ID_EDIT_BUDGET = 127,
+  ID_BTN_SAVE_CFG = 128,
   ID_TIMER_STATS = 301
 };
 
@@ -126,6 +133,17 @@ struct State {
   HWND edit_prov_url = nullptr;
   HWND edit_prov_key = nullptr;
   HWND btn_add_prov = nullptr;
+  HWND chk_exact = nullptr;
+  HWND chk_semantic = nullptr;
+  HWND lbl_thresh = nullptr;
+  HWND edit_thresh = nullptr;
+  HWND lbl_rps = nullptr;
+  HWND edit_rps = nullptr;
+  HWND lbl_timeout = nullptr;
+  HWND edit_timeout = nullptr;
+  HWND lbl_budget = nullptr;
+  HWND edit_budget = nullptr;
+  HWND btn_save_cfg = nullptr;
   HWND list_items = nullptr;
   HWND edit_out = nullptr;
   ui::Theme theme;
@@ -347,18 +365,57 @@ struct State {
     }
   }
 
-  void sync_url_from_edit() {
-    if (!edit_url) return;
+  bool sync_url_from_edit() {
+    if (!edit_url) return true;
     char ubuf[256] = {0};
-    GetWindowTextA(edit_url, ubuf, sizeof(ubuf) - 1);
-    if (ubuf[0]) {
-      char h[128] = "127.0.0.1";
-      uint16_t p = 8787;
-      if (nflow_parse_http_url(ubuf, h, sizeof(h), &p, nullptr, 0)) {
-        url = ubuf;
-        host = h;
-        port = p;
-      }
+    GetWindowTextA(edit_url, ubuf, static_cast<int>(sizeof(ubuf) - 1));
+    if (!ubuf[0]) return false;
+    char h[128] = "127.0.0.1";
+    uint16_t p = 8787;
+    if (!nflow_parse_http_url(ubuf, h, sizeof(h), &p, nullptr, 0) || !h[0]) {
+      return false;
+    }
+    url = ubuf;
+    host = h;
+    port = p;
+    return true;
+  }
+
+  void sync_config_controls() {
+    if (raw_config.empty()) return;
+    bool ex = true, sm = false;
+    double th = 0.92, bd = 0.0;
+    int64_t rps = 0, tm = 30000;
+    if (chk_exact && nflow_json_get_bool(raw_config.c_str(), "enable_exact_cache", &ex)) {
+      SendMessageW(chk_exact, BM_SETCHECK, ex ? BST_CHECKED : BST_UNCHECKED, 0);
+    }
+    if (chk_semantic && nflow_json_get_bool(raw_config.c_str(), "enable_semantic_cache", &sm)) {
+      SendMessageW(chk_semantic, BM_SETCHECK, sm ? BST_CHECKED : BST_UNCHECKED, 0);
+    }
+    HWND focus = GetFocus();
+    if (edit_thresh && focus != edit_thresh &&
+        nflow_json_get_double(raw_config.c_str(), "semantic_threshold", &th)) {
+      char buf[32];
+      std::snprintf(buf, sizeof(buf), "%.2f", th);
+      SetWindowTextA(edit_thresh, buf);
+    }
+    if (edit_rps && focus != edit_rps &&
+        nflow_json_get_i64(raw_config.c_str(), "rate_limit_rps", &rps)) {
+      char buf[32];
+      std::snprintf(buf, sizeof(buf), "%lld", static_cast<long long>(rps));
+      SetWindowTextA(edit_rps, buf);
+    }
+    if (edit_timeout && focus != edit_timeout &&
+        nflow_json_get_i64(raw_config.c_str(), "upstream_timeout_ms", &tm)) {
+      char buf[32];
+      std::snprintf(buf, sizeof(buf), "%lld", static_cast<long long>(tm));
+      SetWindowTextA(edit_timeout, buf);
+    }
+    if (edit_budget && focus != edit_budget &&
+        nflow_json_get_double(raw_config.c_str(), "daily_budget_usd", &bd)) {
+      char buf[32];
+      std::snprintf(buf, sizeof(buf), "%.2f", bd);
+      SetWindowTextA(edit_budget, buf);
     }
   }
 
@@ -399,6 +456,7 @@ struct State {
                                           : "(no prompts loaded)");
       }
     } else {
+      sync_config_controls();
       set_detail_text("[Active Configuration - GET /api/config]\r\n" +
                       (raw_config.empty() ? std::string("(config unavailable)") : pretty_json(raw_config)) +
                       "\r\n\r\n[VS Code / GitHub Copilot .mcp.json]\r\n" + mcp_snippet());
@@ -406,7 +464,7 @@ struct State {
   }
 
   void refresh() {
-    sync_url_from_edit();
+    (void)sync_url_from_edit();
     raw_health = http_get("/api/health/full");
     raw_stats = http_get("/api/stats");
     online = !raw_stats.empty();
@@ -526,6 +584,31 @@ inline void layout_controls(HWND hwnd, int w, int h) {
     ShowWindow(s->btn_copy_mcp, is_cfg ? SW_SHOW : SW_HIDE);
     MoveWindow(s->btn_copy_mcp, 22 + cw - 126, card_y + 14, 110, 28, TRUE);
   }
+  {
+    const int r2y = card_y + 52;
+    int cx = 40;
+    auto place = [&](HWND ctl, int lw, int h_ctl, int gap) {
+      if (ctl) {
+        ShowWindow(ctl, is_cfg ? SW_SHOW : SW_HIDE);
+        MoveWindow(ctl, cx, r2y + ((28 - h_ctl) / 2), lw, h_ctl, TRUE);
+      }
+      cx += lw + gap;
+    };
+    place(s->chk_exact, 92, 22, 6);
+    place(s->chk_semantic, 112, 22, 8);
+    place(s->lbl_thresh, 48, 20, 4);
+    place(s->edit_thresh, 52, 24, 10);
+    place(s->lbl_rps, 32, 20, 4);
+    place(s->edit_rps, 62, 24, 10);
+    place(s->lbl_timeout, 58, 20, 4);
+    place(s->edit_timeout, 72, 24, 10);
+    place(s->lbl_budget, 52, 20, 4);
+    place(s->edit_budget, 66, 24, 8);
+    if (s->btn_save_cfg) {
+      ShowWindow(s->btn_save_cfg, is_cfg ? SW_SHOW : SW_HIDE);
+      MoveWindow(s->btn_save_cfg, 22 + cw - 118, r2y, 102, 28, TRUE);
+    }
+  }
 
   // Listbox (left card) + detail editor (right card) for Providers/Traces/Prompts
   if (is_list_tab) {
@@ -560,7 +643,7 @@ inline void layout_controls(HWND hwnd, int w, int h) {
     if (s->btn_reset_cb) ShowWindow(s->btn_reset_cb, SW_HIDE);
     if (s->btn_del_prov) ShowWindow(s->btn_del_prov, SW_HIDE);
     if (s->btn_clear_traces) ShowWindow(s->btn_clear_traces, SW_HIDE);
-    const int edit_top = is_cfg ? (card_y + 52) : (card_y + 14);
+    const int edit_top = is_cfg ? (card_y + 92) : (card_y + 14);
     const int edit_h = (card_y + card_h - 14) - edit_top;
     if (s->edit_out) {
       MoveWindow(s->edit_out, 36, edit_top, cw - 28 > 100 ? cw - 28 : 100, edit_h > 80 ? edit_h : 80, TRUE);
@@ -709,6 +792,10 @@ inline void paint_main(HWND hwnd) {
   ui::draw_input_border(hdc, s.edit_prov_url, hwnd, s.theme);
   ui::draw_input_border(hdc, s.edit_prov_key, hwnd, s.theme);
   ui::draw_input_border(hdc, s.edit_url, hwnd, s.theme);
+  ui::draw_input_border(hdc, s.edit_thresh, hwnd, s.theme);
+  ui::draw_input_border(hdc, s.edit_rps, hwnd, s.theme);
+  ui::draw_input_border(hdc, s.edit_timeout, hwnd, s.theme);
+  ui::draw_input_border(hdc, s.edit_budget, hwnd, s.theme);
 
   SelectObject(hdc, old_font);
   EndPaint(hwnd, &ps);
@@ -771,10 +858,38 @@ inline LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
       s->edit_url = CreateWindowExW(0, L"EDIT", L"http://127.0.0.1:8787",
                                     WS_CHILD | WS_TABSTOP | ES_AUTOHSCROLL, 0, 0, 280, 24,
                                     hwnd, (HMENU)ID_EDIT_URL, hinst, nullptr);
+      SetWindowTextA(s->edit_url, s->url.c_str());
       SendMessageW(s->edit_url, WM_SETFONT, (WPARAM)s->theme.font_ui, TRUE);
       SendMessageW(s->edit_url, 0x00D3 /*EM_SETMARGINS*/, 1 | 2, MAKELPARAM(6, 6));
       s->btn_apply_url = ui::make_button(hwnd, hinst, ID_BTN_APPLY_URL, "Apply", 0, 0, 72, 28, s->theme.font_bold, BS_OWNERDRAW);
       s->btn_copy_mcp = ui::make_button(hwnd, hinst, ID_BTN_COPY_MCP, "Copy MCP", 0, 0, 110, 28, s->theme.font_ui, BS_OWNERDRAW);
+
+      s->chk_exact = CreateWindowExW(0, L"BUTTON", L"Exact Cache",
+                                     WS_CHILD | WS_TABSTOP | BS_AUTOCHECKBOX, 0, 0, 92, 22,
+                                     hwnd, (HMENU)ID_CHK_EXACT, hinst, nullptr);
+      SendMessageW(s->chk_exact, WM_SETFONT, (WPARAM)s->theme.font_ui, TRUE);
+      SendMessageW(s->chk_exact, BM_SETCHECK, BST_CHECKED, 0);
+      s->chk_semantic = CreateWindowExW(0, L"BUTTON", L"Semantic Cache",
+                                        WS_CHILD | WS_TABSTOP | BS_AUTOCHECKBOX, 0, 0, 112, 22,
+                                        hwnd, (HMENU)ID_CHK_SEMANTIC, hinst, nullptr);
+      SendMessageW(s->chk_semantic, WM_SETFONT, (WPARAM)s->theme.font_ui, TRUE);
+      auto make_cfg_edit = [&](int cid, const wchar_t *def, int ew) -> HWND {
+        HWND e = CreateWindowExW(0, L"EDIT", def, WS_CHILD | WS_TABSTOP | ES_AUTOHSCROLL,
+                                 0, 0, ew, 24, hwnd, (HMENU)static_cast<INT_PTR>(cid), hinst, nullptr);
+        SendMessageW(e, WM_SETFONT, (WPARAM)s->theme.font_mono, TRUE);
+        SendMessageW(e, 0x00D3 /*EM_SETMARGINS*/, 1 | 2, MAKELPARAM(4, 4));
+        return e;
+      };
+      s->lbl_thresh = ui::make_label(hwnd, hinst, "Thresh:", 0, 0, 48, 20, s->theme.font_ui);
+      s->edit_thresh = make_cfg_edit(ID_EDIT_THRESH, L"0.92", 52);
+      s->lbl_rps = ui::make_label(hwnd, hinst, "RPS:", 0, 0, 32, 20, s->theme.font_ui);
+      s->edit_rps = make_cfg_edit(ID_EDIT_RPS, L"0", 62);
+      s->lbl_timeout = ui::make_label(hwnd, hinst, "Timeout:", 0, 0, 58, 20, s->theme.font_ui);
+      s->edit_timeout = make_cfg_edit(ID_EDIT_TIMEOUT, L"30000", 72);
+      s->lbl_budget = ui::make_label(hwnd, hinst, "Budget:", 0, 0, 52, 20, s->theme.font_ui);
+      s->edit_budget = make_cfg_edit(ID_EDIT_BUDGET, L"0.00", 66);
+      s->btn_save_cfg = ui::make_button(hwnd, hinst, ID_BTN_SAVE_CFG, "Save Config", 0, 0, 102, 28,
+                                        s->theme.font_bold, BS_OWNERDRAW);
       s->btn_reset_cb = ui::make_button(hwnd, hinst, ID_BTN_RESET_CB, "Reset Circuit Breaker", 0, 0, 160, 28, s->theme.font_bold, BS_OWNERDRAW);
       s->btn_del_prov = ui::make_button(hwnd, hinst, ID_BTN_DEL_PROV, "Delete Provider", 0, 0, 140, 28, s->theme.font_ui, BS_OWNERDRAW);
       s->btn_clear_traces = ui::make_button(hwnd, hinst, ID_BTN_CLEAR_TRACES, "Clear Traces", 0, 0, 160, 28, s->theme.font_ui, BS_OWNERDRAW);
@@ -982,6 +1097,7 @@ inline LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
       const bool is_primary =
           (dis->CtlID == ID_BTN_OPEN_WEB ||
            dis->CtlID == ID_BTN_APPLY_URL ||
+           dis->CtlID == ID_BTN_SAVE_CFG ||
            dis->CtlID == ID_BTN_UPD_CHECK ||
            dis->CtlID == ID_BTN_ADD_PROV ||
            (is_tab && static_cast<int>(dis->CtlID - ID_TAB_0) == g_state->active_tab));
@@ -1068,8 +1184,52 @@ inline LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         }
       } else if (id >= ID_TAB_0 && id <= ID_TAB_4) {
         switch_tab(id - ID_TAB_0);
-      } else if (id == ID_BTN_REFRESH || id == ID_BTN_APPLY_URL) {
+      } else if (id == ID_BTN_REFRESH) {
         g_state->refresh();
+      } else if (id == ID_BTN_APPLY_URL) {
+        if (!g_state->sync_url_from_edit()) {
+          g_state->status_msg = "Invalid nflowd URL (expected http://host:port).";
+          InvalidateRect(hwnd, nullptr, FALSE);
+          return 0;
+        }
+        g_state->refresh();
+      } else if (id == ID_BTN_SAVE_CFG) {
+        char th_buf[32] = {0}, rps_buf[32] = {0}, tm_buf[32] = {0}, bd_buf[32] = {0};
+        if (g_state->edit_thresh) GetWindowTextA(g_state->edit_thresh, th_buf, static_cast<int>(sizeof(th_buf) - 1));
+        if (g_state->edit_rps) GetWindowTextA(g_state->edit_rps, rps_buf, static_cast<int>(sizeof(rps_buf) - 1));
+        if (g_state->edit_timeout) GetWindowTextA(g_state->edit_timeout, tm_buf, static_cast<int>(sizeof(tm_buf) - 1));
+        if (g_state->edit_budget) GetWindowTextA(g_state->edit_budget, bd_buf, static_cast<int>(sizeof(bd_buf) - 1));
+        double thresh_val = 0.92;
+        if (!nflow_studio_cli::parse_double_range(th_buf, 0.0, 1.0, &thresh_val)) {
+          g_state->status_msg = "Invalid semantic_threshold (expected 0.00..1.00).";
+          InvalidateRect(hwnd, nullptr, FALSE);
+          return 0;
+        }
+        const bool ex = g_state->chk_exact ? (SendMessageW(g_state->chk_exact, BM_GETCHECK, 0, 0) == BST_CHECKED) : true;
+        const bool sm = g_state->chk_semantic ? (SendMessageW(g_state->chk_semantic, BM_GETCHECK, 0, 0) == BST_CHECKED) : false;
+        std::string payload, err;
+        if (!nflow_studio_cli::build_config_patch_json(ex, sm, thresh_val, rps_buf, tm_buf, bd_buf, &payload, &err)) {
+          g_state->status_msg = err.empty() ? "Invalid runtime config values." : err;
+          InvalidateRect(hwnd, nullptr, FALSE);
+          return 0;
+        }
+        nflow_http_response_t res;
+        std::memset(&res, 0, sizeof(res));
+        nflow_status_t st = nflow_http_request(g_state->host.c_str(), g_state->port, "POST", "/api/config",
+                                               g_state->api_key.empty() ? nullptr : g_state->api_key.c_str(), nullptr,
+                                               "application/json", payload.c_str(), payload.size(), 3000, &res);
+        int code_http = res.status_code;
+        nflow_http_response_free(&res);
+        if (st == NFLOW_OK && code_http == 200) {
+          g_state->status_msg = "Runtime config applied to nflowd.";
+          g_state->refresh();
+        } else if (st == NFLOW_OK && code_http == 401) {
+          g_state->status_msg = "Unauthorized (401): provide valid --api-key for /api/config.";
+          InvalidateRect(hwnd, nullptr, FALSE);
+        } else {
+          g_state->status_msg = "Failed to save config (HTTP " + std::to_string(code_http) + ").";
+          InvalidateRect(hwnd, nullptr, FALSE);
+        }
       } else if (id == ID_BTN_ADD_PROV) {
         char pname[64] = {0}, pprefix[64] = {0}, purl[256] = {0}, pkey[256] = {0};
         if (g_state->edit_prov_name) GetWindowTextA(g_state->edit_prov_name, pname, sizeof(pname) - 1);
