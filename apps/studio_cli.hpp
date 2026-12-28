@@ -871,6 +871,71 @@ inline bool build_memory_recall_json(
   return true;
 }
 
+inline bool write_traces_jsonl_file(
+    const char *path,
+    const std::string &jsonl,
+    size_t *out_lines,
+    std::string *out_err) {
+  if (out_lines) *out_lines = 0U;
+  if (out_err) out_err->clear();
+
+  if (!path || path[0] == '\0') {
+    if (out_err) *out_err = "Output path is required";
+    return false;
+  }
+  size_t line_count = 0U;
+  size_t pos = 0U;
+  while (pos < jsonl.size()) {
+    size_t nl = jsonl.find('\n', pos);
+    size_t end = (nl == std::string::npos) ? jsonl.size() : nl;
+    bool has_non_ws = false;
+    for (size_t i = pos; i < end; ++i) {
+      unsigned char ch = static_cast<unsigned char>(jsonl[i]);
+      if (ch != ' ' && ch != '\t' && ch != '\r') {
+        has_non_ws = true;
+        break;
+      }
+    }
+    if (has_non_ws) line_count++;
+    if (nl == std::string::npos) break;
+    pos = nl + 1U;
+  }
+  if (line_count == 0U) {
+    if (out_err) *out_err = "No exported traces to save";
+    return false;
+  }
+
+#ifdef _WIN32
+  struct _stat st;
+  if (_stat(path, &st) == 0 && (st.st_mode & _S_IFDIR) != 0) {
+#else
+  struct stat st;
+  if (stat(path, &st) == 0 && S_ISDIR(st.st_mode)) {
+#endif
+    if (out_err) *out_err = "Output path cannot be a directory";
+    return false;
+  }
+
+  FILE *fp = std::fopen(path, "wb");
+  if (!fp) {
+    if (out_err) *out_err = "Failed to open JSONL output file for writing";
+    return false;
+  }
+  size_t n = jsonl.size();
+  bool ok = (std::fwrite(jsonl.data(), 1U, n, fp) == n);
+  if (ok && jsonl[n - 1U] != '\n') {
+    ok = (std::fputc('\n', fp) != EOF);
+  }
+  if (std::ferror(fp)) ok = false;
+  if (std::fclose(fp) != 0) ok = false;
+  if (!ok) {
+    if (out_err) *out_err = "Failed writing JSONL trace file";
+    return false;
+  }
+  if (out_lines) *out_lines = line_count;
+  return true;
+}
+
 }  // namespace nflow_studio_cli
 
 #endif

@@ -278,6 +278,30 @@ static void test_provider_and_path_builders() {
   CHECK(!build_memory_recall_json("valid", "0", &body, &err) && !err.empty());
   CHECK(!build_memory_recall_json("valid", "51", &body, &err) && !err.empty());
   CHECK(!build_memory_recall_json("valid", "abc", &body, &err) && !err.empty());
+
+  /* JSONL trace export writer */
+  using nflow_studio_cli::write_traces_jsonl_file;
+#ifdef _WIN32
+  const char *trace_out = "nflow_studio_test_traces.jsonl";
+#else
+  const char *trace_out = "/tmp/nflow_studio_test_traces.jsonl";
+#endif
+  size_t trace_lines = 0U;
+  CHECK(write_traces_jsonl_file(trace_out, "{\"id\":1}\n\n{\"id\":2}\r\n{\"id\":3}", &trace_lines, &err) &&
+        trace_lines == 3U && err.empty());
+  FILE *tfp = std::fopen(trace_out, "rb");
+  CHECK(tfp != nullptr);
+  char tbuf[256] = {0};
+  size_t tn = tfp ? std::fread(tbuf, 1U, sizeof(tbuf) - 1U, tfp) : 0U;
+  if (tfp) std::fclose(tfp);
+  CHECK(std::string(tbuf, tn) == "{\"id\":1}\n\n{\"id\":2}\r\n{\"id\":3}\n");
+  std::remove(trace_out);
+
+  CHECK(!write_traces_jsonl_file(nullptr, "{\"id\":1}\n", &trace_lines, &err) && trace_lines == 0U && !err.empty());
+  CHECK(!write_traces_jsonl_file("", "{\"id\":1}\n", &trace_lines, &err) && trace_lines == 0U && !err.empty());
+  CHECK(!write_traces_jsonl_file(trace_out, "", &trace_lines, &err) && trace_lines == 0U && !err.empty());
+  CHECK(!write_traces_jsonl_file(trace_out, "  \r\n \t\n", &trace_lines, &err) && trace_lines == 0U && !err.empty());
+  CHECK(!write_traces_jsonl_file(dir_path, "{\"id\":1}\n", &trace_lines, &err) && trace_lines == 0U && !err.empty());
 }
 
 int main() {

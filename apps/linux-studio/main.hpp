@@ -576,6 +576,58 @@ inline void on_export_traces_nbase(GtkButton *, gpointer data) {
                             : ("Export traces failed (HTTP " + std::to_string(code) + ")."));
 }
 
+inline void on_save_traces_nbase(GtkButton *, gpointer data) {
+  State *s = static_cast<State *>(data);
+  if (!s || !s->window) return;
+  int code = 0;
+  std::string res = s->http_call("GET", "/api/traces/export", "", &code);
+  if (code == 401) {
+    s->set_status("Unauthorized (check --api-key) exporting traces.");
+    return;
+  }
+  if (code != 200) {
+    s->set_status("Export traces failed (HTTP " + std::to_string(code) + ").");
+    return;
+  }
+  set_text_view(s->trace_view, res.empty() ? "No exported traces." : res);
+  if (res.find_first_not_of(" \t\r\n") == std::string::npos) {
+    s->set_status("No exported traces to save.");
+    return;
+  }
+
+  GtkWidget *dlg = gtk_file_chooser_dialog_new(
+      "Save Exported Traces (JSONL)",
+      GTK_WINDOW(s->window),
+      GTK_FILE_CHOOSER_ACTION_SAVE,
+      "_Cancel", GTK_RESPONSE_CANCEL,
+      "_Save", GTK_RESPONSE_ACCEPT,
+      nullptr);
+  gtk_file_chooser_set_do_overwrite_confirmation(GTK_FILE_CHOOSER(dlg), TRUE);
+  gtk_file_chooser_set_current_name(GTK_FILE_CHOOSER(dlg), "nflow-traces.jsonl");
+  GtkFileFilter *flt = gtk_file_filter_new();
+  gtk_file_filter_set_name(flt, "JSON Lines (*.jsonl)");
+  gtk_file_filter_add_pattern(flt, "*.jsonl");
+  gtk_file_chooser_add_filter(GTK_FILE_CHOOSER(dlg), flt);
+
+  std::string saved_path;
+  if (gtk_dialog_run(GTK_DIALOG(dlg)) == GTK_RESPONSE_ACCEPT) {
+    char *fname = gtk_file_chooser_get_filename(GTK_FILE_CHOOSER(dlg));
+    if (fname && fname[0] != '\0') saved_path = fname;
+    if (fname) g_free(fname);
+  }
+  gtk_widget_destroy(dlg);
+  if (saved_path.empty()) return;
+
+  size_t lines = 0U;
+  std::string err;
+  if (!nflow_studio_cli::write_traces_jsonl_file(saved_path.c_str(), res, &lines, &err)) {
+    s->set_status(err.empty() ? "Failed to save JSONL traces." : err);
+    return;
+  }
+  s->set_status("Saved " + std::to_string(static_cast<unsigned long long>(lines)) +
+                " trace line(s) to " + saved_path + ".");
+}
+
 inline void on_recall_memory_nbase(GtkButton *, gpointer data) {
   State *s = static_cast<State *>(data);
   const char *q = gtk_entry_get_text(GTK_ENTRY(s->trace_query));
@@ -1082,6 +1134,8 @@ inline int run_studio(int argc, char **argv) {
   g_signal_connect(nb_btn, "clicked", G_CALLBACK(on_nbase_status), &s);
   GtkWidget *tr_exp = gtk_button_new_with_label("Export JSONL");
   g_signal_connect(tr_exp, "clicked", G_CALLBACK(on_export_traces_nbase), &s);
+  GtkWidget *tr_save = gtk_button_new_with_label("Save JSONL");
+  g_signal_connect(tr_save, "clicked", G_CALLBACK(on_save_traces_nbase), &s);
   GtkWidget *tr_clr = gtk_button_new_with_label("Clear Traces");
   g_signal_connect(tr_clr, "clicked", G_CALLBACK(on_clear_traces), &s);
   gtk_box_pack_start(GTK_BOX(qrow), s.trace_query, TRUE, TRUE, 0);
@@ -1089,6 +1143,7 @@ inline int run_studio(int argc, char **argv) {
   gtk_box_pack_start(GTK_BOX(qrow), mem_btn, FALSE, FALSE, 0);
   gtk_box_pack_start(GTK_BOX(qrow), nb_btn, FALSE, FALSE, 0);
   gtk_box_pack_start(GTK_BOX(qrow), tr_exp, FALSE, FALSE, 0);
+  gtk_box_pack_start(GTK_BOX(qrow), tr_save, FALSE, FALSE, 0);
   gtk_box_pack_start(GTK_BOX(qrow), tr_clr, FALSE, FALSE, 0);
   gtk_box_pack_start(GTK_BOX(t_tr), qrow, FALSE, FALSE, 0);
   GtkWidget *tr_sw = make_readonly_text_view(360);

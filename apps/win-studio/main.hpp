@@ -87,6 +87,7 @@ enum {
   ID_EDIT_EVAL_MODEL_B = 144,
   ID_BTN_COMPARE_EVAL = 145,
   ID_BTN_BATCH_EVAL = 146,
+  ID_BTN_SAVE_TRACES = 147,
   ID_TIMER_STATS = 301
 };
 
@@ -147,6 +148,7 @@ struct State {
   HWND btn_search_traces = nullptr;
   HWND btn_recall_memory = nullptr;
   HWND btn_export_traces = nullptr;
+  HWND btn_save_traces = nullptr;
   HWND btn_nbase_status = nullptr;
   HWND btn_clear_traces = nullptr;
   HWND btn_upd_check = nullptr;
@@ -722,7 +724,8 @@ inline void layout_controls(HWND hwnd, int w, int h) {
 
   // Listbox (left card) + detail editor (right card) for Providers/Traces/Prompts
   if (is_list_tab) {
-    const int list_w = (s->active_tab == 1) ? ((cw * 54) / 100) : ((cw * 40) / 100);
+    const int list_w = (s->active_tab == 1) ? ((cw * 54) / 100)
+                                            : ((s->active_tab == 2) ? ((cw * 50) / 100) : ((cw * 40) / 100));
     const int detail_x = 22 + list_w + 14;
     const int detail_w = cw - list_w - 14;
     const bool has_action = (s->active_tab == 1 || s->active_tab == 2 || s->active_tab == 3);
@@ -756,14 +759,19 @@ inline void layout_controls(HWND hwnd, int w, int h) {
       }
     }
     if (s->btn_clear_traces) {
-      const int btn_total = list_w - 28 > 140 ? list_w - 28 : 140;
+      const int btn_total = list_w - 28 > 160 ? list_w - 28 : 160;
       const int gap = 6;
-      const int bw = (btn_total - gap * 2) / 3;
+      const int bw = (btn_total - gap * 3) / 4;
       const int by = card_y + card_h - 42;
       int bx = 36;
       if (s->btn_export_traces) {
         ShowWindow(s->btn_export_traces, is_trace ? SW_SHOW : SW_HIDE);
         MoveWindow(s->btn_export_traces, bx, by, bw, 28, TRUE);
+      }
+      bx += bw + gap;
+      if (s->btn_save_traces) {
+        ShowWindow(s->btn_save_traces, is_trace ? SW_SHOW : SW_HIDE);
+        MoveWindow(s->btn_save_traces, bx, by, bw, 28, TRUE);
       }
       bx += bw + gap;
       if (s->btn_nbase_status) {
@@ -794,6 +802,7 @@ inline void layout_controls(HWND hwnd, int w, int h) {
     if (s->btn_reset_cb) ShowWindow(s->btn_reset_cb, SW_HIDE);
     if (s->btn_del_prov) ShowWindow(s->btn_del_prov, SW_HIDE);
     if (s->btn_export_traces) ShowWindow(s->btn_export_traces, SW_HIDE);
+    if (s->btn_save_traces) ShowWindow(s->btn_save_traces, SW_HIDE);
     if (s->btn_nbase_status) ShowWindow(s->btn_nbase_status, SW_HIDE);
     if (s->btn_clear_traces) ShowWindow(s->btn_clear_traces, SW_HIDE);
     if (s->btn_del_prompt) ShowWindow(s->btn_del_prompt, SW_HIDE);
@@ -1072,6 +1081,8 @@ inline LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                                              s->theme.font_ui, BS_OWNERDRAW);
       s->btn_export_traces = ui::make_button(hwnd, hinst, ID_BTN_EXPORT_TRACES, "Export JSONL", 0, 0, 100, 28,
                                              s->theme.font_ui, BS_OWNERDRAW);
+      s->btn_save_traces = ui::make_button(hwnd, hinst, ID_BTN_SAVE_TRACES, "Save JSONL", 0, 0, 100, 28,
+                                           s->theme.font_ui, BS_OWNERDRAW);
       s->btn_nbase_status = ui::make_button(hwnd, hinst, ID_BTN_NBASE_STATUS, "nbase Status", 0, 0, 100, 28,
                                             s->theme.font_ui, BS_OWNERDRAW);
       s->btn_clear_traces = ui::make_button(hwnd, hinst, ID_BTN_CLEAR_TRACES, "Clear Traces", 0, 0, 100, 28, s->theme.font_ui, BS_OWNERDRAW);
@@ -1673,6 +1684,56 @@ inline LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
           g_state->status_msg = "Export traces failed (HTTP " + std::to_string(code_http) + ").";
         }
         InvalidateRect(hwnd, nullptr, FALSE);
+      } else if (id == ID_BTN_SAVE_TRACES) {
+        nflow_http_response_t res;
+        std::memset(&res, 0, sizeof(res));
+        nflow_status_t st = nflow_http_request(g_state->host.c_str(), g_state->port, "GET", "/api/traces/export",
+                                               g_state->api_key.empty() ? nullptr : g_state->api_key.c_str(), nullptr,
+                                               "application/json", nullptr, 0, 5000, &res);
+        int code_http = res.status_code;
+        std::string rbody = (st == NFLOW_OK && res.body) ? std::string(res.body, res.body_len) : "";
+        nflow_http_response_free(&res);
+        if (st == NFLOW_OK && code_http == 401) {
+          g_state->status_msg = "Unauthorized (401): provide valid --api-key for /api/traces/export.";
+          InvalidateRect(hwnd, nullptr, FALSE);
+          return 0;
+        }
+        if (st != NFLOW_OK || code_http != 200) {
+          g_state->status_msg = "Export traces failed (HTTP " + std::to_string(code_http) + ").";
+          InvalidateRect(hwnd, nullptr, FALSE);
+          return 0;
+        }
+        if (rbody.find_first_not_of(" \t\r\n") == std::string::npos) {
+          g_state->set_detail_text("[Exported Traces JSONL - GET /api/traces/export]\r\n(no traces)");
+          g_state->status_msg = "No exported traces to save.";
+          InvalidateRect(hwnd, nullptr, FALSE);
+          return 0;
+        }
+        g_state->set_detail_text("[Exported Traces JSONL - GET /api/traces/export]\r\n" + rbody);
+        wchar_t wpath[MAX_PATH] = L"nflow-traces.jsonl";
+        OPENFILENAMEW ofn;
+        std::memset(&ofn, 0, sizeof(ofn));
+        ofn.lStructSize = sizeof(ofn);
+        ofn.hwndOwner = hwnd;
+        ofn.lpstrFilter = L"JSON Lines (*.jsonl)\0*.jsonl\0All Files\0*.*\0";
+        ofn.lpstrDefExt = L"jsonl";
+        ofn.lpstrFile = wpath;
+        ofn.nMaxFile = MAX_PATH;
+        ofn.lpstrTitle = L"Save Exported Traces (JSONL)";
+        ofn.Flags = OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+        if (GetSaveFileNameW(&ofn)) {
+          char narrow[MAX_PATH * 3] = {0};
+          int np = WideCharToMultiByte(CP_ACP, 0, wpath, -1, narrow, static_cast<int>(sizeof(narrow)), nullptr, nullptr);
+          size_t lines = 0U;
+          std::string err;
+          if (np <= 0 || !nflow_studio_cli::write_traces_jsonl_file(narrow, rbody, &lines, &err)) {
+            g_state->status_msg = err.empty() ? "Failed to save JSONL traces." : err;
+          } else {
+            g_state->status_msg = "Saved " + std::to_string(static_cast<unsigned long long>(lines)) +
+                                  " trace line(s) to " + std::string(narrow) + ".";
+          }
+          InvalidateRect(hwnd, nullptr, FALSE);
+        }
       } else if (id == ID_BTN_CLEAR_TRACES) {
         nflow_http_response_t res;
         std::memset(&res, 0, sizeof(res));
