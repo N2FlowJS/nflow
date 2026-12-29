@@ -210,11 +210,19 @@ inline void clear_container(GtkWidget *box) {
   g_list_free(children);
 }
 
+#ifdef NFLOW_HAS_NUI
+inline nui_tone_t to_nui_tone(const char *tone) {
+  if (!tone) return NUI_TONE_NEUTRAL;
+  if (std::strcmp(tone, "ok") == 0) return NUI_TONE_OK;
+  if (std::strcmp(tone, "err") == 0) return NUI_TONE_ERR;
+  if (std::strcmp(tone, "warn") == 0) return NUI_TONE_WARN;
+  return NUI_TONE_NEUTRAL;
+}
+#endif
+
 inline GtkWidget *make_badge_tone(const char *text, const char *tone = "neutral") {
 #ifdef NFLOW_HAS_NUI
-  if (tone && std::strcmp(tone, "ok") == 0) return nui::gtk3::make_badge_tone(text, NUI_TONE_OK);
-  if (tone && std::strcmp(tone, "err") == 0) return nui::gtk3::make_badge_tone(text, NUI_TONE_ERR);
-  return nui::gtk3::make_neutral_badge(text);
+  return nui::gtk3::make_badge_tone(text, to_nui_tone(tone));
 #else
   (void)tone;
   GtkWidget *lbl = gtk_label_new(text ? text : "");
@@ -236,13 +244,7 @@ inline void set_toast(GtkWidget *slot, const char *msg, const char *tone = "neut
   if (!slot) return;
   clear_container(slot);
 #ifdef NFLOW_HAS_NUI
-  nui_tone_t t = NUI_TONE_NEUTRAL;
-  if (tone && std::strcmp(tone, "ok") == 0) {
-    t = NUI_TONE_OK;
-  } else if (tone && std::strcmp(tone, "err") == 0) {
-    t = NUI_TONE_ERR;
-  }
-  GtkWidget *toast = nui::gtk3::make_toast(msg ? msg : "", t);
+  GtkWidget *toast = nui::gtk3::make_toast(msg ? msg : "", to_nui_tone(tone));
 #else
   (void)tone;
   GtkWidget *toast = gtk_label_new(msg ? msg : "");
@@ -260,13 +262,8 @@ inline void set_alert(
   if (!slot) return;
   clear_container(slot);
 #ifdef NFLOW_HAS_NUI
-  nui_tone_t t = NUI_TONE_NEUTRAL;
-  if (tone && std::strcmp(tone, "ok") == 0) {
-    t = NUI_TONE_OK;
-  } else if (tone && std::strcmp(tone, "err") == 0) {
-    t = NUI_TONE_ERR;
-  }
-  GtkWidget *alert = nui::gtk3::make_alert(title ? title : "", description ? description : "", t);
+  GtkWidget *alert = nui::gtk3::make_alert(
+      title ? title : "", description ? description : "", to_nui_tone(tone));
 #else
   (void)tone;
   GtkWidget *alert = gtk_box_new(GTK_ORIENTATION_VERTICAL, 2);
@@ -377,13 +374,7 @@ inline GtkWidget *make_list_item(
     const char *tone = "neutral",
     bool selected = false) {
 #ifdef NFLOW_HAS_NUI
-  nui_tone_t nt = NUI_TONE_NEUTRAL;
-  if (tone && std::strcmp(tone, "ok") == 0) {
-    nt = NUI_TONE_OK;
-  } else if (tone && std::strcmp(tone, "err") == 0) {
-    nt = NUI_TONE_ERR;
-  }
-  return nui::gtk3::make_list_item(title, subtitle, badge_text, nt, selected);
+  return nui::gtk3::make_list_item(title, subtitle, badge_text, to_nui_tone(tone), selected);
 #else
   (void)selected;
   GtkWidget *row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);

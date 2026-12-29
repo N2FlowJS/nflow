@@ -226,19 +226,23 @@ inline void draw_card(HDC hdc, int x, int y, int w, int h, const Theme &t) {
 #endif
 }
 
+#ifdef NFLOW_HAS_NUI
+inline nui_tone_t to_nui_tone(const char *tone) {
+  if (!tone) return NUI_TONE_NEUTRAL;
+  if (std::strcmp(tone, "ok") == 0) return NUI_TONE_OK;
+  if (std::strcmp(tone, "err") == 0) return NUI_TONE_ERR;
+  if (std::strcmp(tone, "warn") == 0) return NUI_TONE_WARN;
+  return NUI_TONE_NEUTRAL;
+}
+#endif
+
 inline void draw_badge_tone(HDC hdc, const RECT &rc, const char *text, const char *tone, const Theme &t) {
 #ifdef NFLOW_HAS_NUI
   wchar_t wbuf[128] = {0};
   if (text) {
     MultiByteToWideChar(CP_UTF8, 0, text, -1, wbuf, static_cast<int>(sizeof(wbuf) / sizeof(wbuf[0])));
   }
-  nui_tone_t nt_tone = NUI_TONE_NEUTRAL;
-  if (tone && std::strcmp(tone, "ok") == 0) {
-    nt_tone = NUI_TONE_OK;
-  } else if (tone && std::strcmp(tone, "err") == 0) {
-    nt_tone = NUI_TONE_ERR;
-  }
-  nui::win32::draw_badge_tone(hdc, rc, wbuf, t.font_bold, t.nui_palette(), nt_tone);
+  nui::win32::draw_badge_tone(hdc, rc, wbuf, t.font_bold, t.nui_palette(), to_nui_tone(tone));
 #else
   COLORREF bg = (tone && std::strcmp(tone, "err") == 0)
                     ? (t.dark ? RGB(127, 29, 29) : RGB(254, 242, 242))
@@ -281,13 +285,7 @@ inline void draw_toast(HDC hdc, const RECT &rc, const char *text, const char *to
   nt.palette = t.nui_palette();
   nt.dark = t.dark;
   nt.font_bold = t.font_bold;
-  nui_tone_t nt_tone = NUI_TONE_NEUTRAL;
-  if (tone && std::strcmp(tone, "ok") == 0) {
-    nt_tone = NUI_TONE_OK;
-  } else if (tone && std::strcmp(tone, "err") == 0) {
-    nt_tone = NUI_TONE_ERR;
-  }
-  nui::win32::draw_toast(hdc, rc, wbuf, nt, nt_tone);
+  nui::win32::draw_toast(hdc, rc, wbuf, nt, to_nui_tone(tone));
 #else
   (void)tone;
   HBRUSH br_fill = CreateSolidBrush(t.white);
@@ -325,13 +323,7 @@ inline void draw_alert(
   nt.dark = t.dark;
   nt.font_bold = t.font_bold;
   nt.font_ui = t.font_ui;
-  nui_tone_t nt_tone = NUI_TONE_NEUTRAL;
-  if (tone && std::strcmp(tone, "ok") == 0) {
-    nt_tone = NUI_TONE_OK;
-  } else if (tone && std::strcmp(tone, "err") == 0) {
-    nt_tone = NUI_TONE_ERR;
-  }
-  nui::win32::draw_alert(hdc, rc, wtitle, wdesc, nt, nt_tone);
+  nui::win32::draw_alert(hdc, rc, wtitle, wdesc, nt, to_nui_tone(tone));
 #else
   (void)tone;
   HBRUSH br_fill = CreateSolidBrush(t.white);
@@ -792,17 +784,11 @@ inline void draw_list_item(
   nt.font_ui = t.font_ui;
   nt.font_bold = t.font_bold;
   nt.font_mono = t.font_mono;
-  nui_tone_t ntone = NUI_TONE_NEUTRAL;
-  if (tone && std::strcmp(tone, "ok") == 0) {
-    ntone = NUI_TONE_OK;
-  } else if (tone && std::strcmp(tone, "err") == 0) {
-    ntone = NUI_TONE_ERR;
-  }
   std::wstring wt = to_w(title);
   std::wstring ws = to_w(subtitle);
   std::wstring wb = to_w(badge_text);
   nui::win32::draw_list_item(
-      hdc, rc, wt.c_str(), ws.empty() ? nullptr : ws.c_str(), wb.empty() ? nullptr : wb.c_str(), ntone, nt, selected);
+      hdc, rc, wt.c_str(), ws.empty() ? nullptr : ws.c_str(), wb.empty() ? nullptr : wb.c_str(), to_nui_tone(tone), nt, selected);
 #else
   COLORREF bg = selected ? (t.dark ? RGB(23, 37, 64) : RGB(240, 246, 255)) : t.white;
   HBRUSH br_fill = CreateSolidBrush(bg);

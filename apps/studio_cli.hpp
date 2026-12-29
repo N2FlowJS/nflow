@@ -1403,13 +1403,14 @@ inline GatewayAlertCopy summarize_gateway_alert(const GatewayOverviewSummary &ov
     return a;
   }
   if (ov.daily_budget_usd > 0.0 && ov.budget_pct >= 90.0) {
-    a.tone = "err";
-    a.title = (ov.budget_pct >= 100.0) ? "Daily Budget Cap Reached" : "Daily Budget Near Cap";
+    const bool reached = (ov.budget_pct >= 100.0);
+    a.tone = reached ? "err" : "warn";
+    a.title = reached ? "Daily Budget Cap Reached" : "Daily Budget Near Cap";
     a.description = ov.budget_bar_label + " - adjust daily_budget_usd in Configuration or review routing.";
     return a;
   }
   if (ov.rate_limited > 0) {
-    a.tone = "neutral";
+    a.tone = "warn";
     a.title = "Rate Limiting Observed";
     a.description = std::to_string(static_cast<long long>(ov.rate_limited)) +
                     " requests hit rate_limit_rps across " + ov.reqs_text + " total requests.";
@@ -1441,6 +1442,12 @@ inline const char *infer_status_tone(const std::string &msg) {
       "invalid", "offline", "disconnected", "unreachable"};
   for (const char *kw : kErrWords) {
     if (contains_ci_ascii(m, kw)) return "err";
+  }
+  static const char *const kWarnWords[] = {
+      "rate limit", "budget near", "no matching", "no exported",
+      "no traces", "no providers", "no prompts", "missing "};
+  for (const char *kw : kWarnWords) {
+    if (contains_ci_ascii(m, kw)) return "warn";
   }
   static const char *const kOkWords[] = {
       "connected", "up to date", "saved", "added ",

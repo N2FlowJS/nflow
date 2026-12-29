@@ -430,6 +430,9 @@ static void test_status_and_badge_tone_helpers() {
   CHECK(std::string(nflow_studio_cli::infer_status_tone("Unauthorized (401): provide valid --api-key")) == "err");
   CHECK(std::string(nflow_studio_cli::infer_status_tone("Gateway offline at http://127.0.0.1:8787")) == "err");
   CHECK(std::string(nflow_studio_cli::infer_status_tone("Trace search failed (HTTP 500).")) == "err");
+  CHECK(std::string(nflow_studio_cli::infer_status_tone("No matching traces.")) == "warn");
+  CHECK(std::string(nflow_studio_cli::infer_status_tone("No exported traces to save.")) == "warn");
+  CHECK(std::string(nflow_studio_cli::infer_status_tone("Rate limit observed on provider.")) == "warn");
 
   const nflow_studio_cli::EmptyStateCopy off = nflow_studio_cli::tab_empty_state_copy(1, false);
   const nflow_studio_cli::EmptyStateCopy p_emp = nflow_studio_cli::tab_empty_state_copy(1, true);
@@ -492,13 +495,13 @@ static void test_status_and_badge_tone_helpers() {
   nflow_studio_cli::GatewayOverviewSummary g_rl = g_ok;
   g_rl.rate_limited = 3;
   auto al_rl = nflow_studio_cli::summarize_gateway_alert(g_rl);
-  CHECK(al_rl.tone == "neutral" && al_rl.title == "Rate Limiting Observed");
+  CHECK(al_rl.tone == "warn" && al_rl.title == "Rate Limiting Observed");
 
   nflow_studio_cli::GatewayOverviewSummary g_bdg = g_rl;
   g_bdg.daily_budget_usd = 10.0;
   g_bdg.budget_pct = 95.0;
   auto al_near = nflow_studio_cli::summarize_gateway_alert(g_bdg);
-  CHECK(al_near.tone == "err" && al_near.title == "Daily Budget Near Cap");
+  CHECK(al_near.tone == "warn" && al_near.title == "Daily Budget Near Cap");
 
   g_bdg.budget_pct = 100.0;
   auto al_cap = nflow_studio_cli::summarize_gateway_alert(g_bdg);
