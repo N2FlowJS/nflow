@@ -6,6 +6,7 @@
 #include <gtk/gtk.h>
 #include <csignal>
 #include <atomic>
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -830,24 +831,39 @@ inline void on_test_chat(GtkButton *, gpointer data) {
     return;
   }
   int code = 0;
+  auto t0 = std::chrono::steady_clock::now();
   std::string res = s->http_call("POST", "/v1/chat/completions", body, &code);
-  set_text_view(s->eval_out, res.empty() ? "No response from /v1/chat/completions" : pretty_json(res));
+  double elapsed_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
   if (code == 401) {
+    set_text_view(s->eval_out, res.empty() ? "No response from /v1/chat/completions" : pretty_json(res));
     s->set_status("Unauthorized (check --api-key) calling /v1/chat/completions.");
     return;
   }
   if (code == 402) {
+    set_text_view(s->eval_out, res.empty() ? "No response from /v1/chat/completions" : pretty_json(res));
     s->set_status("Daily budget cap reached (HTTP 402) on /v1/chat/completions.");
     return;
   }
   if (code == 429) {
+    set_text_view(s->eval_out, res.empty() ? "No response from /v1/chat/completions" : pretty_json(res));
     s->set_status("Rate limited (HTTP 429) on /v1/chat/completions.");
     return;
   }
+  if (code == 200) {
+    auto sum = nflow_studio_cli::summarize_chat_completion_response(res, m, elapsed_ms);
+    std::string view = sum.detail_header;
+    if (!view.empty()) view += "\n";
+    view += res.empty() ? "No response from /v1/chat/completions" : pretty_json(res);
+    set_text_view(s->eval_out, view);
+    refresh_overview(*s);
+    refresh_traces(*s);
+    s->set_status(sum.status_line);
+    return;
+  }
+  set_text_view(s->eval_out, res.empty() ? "No response from /v1/chat/completions" : pretty_json(res));
   refresh_overview(*s);
   refresh_traces(*s);
-  s->set_status(code == 200 ? ("Chat completion succeeded (" + std::string(m) + ").")
-                            : ("Chat completion failed (HTTP " + std::to_string(code) + ")."));
+  s->set_status("Chat completion failed (HTTP " + std::to_string(code) + ").");
 }
 
 inline void on_compare_eval(GtkButton *, gpointer data) {

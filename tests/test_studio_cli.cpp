@@ -357,6 +357,30 @@ static void test_provider_and_path_builders() {
   CHECK(!build_chat_completions_json("gpt-4o", "", "  \t\n ", &body, &err) && !err.empty());
   CHECK(!build_chat_completions_json("gpt-4o", "bad\x01sys", "ping", &body, &err) && !err.empty());
   CHECK(!build_chat_completions_json("gpt-4o", "", "bad\x01in", &body, &err) && !err.empty());
+
+  /* Chat completion response summarizer */
+  using nflow_studio_cli::summarize_chat_completion_response;
+  const std::string chat_ok =
+      "{\"id\":\"chatcmpl-1\",\"model\":\"gpt-4o-mini\","
+      "\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"Hello from nflow!\"}}],"
+      "\"usage\":{\"prompt_tokens\":12,\"completion_tokens\":5,\"total_tokens\":17}}";
+  auto s_ok = summarize_chat_completion_response(chat_ok, "gpt-4o", 42.34);
+  CHECK(s_ok.parsed);
+  CHECK(s_ok.model == "gpt-4o-mini");
+  CHECK(s_ok.prompt_tokens == 12 && s_ok.completion_tokens == 5 && s_ok.total_tokens == 17);
+  CHECK(s_ok.content == "Hello from nflow!");
+  CHECK(s_ok.status_line == "Chat OK (gpt-4o-mini, 42.3 ms, 17 tok [12+5])");
+  CHECK(s_ok.detail_header.find("Assistant: Hello from nflow!") != std::string::npos);
+  CHECK(s_ok.detail_header.find("tokens=17 (12 in / 5 out)") != std::string::npos);
+
+  const std::string chat_no_total =
+      "{\"choices\":[{\"message\":{\"content\":\"Pong\"}}],\"usage\":{\"prompt_tokens\":3,\"completion_tokens\":2}}";
+  auto s_notot = summarize_chat_completion_response(chat_no_total, "custom-llm", -1.0);
+  CHECK(s_notot.model == "custom-llm" && s_notot.total_tokens == 5);
+  CHECK(s_notot.status_line == "Chat OK (custom-llm, 5 tok [3+2])");
+
+  auto s_empty = summarize_chat_completion_response("", "gpt-4o", 10.0);
+  CHECK(!s_empty.parsed && s_empty.status_line == "Chat completion succeeded (gpt-4o).");
 }
 
 int main() {

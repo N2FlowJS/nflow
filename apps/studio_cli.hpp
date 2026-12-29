@@ -1170,6 +1170,98 @@ inline bool build_chat_completions_json(
   return true;
 }
 
+struct ChatCompletionSummary {
+  bool parsed = false;
+  std::string model;
+  int64_t prompt_tokens = -1;
+  int64_t completion_tokens = -1;
+  int64_t total_tokens = -1;
+  std::string content;
+  std::string status_line;
+  std::string detail_header;
+};
+
+inline ChatCompletionSummary summarize_chat_completion_response(
+    const std::string &body,
+    const char *fallback_model,
+    double elapsed_ms) {
+  ChatCompletionSummary s;
+  s.model = (fallback_model && fallback_model[0] != '\0') ? fallback_model : "unknown";
+  if (body.empty()) {
+    s.status_line = "Chat completion succeeded (" + s.model + ").";
+    return s;
+  }
+
+  char mdl[96] = {0};
+  if (nflow_json_get_string(body.c_str(), "model", mdl, sizeof(mdl)) && mdl[0] != '\0') {
+    s.model = mdl;
+    s.parsed = true;
+  }
+
+  int64_t pt = -1;
+  int64_t ct = -1;
+  int64_t tt = -1;
+  if (nflow_json_get_i64(body.c_str(), "prompt_tokens", &pt) && pt >= 0) {
+    s.prompt_tokens = pt;
+    s.parsed = true;
+  }
+  if (nflow_json_get_i64(body.c_str(), "completion_tokens", &ct) && ct >= 0) {
+    s.completion_tokens = ct;
+    s.parsed = true;
+  }
+  if (nflow_json_get_i64(body.c_str(), "total_tokens", &tt) && tt >= 0) {
+    s.total_tokens = tt;
+    s.parsed = true;
+  } else if (pt >= 0 && ct >= 0) {
+    s.total_tokens = pt + ct;
+  }
+
+  char cbuf[2048] = {0};
+  if (nflow_json_extract_last_content(body.c_str(), cbuf, sizeof(cbuf)) && cbuf[0] != '\0') {
+    s.content = cbuf;
+    s.parsed = true;
+  }
+
+  std::string ms_str;
+  if (std::isfinite(elapsed_ms) && elapsed_ms >= 0.0) {
+    char mbuf[32];
+    std::snprintf(mbuf, sizeof(mbuf), "%.1f ms", elapsed_ms);
+    ms_str = mbuf;
+  }
+
+  s.status_line = "Chat OK (" + s.model;
+  if (!ms_str.empty()) {
+    s.status_line += ", " + ms_str;
+  }
+  if (s.total_tokens >= 0) {
+    s.status_line += ", " + std::to_string(static_cast<long long>(s.total_tokens)) + " tok";
+    if (s.prompt_tokens >= 0 && s.completion_tokens >= 0) {
+      s.status_line += " [" + std::to_string(static_cast<long long>(s.prompt_tokens)) +
+                       "+" + std::to_string(static_cast<long long>(s.completion_tokens)) + "]";
+    }
+  }
+  s.status_line += ")";
+
+  if (!s.content.empty()) {
+    s.detail_header = "Assistant: " + s.content + "\n";
+  }
+  if (s.total_tokens >= 0 || !ms_str.empty()) {
+    s.detail_header += "Stats: model=" + s.model;
+    if (!ms_str.empty()) {
+      s.detail_header += "  latency=" + ms_str;
+    }
+    if (s.total_tokens >= 0) {
+      s.detail_header += "  tokens=" + std::to_string(static_cast<long long>(s.total_tokens));
+      if (s.prompt_tokens >= 0 && s.completion_tokens >= 0) {
+        s.detail_header += " (" + std::to_string(static_cast<long long>(s.prompt_tokens)) +
+                           " in / " + std::to_string(static_cast<long long>(s.completion_tokens)) + " out)";
+      }
+    }
+    s.detail_header += "\n";
+  }
+  return s;
+}
+
 }  // namespace nflow_studio_cli
 
 #endif

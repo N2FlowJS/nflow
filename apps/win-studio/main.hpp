@@ -11,6 +11,7 @@
 #include <commdlg.h>
 #include <shellapi.h>
 
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -1913,26 +1914,43 @@ inline LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         }
         nflow_http_response_t res;
         std::memset(&res, 0, sizeof(res));
+        auto t0 = std::chrono::steady_clock::now();
         nflow_status_t st = nflow_http_request(g_state->host.c_str(), g_state->port, "POST", "/v1/chat/completions",
                                                g_state->api_key.empty() ? nullptr : g_state->api_key.c_str(), nullptr,
                                                "application/json", payload.c_str(), payload.size(), 15000, &res);
+        double elapsed_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
         int code_http = res.status_code;
         std::string rbody = (st == NFLOW_OK && res.body) ? std::string(res.body, res.body_len) : "";
         nflow_http_response_free(&res);
-        if (!rbody.empty()) {
-          g_state->set_detail_text("[Chat Completion - POST /v1/chat/completions]\r\n" + State::pretty_json(rbody));
-        }
         if (st == NFLOW_OK && code_http == 200) {
-          g_state->status_msg = "Chat completion succeeded (" + std::string(emdl) + ").";
+          auto sum = nflow_studio_cli::summarize_chat_completion_response(rbody, emdl, elapsed_ms);
+          std::string hdr_crlf;
+          hdr_crlf.reserve(sum.detail_header.size() + 8U);
+          for (char c : sum.detail_header) {
+            if (c == '\n') hdr_crlf += "\r\n";
+            else hdr_crlf.push_back(c);
+          }
+          std::string detail = "[Chat Completion - POST /v1/chat/completions]\r\n" + hdr_crlf;
+          if (!rbody.empty()) {
+            if (!hdr_crlf.empty()) detail += "\r\n";
+            detail += State::pretty_json(rbody);
+          }
+          g_state->set_detail_text(detail);
+          g_state->status_msg = sum.status_line;
           g_state->refresh();
-        } else if (st == NFLOW_OK && code_http == 401) {
-          g_state->status_msg = "Unauthorized (401): provide valid --api-key for /v1/chat/completions.";
-        } else if (st == NFLOW_OK && code_http == 402) {
-          g_state->status_msg = "Daily budget cap reached (HTTP 402) on /v1/chat/completions.";
-        } else if (st == NFLOW_OK && code_http == 429) {
-          g_state->status_msg = "Rate limited (HTTP 429) on /v1/chat/completions.";
         } else {
-          g_state->status_msg = "Chat completion failed (HTTP " + std::to_string(code_http) + ").";
+          if (!rbody.empty()) {
+            g_state->set_detail_text("[Chat Completion - POST /v1/chat/completions]\r\n" + State::pretty_json(rbody));
+          }
+          if (st == NFLOW_OK && code_http == 401) {
+            g_state->status_msg = "Unauthorized (401): provide valid --api-key for /v1/chat/completions.";
+          } else if (st == NFLOW_OK && code_http == 402) {
+            g_state->status_msg = "Daily budget cap reached (HTTP 402) on /v1/chat/completions.";
+          } else if (st == NFLOW_OK && code_http == 429) {
+            g_state->status_msg = "Rate limited (HTTP 429) on /v1/chat/completions.";
+          } else {
+            g_state->status_msg = "Chat completion failed (HTTP " + std::to_string(code_http) + ").";
+          }
         }
         InvalidateRect(hwnd, nullptr, FALSE);
       } else if (id == ID_BTN_COMPARE_EVAL) {
