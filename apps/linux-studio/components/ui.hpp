@@ -400,6 +400,39 @@ inline GtkWidget *make_select(
 #endif
 }
 
+inline GtkWidget *make_textarea(
+    const char *initial_text = nullptr,
+    bool monospace = true,
+    int min_height = 84,
+    bool readonly = false,
+    GtkWidget **out_text_view = nullptr) {
+#ifdef NFLOW_HAS_NUI
+  GtkWidget *tv = nullptr;
+  GtkWidget *scroll = nui::gtk3::make_textarea(initial_text, monospace, min_height, &tv);
+  if (tv && readonly) {
+    gtk_text_view_set_editable(GTK_TEXT_VIEW(tv), FALSE);
+    gtk_text_view_set_cursor_visible(GTK_TEXT_VIEW(tv), FALSE);
+  }
+  if (out_text_view) *out_text_view = tv;
+  return scroll;
+#else
+  GtkWidget *scroll = gtk_scrolled_window_new(nullptr, nullptr);
+  gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scroll), GTK_POLICY_AUTOMATIC, GTK_POLICY_AUTOMATIC);
+  gtk_widget_set_size_request(scroll, -1, min_height > 0 ? min_height : 84);
+  GtkWidget *tv = gtk_text_view_new();
+  gtk_text_view_set_editable(GTK_TEXT_VIEW(tv), readonly ? FALSE : TRUE);
+  gtk_text_view_set_cursor_visible(GTK_TEXT_VIEW(tv), readonly ? FALSE : TRUE);
+  gtk_text_view_set_wrap_mode(GTK_TEXT_VIEW(tv), GTK_WRAP_WORD_CHAR);
+  if (monospace) add_class(tv, "nb-mono");
+  if (initial_text && initial_text[0] != '\0') {
+    gtk_text_buffer_set_text(gtk_text_view_get_buffer(GTK_TEXT_VIEW(tv)), initial_text, -1);
+  }
+  gtk_container_add(GTK_CONTAINER(scroll), tv);
+  if (out_text_view) *out_text_view = tv;
+  return scroll;
+#endif
+}
+
 inline GtkWidget *make_checkbox(const char *label, bool checked = false) {
 #ifdef NFLOW_HAS_NUI
   return nui::gtk3::make_checkbox(label, checked);
@@ -526,21 +559,21 @@ inline void show_info_dialog(GtkWidget *parent, const char *title, const std::st
       title, parent ? GTK_WINDOW(parent) : nullptr,
       static_cast<GtkDialogFlags>(GTK_DIALOG_MODAL | GTK_DIALOG_DESTROY_WITH_PARENT),
       "_Close", GTK_RESPONSE_CLOSE, nullptr);
-  gtk_window_set_default_size(GTK_WINDOW(dlg), 620, 340);
+  gtk_window_set_default_size(GTK_WINDOW(dlg), 620, 360);
   GtkWidget *content = gtk_dialog_get_content_area(GTK_DIALOG(dlg));
-  GtkWidget *scroll = gtk_scrolled_window_new(nullptr, nullptr);
-  gtk_widget_set_vexpand(scroll, TRUE);
-  GtkWidget *tv = gtk_text_view_new();
-  gtk_text_view_set_editable(GTK_TEXT_VIEW(tv), FALSE);
-  gtk_text_view_set_wrap_mode(GTK_TEXT_VIEW(tv), GTK_WRAP_WORD_CHAR);
-  gtk_text_view_set_left_margin(GTK_TEXT_VIEW(tv), 10);
-  gtk_text_view_set_right_margin(GTK_TEXT_VIEW(tv), 10);
-  gtk_text_view_set_top_margin(GTK_TEXT_VIEW(tv), 8);
-  gtk_text_view_set_bottom_margin(GTK_TEXT_VIEW(tv), 8);
-  add_class(tv, "nb-mono");
-  gtk_text_buffer_set_text(gtk_text_view_get_buffer(GTK_TEXT_VIEW(tv)), body.c_str(), -1);
-  gtk_container_add(GTK_CONTAINER(scroll), tv);
-  gtk_box_pack_start(GTK_BOX(content), scroll, TRUE, TRUE, 6);
+  GtkWidget *copy_btn = make_button("Copy", false);
+  g_signal_connect_data(
+      copy_btn,
+      "clicked",
+      G_CALLBACK(+[](GtkButton *, gpointer data) {
+        const char *txt = static_cast<const char *>(data);
+        if (txt) copy_to_clipboard(txt);
+      }),
+      g_strdup(body.c_str()),
+      [](gpointer data, GClosure *) { g_free(data); },
+      GConnectFlags(0));
+  GtkWidget *block = make_code_block(title, body.c_str(), copy_btn);
+  gtk_box_pack_start(GTK_BOX(content), block, TRUE, TRUE, 6);
   gtk_widget_show_all(dlg);
   gtk_dialog_run(GTK_DIALOG(dlg));
   gtk_widget_destroy(dlg);

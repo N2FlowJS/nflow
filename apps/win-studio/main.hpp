@@ -1026,6 +1026,7 @@ inline void paint_main(HWND hwnd) {
   ui::draw_input_border(hdc, s.edit_eval_input, hwnd, s.theme);
   ui::draw_input_border(hdc, s.edit_eval_expect, hwnd, s.theme);
   ui::draw_input_border(hdc, s.edit_trace_query, hwnd, s.theme);
+  ui::draw_input_border(hdc, s.edit_out, hwnd, s.theme);
 
   SelectObject(hdc, old_font);
   EndPaint(hwnd, &ps);

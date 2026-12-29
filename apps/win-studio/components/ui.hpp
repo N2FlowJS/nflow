@@ -629,6 +629,48 @@ inline void draw_tab_button(
 #endif
 }
 
+inline void draw_textarea_box(
+    HDC hdc,
+    const RECT &rc,
+    const char *title,
+    const char *text,
+    const Theme &t,
+    bool focused = false) {
+#ifdef NFLOW_HAS_NUI
+  auto to_w = [](const char *src) -> std::wstring {
+    if (!src || src[0] == '\0') return std::wstring();
+    int n = MultiByteToWideChar(CP_UTF8, 0, src, -1, nullptr, 0);
+    if (n <= 1) return std::wstring();
+    std::wstring w(static_cast<size_t>(n - 1), L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, src, -1, &w[0], n);
+    return w;
+  };
+  nui::win32::Win32Theme nt;
+  nt.palette = t.nui_palette();
+  nt.dark = t.dark;
+  nt.font_ui = t.font_ui;
+  nt.font_bold = t.font_bold;
+  nt.font_mono = t.font_mono;
+  std::wstring wt = to_w(title);
+  std::wstring wv = to_w(text);
+  nui::win32::draw_textarea_box(hdc, rc, wt.c_str(), wv.c_str(), nt, focused, true);
+#else
+  HBRUSH br_fill = CreateSolidBrush(t.white);
+  HBRUSH br_bd = CreateSolidBrush(focused ? t.primary : t.border);
+  FillRect(hdc, &rc, br_fill);
+  FrameRect(hdc, &rc, br_bd);
+  DeleteObject(br_bd);
+  DeleteObject(br_fill);
+  int old_bk = SetBkMode(hdc, TRANSPARENT);
+  HGDIOBJ old_font = SelectObject(hdc, t.font_mono);
+  SetTextColor(hdc, t.text);
+  RECT trc = {rc.left + 8, rc.top + 6, rc.right - 8, rc.bottom - 6};
+  DrawTextA(hdc, text ? text : (title ? title : ""), -1, &trc, DT_LEFT | DT_TOP | DT_WORDBREAK | DT_NOPREFIX);
+  SetBkMode(hdc, old_bk);
+  SelectObject(hdc, old_font);
+#endif
+}
+
 inline void apply_dark_scrollbar(HWND ctrl, bool dark) {
   if (!ctrl) return;
   typedef HRESULT(WINAPI * SetWindowThemeFn)(HWND, LPCWSTR, LPCWSTR);

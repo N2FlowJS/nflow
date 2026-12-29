@@ -214,14 +214,7 @@ inline void set_text_view(GtkWidget *tv, const std::string &text) {
 }
 
 inline GtkWidget *make_readonly_text_view(int min_h = 180) {
-  GtkWidget *sw = gtk_scrolled_window_new(nullptr, nullptr);
-  gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(sw), GTK_POLICY_AUTOMATIC, GTK_POLICY_AUTOMATIC);
-  gtk_widget_set_size_request(sw, -1, min_h);
-  GtkWidget *tv = gtk_text_view_new();
-  gtk_text_view_set_editable(GTK_TEXT_VIEW(tv), FALSE);
-  gtk_text_view_set_wrap_mode(GTK_TEXT_VIEW(tv), GTK_WRAP_WORD_CHAR);
-  gtk_container_add(GTK_CONTAINER(sw), tv);
-  return sw;
+  return ui::make_textarea(nullptr, true, min_h, true);
 }
 
 }  // namespace linux_studio

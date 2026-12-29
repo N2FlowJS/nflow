@@ -1563,6 +1563,22 @@ inline const char *studio_button_variant_name(StudioButtonVariant variant) {
   }
 }
 
+struct DetailOutputMeta {
+  const char *title;
+  const char *empty_hint;
+};
+
+inline DetailOutputMeta tab_detail_output_meta(int tab_index) {
+  static const DetailOutputMeta kOut[5] = {
+      {"GATEWAY TELEMETRY & READINESS", "Connect to nflowd to inspect readiness and live gateway stats."},
+      {"PROVIDER INVENTORY & CIRCUIT BREAKERS", "Select or add an upstream LLM provider to inspect JSON config."},
+      {"TRACES & NBASE SEMANTIC MEMORY", "Run semantic search or filter local request traces."},
+      {"PROMPT TEMPLATE & EVAL OUTPUT", "Select a prompt template or run Test Chat / Eval / Compare."},
+      {"GATEWAY CONFIGURATION & DIAGNOSTICS", "Apply gateway settings or inspect runtime diagnostics."}};
+  const int idx = (tab_index >= 0 && tab_index < 5) ? tab_index : 0;
+  return kOut[idx];
+}
+
 }  // namespace nflow_studio_cli
 
 #endif

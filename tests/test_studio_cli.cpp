@@ -540,6 +540,19 @@ static void test_studio_button_variant() {
   CHECK(std::strcmp(nflow_studio_cli::studio_button_variant_name(StudioButtonVariant::DANGER), "danger") == 0);
 }
 
+static void test_tab_detail_output_meta() {
+  for (int i = 0; i < 5; i++) {
+    const auto m = nflow_studio_cli::tab_detail_output_meta(i);
+    CHECK(m.title != nullptr && m.title[0] != '\0');
+    CHECK(m.empty_hint != nullptr && m.empty_hint[0] != '\0');
+  }
+  const auto m0 = nflow_studio_cli::tab_detail_output_meta(0);
+  const auto m_neg = nflow_studio_cli::tab_detail_output_meta(-1);
+  const auto m_oob = nflow_studio_cli::tab_detail_output_meta(99);
+  CHECK(std::strcmp(m_neg.title, m0.title) == 0);
+  CHECK(std::strcmp(m_oob.title, m0.title) == 0);
+}
+
 int main() {
   test_parse_studio_args();
   test_build_config_patch_json();
@@ -549,6 +562,7 @@ int main() {
   test_status_and_badge_tone_helpers();
   test_studio_tab_meta();
   test_studio_button_variant();
+  test_tab_detail_output_meta();
   if (g_failures > 0) {
     std::fprintf(stderr, "test_studio_cli: %d failure(s)\n", g_failures);
     return 1;
