@@ -561,6 +561,23 @@ static void test_studio_section_copy() {
   CHECK(s.prompts_toolbar != nullptr && s.prompts_toolbar[0] != '\0');
 }
 
+static void test_format_provider_list_item() {
+  const auto ok_item = nflow_studio_cli::format_provider_list_item(
+      "openai", "gpt-", "127.0.0.1", 11434, "/v1", 42, 1, true, false);
+  CHECK(ok_item.title == "openai [DEFAULT]  (gpt-)");
+  CHECK(ok_item.subtitle.find("127.0.0.1:11434/v1") != std::string::npos);
+  CHECK(ok_item.subtitle.find("reqs=42") != std::string::npos);
+  CHECK(ok_item.subtitle.find("errs=1") != std::string::npos);
+  CHECK(ok_item.badge == "CLOSED");
+  CHECK(std::strcmp(ok_item.tone, "ok") == 0);
+
+  const auto err_item = nflow_studio_cli::format_provider_list_item(
+      "", nullptr, "", 0, nullptr, 0, 5, false, true);
+  CHECK(err_item.title == "provider");
+  CHECK(err_item.badge == "CIRCUIT OPEN");
+  CHECK(std::strcmp(err_item.tone, "err") == 0);
+}
+
 int main() {
   test_parse_studio_args();
   test_build_config_patch_json();
@@ -572,6 +589,7 @@ int main() {
   test_studio_button_variant();
   test_tab_detail_output_meta();
   test_studio_section_copy();
+  test_format_provider_list_item();
   if (g_failures > 0) {
     std::fprintf(stderr, "test_studio_cli: %d failure(s)\n", g_failures);
     return 1;

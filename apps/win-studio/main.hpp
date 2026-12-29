@@ -357,9 +357,15 @@ struct State {
                        obj.find("\"is_default\": true") != std::string::npos);
         std::string reqs = extract_num_str(obj, "req_count");
         std::string errs = extract_num_str(obj, "err_count");
-        std::string state = is_open ? "CIRCUIT OPEN" : "CLOSED";
+        int64_t port_i = 0, reqs_i = 0, errs_i = 0;
+        (void)nflow_json_get_i64(obj.c_str(), "port", &port_i);
+        (void)nflow_json_get_i64(obj.c_str(), "req_count", &reqs_i);
+        (void)nflow_json_get_i64(obj.c_str(), "err_count", &errs_i);
+        const auto pitem = nflow_studio_cli::format_provider_list_item(
+            name.c_str(), prefix.c_str(), phost.c_str(), port_i, ppath.c_str(),
+            reqs_i, errs_i, is_def, is_open);
+        std::string state = pitem.badge;
         std::string lbl = name + "  [" + prefix + "]  " + state + "  (" + reqs + "/" + errs + ")";
-        std::string sub = phost + ":" + pport + ppath + "  \xE2\x80\xA2  reqs=" + reqs + "  \xE2\x80\xA2  errs=" + errs;
         std::string detail = "Provider : " + name + (is_def ? "  [DEFAULT]" : "") +
                              "\r\nPrefix   : " + prefix +
                              "\r\nEndpoint : " + phost + ":" + pport + ppath +
@@ -369,8 +375,8 @@ struct State {
         ListItem item;
         item.label = lbl;
         item.detail = detail;
-        item.title = name;
-        item.subtitle = sub;
+        item.title = pitem.title;
+        item.subtitle = pitem.subtitle;
         item.badge = state;
         item.is_default = is_def;
         item.badge_danger = is_open;
@@ -1283,112 +1289,17 @@ inline LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         }
         const ListItem &it = g_state->current_items[dis->itemID];
         const bool selected = (dis->itemState & ODS_SELECTED) != 0;
-
         RECT card = {full.left + 2, full.top + 3, full.right - 4, full.bottom - 5};
-        COLORREF card_bg = selected
-                               ? (t.dark ? RGB(23, 37, 64) : RGB(240, 246, 255))
-                               : t.white;
-        COLORREF card_bd = selected ? t.navy : t.border;
-        COLORREF stripe_c = it.badge_danger ? t.accent : t.navy;
-
-        HBRUSH cbr = CreateSolidBrush(card_bg);
-        HPEN cpen = CreatePen(PS_SOLID, 1, card_bd);
-        HGDIOBJ old_br = SelectObject(hdc, cbr);
-        HGDIOBJ old_pen = SelectObject(hdc, cpen);
-        RoundRect(hdc, card.left, card.top, card.right, card.bottom, 6, 6);
-        SelectObject(hdc, old_br);
-        SelectObject(hdc, old_pen);
-        DeleteObject(cbr);
-        DeleteObject(cpen);
-
-        // 4px left accent stripe matching web border-l-4 border-l-[#0b3c78]
-        RECT stripe = {card.left, card.top + 1, card.left + 4, card.bottom - 1};
-        HBRUSH sbr = CreateSolidBrush(stripe_c);
-        FillRect(hdc, &stripe, sbr);
-        DeleteObject(sbr);
-
-        SetBkMode(hdc, TRANSPARENT);
-        HGDIOBJ old_font = SelectObject(hdc, t.font_bold);
-
-        // Right-aligned status badge pill (CLOSED / CIRCUIT OPEN / status)
-        int badge_w = 0;
-        if (!it.badge.empty()) {
-          SIZE bsz = {0, 0};
-          GetTextExtentPoint32A(hdc, it.badge.c_str(), static_cast<int>(it.badge.size()), &bsz);
-          badge_w = bsz.cx + 16;
-          int badge_h = 22;
-          int bx = card.right - 12 - badge_w;
-          int by = (card.top + card.bottom - badge_h) / 2;
-          RECT br = {bx, by, bx + badge_w, by + badge_h};
-
-          COLORREF pbg, pbd, ptx;
-          if (it.badge_danger) {
-            pbg = t.dark ? RGB(127, 29, 29) : RGB(254, 226, 226);
-            pbd = t.dark ? RGB(220, 38, 38) : RGB(252, 165, 165);
-            ptx = t.dark ? RGB(254, 202, 202) : RGB(185, 28, 28);
-          } else if (it.badge_neutral) {
-            pbg = t.dark ? RGB(30, 41, 59) : RGB(241, 245, 249);
-            pbd = t.dark ? RGB(71, 85, 105) : RGB(203, 213, 225);
-            ptx = t.muted;
-          } else {
-            pbg = t.green_bg;
-            pbd = t.green_bd;
-            ptx = t.green_tx;
-          }
-          HBRUSH pbr = CreateSolidBrush(pbg);
-          HPEN ppen = CreatePen(PS_SOLID, 1, pbd);
-          HGDIOBJ prev_pbr = SelectObject(hdc, pbr);
-          HGDIOBJ prev_ppen = SelectObject(hdc, ppen);
-          RoundRect(hdc, br.left, br.top, br.right, br.bottom, 6, 6);
-          SelectObject(hdc, prev_pbr);
-          SelectObject(hdc, prev_ppen);
-          DeleteObject(pbr);
-          DeleteObject(ppen);
-          SetTextColor(hdc, ptx);
-          DrawTextA(hdc, it.badge.c_str(), -1, &br, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
-        }
-
-        const int text_left = card.left + 14;
-        const int text_right = card.right - (badge_w > 0 ? (badge_w + 22) : 12);
-
-        // Top line: provider name (bold navy) + optional DEFAULT pill
-        SIZE tsz = {0, 0};
-        SelectObject(hdc, t.font_bold);
-        GetTextExtentPoint32A(hdc, it.title.c_str(), static_cast<int>(it.title.size()), &tsz);
-        SetTextColor(hdc, t.navy_text);
-        RECT rt = {text_left, card.top + 9, text_right, card.top + 31};
-        DrawTextA(hdc, it.title.c_str(), -1, &rt, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
-
-        if (it.is_default && (text_left + tsz.cx + 66 < text_right)) {
-          RECT dr = {text_left + tsz.cx + 8, card.top + 11, text_left + tsz.cx + 64, card.top + 29};
-          COLORREF dbg = t.dark ? RGB(12, 74, 110) : RGB(240, 249, 255);
-          COLORREF dbd = t.dark ? t.primary : RGB(186, 230, 253);
-          COLORREF dtx = t.dark ? RGB(186, 230, 253) : RGB(11, 60, 120);
-          HBRUSH dbr = CreateSolidBrush(dbg);
-          HPEN dpen = CreatePen(PS_SOLID, 1, dbd);
-          HGDIOBJ prev_dbr = SelectObject(hdc, dbr);
-          HGDIOBJ prev_dpen = SelectObject(hdc, dpen);
-          RoundRect(hdc, dr.left, dr.top, dr.right, dr.bottom, 4, 4);
-          SelectObject(hdc, prev_dbr);
-          SelectObject(hdc, prev_dpen);
-          DeleteObject(dbr);
-          DeleteObject(dpen);
-          SetTextColor(hdc, dtx);
-          DrawTextA(hdc, "DEFAULT", -1, &dr, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
-        }
-
-        // Bottom line: endpoint • reqs • errs (muted monospace, Unicode bullet)
-        SelectObject(hdc, t.font_mono);
-        SetTextColor(hdc, t.muted);
-        int swlen = MultiByteToWideChar(CP_UTF8, 0, it.subtitle.c_str(), -1, nullptr, 0);
-        if (swlen > 0) {
-          std::wstring wsub(static_cast<size_t>(swlen), L'\0');
-          MultiByteToWideChar(CP_UTF8, 0, it.subtitle.c_str(), -1, wsub.data(), swlen);
-          RECT rs = {text_left, card.top + 32, text_right, card.bottom - 8};
-          DrawTextW(hdc, wsub.c_str(), -1, &rs, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
-        }
-
-        SelectObject(hdc, old_font);
+        const char *tone = it.badge_danger ? "err" : (it.badge_neutral ? "neutral" : "ok");
+        ui::draw_list_item(
+            hdc,
+            card,
+            it.title.c_str(),
+            it.subtitle.empty() ? nullptr : it.subtitle.c_str(),
+            it.badge.empty() ? nullptr : it.badge.c_str(),
+            tone,
+            t,
+            selected);
         return TRUE;
       }
       const bool is_tab = (dis->CtlID >= ID_TAB_0 && dis->CtlID <= ID_TAB_4);

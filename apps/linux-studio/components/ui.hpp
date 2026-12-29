@@ -370,6 +370,45 @@ inline GtkWidget *make_toolbar(GtkWidget *left_box = nullptr, GtkWidget *right_b
 #endif
 }
 
+inline GtkWidget *make_list_item(
+    const char *title,
+    const char *subtitle = nullptr,
+    const char *badge_text = nullptr,
+    const char *tone = "neutral",
+    bool selected = false) {
+#ifdef NFLOW_HAS_NUI
+  nui_tone_t nt = NUI_TONE_NEUTRAL;
+  if (tone && std::strcmp(tone, "ok") == 0) {
+    nt = NUI_TONE_OK;
+  } else if (tone && std::strcmp(tone, "err") == 0) {
+    nt = NUI_TONE_ERR;
+  }
+  return nui::gtk3::make_list_item(title, subtitle, badge_text, nt, selected);
+#else
+  (void)selected;
+  GtkWidget *row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
+  add_class(row, "nb-card");
+  GtkWidget *left = gtk_box_new(GTK_ORIENTATION_VERTICAL, 2);
+  GtkWidget *t = gtk_label_new(title ? title : "");
+  gtk_widget_set_halign(t, GTK_ALIGN_START);
+  add_class(t, "nb-title");
+  gtk_box_pack_start(GTK_BOX(left), t, FALSE, FALSE, 0);
+  if (subtitle && subtitle[0] != '\0') {
+    GtkWidget *s = gtk_label_new(subtitle);
+    gtk_widget_set_halign(s, GTK_ALIGN_START);
+    add_class(s, "nb-sub");
+    gtk_box_pack_start(GTK_BOX(left), s, FALSE, FALSE, 0);
+  }
+  gtk_box_pack_start(GTK_BOX(row), left, TRUE, TRUE, 0);
+  if (badge_text && badge_text[0] != '\0') {
+    GtkWidget *b = make_badge_tone(badge_text, tone);
+    gtk_widget_set_valign(b, GTK_ALIGN_CENTER);
+    gtk_box_pack_end(GTK_BOX(row), b, FALSE, FALSE, 0);
+  }
+  return row;
+#endif
+}
+
 inline GtkWidget *make_button(const char *label, bool primary = false) {
 #ifdef NFLOW_HAS_NUI
   GtkWidget *btn = nui::gtk3::make_button(label, primary ? NUI_BTN_PRIMARY : NUI_BTN_SECONDARY);

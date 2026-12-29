@@ -1593,6 +1593,41 @@ inline StudioSectionCopy studio_section_copy() {
           "PROMPT ACTIONS & EVAL"};
 }
 
+struct ProviderListItemCopy {
+  std::string title;
+  std::string subtitle;
+  std::string badge;
+  const char *tone;
+};
+
+inline ProviderListItemCopy format_provider_list_item(
+    const char *name,
+    const char *model_prefix,
+    const char *host,
+    int64_t port,
+    const char *base_path,
+    int64_t req_count,
+    int64_t err_count,
+    bool is_default,
+    bool circuit_open) {
+  ProviderListItemCopy out;
+  out.title = (name && name[0] != '\0') ? name : "provider";
+  if (is_default) out.title += " [DEFAULT]";
+  if (model_prefix && model_prefix[0] != '\0') {
+    out.title += "  (";
+    out.title += model_prefix;
+    out.title += ")";
+  }
+  const std::string ep_host = (host && host[0] != '\0') ? host : "127.0.0.1";
+  const std::string ep_path = base_path ? base_path : "";
+  out.subtitle = ep_host + ":" + std::to_string(static_cast<long long>(port)) + ep_path +
+                 "  \xE2\x80\xA2  reqs=" + std::to_string(static_cast<long long>(req_count)) +
+                 "  \xE2\x80\xA2  errs=" + std::to_string(static_cast<long long>(err_count));
+  out.badge = circuit_open ? "CIRCUIT OPEN" : "CLOSED";
+  out.tone = circuit_open ? "err" : "ok";
+  return out;
+}
+
 }  // namespace nflow_studio_cli
 
 #endif

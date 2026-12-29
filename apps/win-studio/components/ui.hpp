@@ -768,6 +768,85 @@ inline void draw_toolbar(
 #endif
 }
 
+inline void draw_list_item(
+    HDC hdc,
+    const RECT &rc,
+    const char *title,
+    const char *subtitle,
+    const char *badge_text,
+    const char *tone,
+    const Theme &t,
+    bool selected = false) {
+#ifdef NFLOW_HAS_NUI
+  auto to_w = [](const char *src) -> std::wstring {
+    if (!src || src[0] == '\0') return std::wstring();
+    int n = MultiByteToWideChar(CP_UTF8, 0, src, -1, nullptr, 0);
+    if (n <= 1) return std::wstring();
+    std::wstring wv(static_cast<size_t>(n - 1), L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, src, -1, &wv[0], n);
+    return wv;
+  };
+  nui::win32::Win32Theme nt;
+  nt.palette = t.nui_palette();
+  nt.dark = t.dark;
+  nt.font_ui = t.font_ui;
+  nt.font_bold = t.font_bold;
+  nt.font_mono = t.font_mono;
+  nui_tone_t ntone = NUI_TONE_NEUTRAL;
+  if (tone && std::strcmp(tone, "ok") == 0) {
+    ntone = NUI_TONE_OK;
+  } else if (tone && std::strcmp(tone, "err") == 0) {
+    ntone = NUI_TONE_ERR;
+  }
+  std::wstring wt = to_w(title);
+  std::wstring ws = to_w(subtitle);
+  std::wstring wb = to_w(badge_text);
+  nui::win32::draw_list_item(
+      hdc, rc, wt.c_str(), ws.empty() ? nullptr : ws.c_str(), wb.empty() ? nullptr : wb.c_str(), ntone, nt, selected);
+#else
+  COLORREF bg = selected ? (t.dark ? RGB(23, 37, 64) : RGB(240, 246, 255)) : t.white;
+  HBRUSH br_fill = CreateSolidBrush(bg);
+  HBRUSH br_bd = CreateSolidBrush(selected ? t.navy : t.border);
+  FillRect(hdc, &rc, br_fill);
+  FrameRect(hdc, &rc, br_bd);
+  DeleteObject(br_bd);
+  DeleteObject(br_fill);
+  if (selected && (rc.right - rc.left) > 8) {
+    RECT s_rc = {rc.left, rc.top, rc.left + 3, rc.bottom};
+    HBRUSH br_acc = CreateSolidBrush(t.navy);
+    FillRect(hdc, &s_rc, br_acc);
+    DeleteObject(br_acc);
+  }
+  int old_bk = SetBkMode(hdc, TRANSPARENT);
+  HGDIOBJ old_font = SelectObject(hdc, t.font_bold ? t.font_bold : t.font_ui);
+  int text_right = rc.right - 12;
+  if (badge_text && badge_text[0] != '\0' && (rc.right - rc.left) > 160) {
+    RECT brc = {rc.right - 116, (rc.top + rc.bottom) / 2 - 11, rc.right - 12, (rc.top + rc.bottom) / 2 + 11};
+    const bool is_ok = tone && std::strcmp(tone, "ok") == 0;
+    const bool is_err = tone && std::strcmp(tone, "err") == 0;
+    COLORREF pbg = is_ok ? t.green_bg : (is_err ? RGB(254, 226, 226) : RGB(241, 245, 249));
+    COLORREF ptx = is_ok ? t.green_tx : (is_err ? t.accent : t.muted);
+    HBRUSH pbr = CreateSolidBrush(pbg);
+    FillRect(hdc, &brc, pbr);
+    DeleteObject(pbr);
+    SetTextColor(hdc, ptx);
+    DrawTextA(hdc, badge_text, -1, &brc, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+    text_right = brc.left - 8;
+  }
+  SetTextColor(hdc, t.text);
+  RECT trc = {rc.left + 12, rc.top + 6, text_right, (subtitle && subtitle[0]) ? ((rc.top + rc.bottom) / 2) : (rc.bottom - 6)};
+  DrawTextA(hdc, title ? title : "", -1, &trc, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+  if (subtitle && subtitle[0] != '\0') {
+    SelectObject(hdc, t.font_ui);
+    SetTextColor(hdc, t.muted);
+    RECT src = {rc.left + 12, (rc.top + rc.bottom) / 2, text_right, rc.bottom - 6};
+    DrawTextA(hdc, subtitle, -1, &src, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+  }
+  SetBkMode(hdc, old_bk);
+  SelectObject(hdc, old_font);
+#endif
+}
+
 inline void apply_dark_scrollbar(HWND ctrl, bool dark) {
   if (!ctrl) return;
   typedef HRESULT(WINAPI * SetWindowThemeFn)(HWND, LPCWSTR, LPCWSTR);

@@ -165,52 +165,22 @@ inline void refresh_providers(State &s) {
     if (name[0] == '\0') continue;
     count++;
 
-    GtkWidget *card = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
-    ui::add_class(card, "nf-prov-card");
-    if (is_open) ui::add_class(card, "nf-prov-open");
-
-    GtkWidget *left = gtk_box_new(GTK_ORIENTATION_VERTICAL, 3);
-    GtkWidget *top = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
-    GtkWidget *lbl_n = gtk_label_new(name);
-    gtk_widget_set_halign(lbl_n, GTK_ALIGN_START);
-    ui::add_class(lbl_n, "nf-prov-name");
-    gtk_box_pack_start(GTK_BOX(top), lbl_n, FALSE, FALSE, 0);
-    if (is_default) {
-      GtkWidget *dtag = gtk_label_new("DEFAULT");
-      ui::add_class(dtag, "nf-pill-default");
-      gtk_box_pack_start(GTK_BOX(top), dtag, FALSE, FALSE, 0);
-    }
-    if (prefix[0] != '\0') {
-      GtkWidget *ptag = gtk_label_new(prefix);
-      ui::add_class(ptag, "nb-muted");
-      gtk_box_pack_start(GTK_BOX(top), ptag, FALSE, FALSE, 0);
-    }
-    char meta[320];
-    std::snprintf(meta, sizeof(meta), "%s:%lld%s  •  reqs=%lld  •  errs=%lld",
-                  host, (long long)port, bpath, (long long)reqs, (long long)errs);
-    GtkWidget *lbl_m = gtk_label_new(meta);
-    gtk_widget_set_halign(lbl_m, GTK_ALIGN_START);
-    ui::add_class(lbl_m, "nb-sub");
-    gtk_box_pack_start(GTK_BOX(left), top, FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(left), lbl_m, FALSE, FALSE, 0);
-    gtk_box_pack_start(GTK_BOX(card), left, TRUE, TRUE, 0);
-
-    GtkWidget *pill = gtk_label_new(is_open ? "CIRCUIT OPEN" : "CLOSED");
-    ui::add_class(pill, is_open ? "nf-pill-open" : "nf-pill-closed");
-    gtk_widget_set_valign(pill, GTK_ALIGN_CENTER);
-    gtk_box_pack_start(GTK_BOX(card), pill, FALSE, FALSE, 0);
+    const auto pitem = nflow_studio_cli::format_provider_list_item(
+        name, prefix, host, port, bpath, reqs, errs, is_default, is_open);
+    GtkWidget *card = ui::make_list_item(
+        pitem.title.c_str(), pitem.subtitle.c_str(), pitem.badge.c_str(), pitem.tone, is_open);
 
     GtkWidget *rst = ui::make_button("Reset", false);
     gtk_widget_set_valign(rst, GTK_ALIGN_CENTER);
     auto *rctx = new ProvBtnCtx{&s, name};
     g_signal_connect_data(rst, "clicked", G_CALLBACK(on_card_reset_cb), rctx, free_prov_btn_ctx, GConnectFlags(0));
-    gtk_box_pack_start(GTK_BOX(card), rst, FALSE, FALSE, 0);
+    gtk_box_pack_end(GTK_BOX(card), rst, FALSE, FALSE, 0);
 
     GtkWidget *del = ui::make_danger_button("Delete");
     gtk_widget_set_valign(del, GTK_ALIGN_CENTER);
     auto *dctx = new ProvBtnCtx{&s, name};
     g_signal_connect_data(del, "clicked", G_CALLBACK(on_card_delete_cb), dctx, free_prov_btn_ctx, GConnectFlags(0));
-    gtk_box_pack_start(GTK_BOX(card), del, FALSE, FALSE, 0);
+    gtk_box_pack_end(GTK_BOX(card), del, FALSE, FALSE, 0);
 
     gtk_box_pack_start(GTK_BOX(s.prov_cards), card, FALSE, FALSE, 0);
   }
