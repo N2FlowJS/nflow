@@ -1006,6 +1006,27 @@ inline bool open_url(HWND hwnd, const char *url) {
 #endif
 }
 
+inline bool confirm_dialog(HWND hwnd, const char *title, const char *message, bool danger = false) {
+  auto to_w = [](const char *src) -> std::wstring {
+    if (!src || src[0] == '\0') return std::wstring();
+    int n = MultiByteToWideChar(CP_UTF8, 0, src, -1, nullptr, 0);
+    if (n <= 1) return std::wstring();
+    std::wstring wv(static_cast<size_t>(n - 1), L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, src, -1, &wv[0], n);
+    return wv;
+  };
+  const std::wstring wt = to_w(title);
+  const std::wstring wm = to_w(message);
+#ifdef NFLOW_HAS_NUI
+  return nui::win32::confirm_dialog(
+      hwnd, wt.empty() ? L"Confirm" : wt.c_str(), wm.c_str(), danger);
+#else
+  const UINT flags = static_cast<UINT>(
+      MB_OKCANCEL | (danger ? (MB_ICONWARNING | MB_DEFBUTTON2) : MB_ICONQUESTION));
+  return MessageBoxW(hwnd, wm.c_str(), wt.empty() ? L"Confirm" : wt.c_str(), flags) == IDOK;
+#endif
+}
+
 inline std::wstring get_window_text_wide(HWND ctrl) {
   if (!ctrl) return L"";
   int len = GetWindowTextLengthW(ctrl);

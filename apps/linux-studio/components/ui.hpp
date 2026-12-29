@@ -699,6 +699,39 @@ inline void show_info_dialog(GtkWidget *parent, const char *title, const std::st
   gtk_widget_destroy(dlg);
 }
 
+inline bool confirm_dialog(
+    GtkWidget *parent,
+    const char *title,
+    const char *message,
+    const char *confirm_label = "Confirm",
+    bool danger = false) {
+#ifdef NFLOW_HAS_NUI
+  return nui::gtk3::confirm_dialog(
+      parent ? GTK_WINDOW(parent) : nullptr, title, message, confirm_label, danger);
+#else
+  GtkWidget *dlg = gtk_dialog_new();
+  gtk_window_set_title(GTK_WINDOW(dlg), (title && title[0] != '\0') ? title : "Confirm");
+  if (parent) gtk_window_set_transient_for(GTK_WINDOW(dlg), GTK_WINDOW(parent));
+  gtk_window_set_modal(GTK_WINDOW(dlg), TRUE);
+  gtk_window_set_destroy_with_parent(GTK_WINDOW(dlg), TRUE);
+  GtkWidget *cancel_btn = make_button("Cancel", false);
+  const char *ok_lbl = (confirm_label && confirm_label[0] != '\0') ? confirm_label : "Confirm";
+  GtkWidget *ok_btn = danger ? make_danger_button(ok_lbl) : make_button(ok_lbl, true);
+  gtk_dialog_add_action_widget(GTK_DIALOG(dlg), cancel_btn, GTK_RESPONSE_CANCEL);
+  gtk_dialog_add_action_widget(GTK_DIALOG(dlg), ok_btn, GTK_RESPONSE_ACCEPT);
+  gtk_dialog_set_default_response(GTK_DIALOG(dlg), danger ? GTK_RESPONSE_CANCEL : GTK_RESPONSE_ACCEPT);
+  GtkWidget *area = gtk_dialog_get_content_area(GTK_DIALOG(dlg));
+  gtk_container_set_border_width(GTK_CONTAINER(area), 12);
+  GtkWidget *lbl = gtk_label_new(message ? message : "");
+  gtk_label_set_line_wrap(GTK_LABEL(lbl), TRUE);
+  gtk_box_pack_start(GTK_BOX(area), lbl, TRUE, TRUE, 0);
+  gtk_widget_show_all(dlg);
+  const gint resp = gtk_dialog_run(GTK_DIALOG(dlg));
+  gtk_widget_destroy(dlg);
+  return resp == GTK_RESPONSE_ACCEPT;
+#endif
+}
+
 inline void open_url(const std::string &target) {
 #ifdef NFLOW_HAS_NUI
   nui::gtk3::open_url_safe(target.c_str());

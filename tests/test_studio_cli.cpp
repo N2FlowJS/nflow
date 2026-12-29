@@ -623,6 +623,29 @@ static void test_paginate_traces_json() {
   CHECK(p_clamped.page_json.find("\"id\":25,") != std::string::npos);
 }
 
+static void test_confirm_copy_helpers() {
+  const auto dp = nflow_studio_cli::confirm_delete_provider_copy("openai");
+  CHECK(dp.title == "Delete Provider");
+  CHECK(dp.message == "Delete provider 'openai' from gateway routing?");
+  CHECK(std::strcmp(dp.confirm_label, "Delete") == 0);
+
+  const auto dp_empty = nflow_studio_cli::confirm_delete_provider_copy("");
+  CHECK(dp_empty.message.find("'provider'") != std::string::npos);
+
+  const auto dpr = nflow_studio_cli::confirm_delete_prompt_copy("sys-v1");
+  CHECK(dpr.title == "Delete Prompt");
+  CHECK(dpr.message == "Delete prompt 'sys-v1' and its stored versions?");
+  CHECK(std::strcmp(dpr.confirm_label, "Delete") == 0);
+
+  const auto cc = nflow_studio_cli::confirm_clear_cache_copy();
+  CHECK(cc.title == "Clear Exact Cache");
+  CHECK(std::strcmp(cc.confirm_label, "Clear") == 0);
+
+  const auto ct = nflow_studio_cli::confirm_clear_traces_copy();
+  CHECK(ct.title == "Clear Gateway Traces");
+  CHECK(std::strcmp(ct.confirm_label, "Clear") == 0);
+}
+
 int main() {
   test_parse_studio_args();
   test_build_config_patch_json();
@@ -636,6 +659,7 @@ int main() {
   test_studio_section_copy();
   test_format_provider_list_item();
   test_paginate_traces_json();
+  test_confirm_copy_helpers();
   if (g_failures > 0) {
     std::fprintf(stderr, "test_studio_cli: %d failure(s)\n", g_failures);
     return 1;

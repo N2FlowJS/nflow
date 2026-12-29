@@ -95,12 +95,9 @@ inline void on_card_reset_cb(GtkButton *, gpointer data) {
 inline void on_card_delete_cb(GtkButton *, gpointer data) {
   auto *ctx = static_cast<ProvBtnCtx *>(data);
   if (!ctx || !ctx->s) return;
-  GtkWidget *dlg = gtk_message_dialog_new(
-      GTK_WINDOW(ctx->s->window), GTK_DIALOG_MODAL, GTK_MESSAGE_WARNING, GTK_BUTTONS_YES_NO,
-      "Delete provider '%s'?", ctx->name.c_str());
-  gint resp = gtk_dialog_run(GTK_DIALOG(dlg));
-  gtk_widget_destroy(dlg);
-  if (resp == GTK_RESPONSE_YES) {
+  const auto confirm = nflow_studio_cli::confirm_delete_provider_copy(ctx->name);
+  if (ui::confirm_dialog(
+          ctx->s->window, confirm.title.c_str(), confirm.message.c_str(), confirm.confirm_label, true)) {
     int code = 0;
     std::string path = nflow_studio_cli::build_provider_action_path(ctx->name.c_str(), nullptr);
     (void)ctx->s->http_call("DELETE", path.c_str(), "", &code);
@@ -721,6 +718,11 @@ inline void on_nbase_status(GtkButton *, gpointer data) {
 
 inline void on_clear_cache(GtkButton *, gpointer data) {
   State *s = static_cast<State *>(data);
+  const auto confirm = nflow_studio_cli::confirm_clear_cache_copy();
+  if (!ui::confirm_dialog(
+          s->window, confirm.title.c_str(), confirm.message.c_str(), confirm.confirm_label, true)) {
+    return;
+  }
   int code = 0;
   (void)s->http_call("POST", "/api/cache/clear", "{}", &code);
   if (code == 401) {
@@ -737,6 +739,11 @@ inline void on_clear_cache(GtkButton *, gpointer data) {
 
 inline void on_clear_traces(GtkButton *, gpointer data) {
   State *s = static_cast<State *>(data);
+  const auto confirm = nflow_studio_cli::confirm_clear_traces_copy();
+  if (!ui::confirm_dialog(
+          s->window, confirm.title.c_str(), confirm.message.c_str(), confirm.confirm_label, true)) {
+    return;
+  }
   int code = 0;
   (void)s->http_call("POST", "/api/traces/clear", "{}", &code);
   if (code == 401) {
@@ -795,6 +802,11 @@ inline void on_delete_prompt(GtkButton *, gpointer data) {
   const char *n = gtk_entry_get_text(GTK_ENTRY(s->prompt_name));
   if (!n || !n[0]) {
     s->set_status("Enter prompt name to delete.");
+    return;
+  }
+  const auto confirm = nflow_studio_cli::confirm_delete_prompt_copy(n);
+  if (!ui::confirm_dialog(
+          s->window, confirm.title.c_str(), confirm.message.c_str(), confirm.confirm_label, true)) {
     return;
   }
   int code = 0;

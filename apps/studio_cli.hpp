@@ -1702,6 +1702,42 @@ inline TracePageResult paginate_traces_json(
   return pg;
 }
 
+struct StudioConfirmCopy {
+  std::string title;
+  std::string message;
+  const char *confirm_label = "Confirm";
+};
+
+inline StudioConfirmCopy confirm_delete_provider_copy(const std::string &name) {
+  const std::string safe = name.empty() ? std::string("provider") : name;
+  return {
+      "Delete Provider",
+      "Delete provider '" + safe + "' from gateway routing?",
+      "Delete"};
+}
+
+inline StudioConfirmCopy confirm_delete_prompt_copy(const std::string &name) {
+  const std::string safe = name.empty() ? std::string("prompt") : name;
+  return {
+      "Delete Prompt",
+      "Delete prompt '" + safe + "' and its stored versions?",
+      "Delete"};
+}
+
+inline StudioConfirmCopy confirm_clear_cache_copy() {
+  return {
+      "Clear Exact Cache",
+      "Clear all cached exact-match completion responses?",
+      "Clear"};
+}
+
+inline StudioConfirmCopy confirm_clear_traces_copy() {
+  return {
+      "Clear Gateway Traces",
+      "Clear all recorded gateway request traces permanently?",
+      "Clear"};
+}
+
 }  // namespace nflow_studio_cli
 
 #endif

@@ -1522,6 +1522,11 @@ inline LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         if (sel >= 0 && static_cast<size_t>(sel) < g_state->current_items.size()) {
           std::string pname = State::extract_str(g_state->current_items[static_cast<size_t>(sel)].detail, "name");
           if (!pname.empty()) {
+            const auto confirm = nflow_studio_cli::confirm_delete_provider_copy(pname);
+            const std::string full_title = "nflow Studio - " + confirm.title;
+            if (!ui::confirm_dialog(hwnd, full_title.c_str(), confirm.message.c_str(), true)) {
+              return 0;
+            }
             std::string path = nflow_studio_cli::build_provider_action_path(pname.c_str(), nullptr);
             nflow_http_response_t res;
             std::memset(&res, 0, sizeof(res));
@@ -1807,6 +1812,11 @@ inline LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
           InvalidateRect(hwnd, nullptr, FALSE);
         }
       } else if (id == ID_BTN_CLEAR_TRACES) {
+        const auto confirm = nflow_studio_cli::confirm_clear_traces_copy();
+        const std::string full_title = "nflow Studio - " + confirm.title;
+        if (!ui::confirm_dialog(hwnd, full_title.c_str(), confirm.message.c_str(), true)) {
+          return 0;
+        }
         nflow_http_response_t res;
         std::memset(&res, 0, sizeof(res));
         nflow_status_t st = nflow_http_request(g_state->host.c_str(), g_state->port, "POST", "/api/traces/clear",
@@ -1859,6 +1869,11 @@ inline LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         if (sel >= 0 && static_cast<size_t>(sel) < g_state->current_items.size()) {
           const std::string &pname = g_state->current_items[static_cast<size_t>(sel)].title;
           if (!pname.empty()) {
+            const auto confirm = nflow_studio_cli::confirm_delete_prompt_copy(pname);
+            const std::string full_title = "nflow Studio - " + confirm.title;
+            if (!ui::confirm_dialog(hwnd, full_title.c_str(), confirm.message.c_str(), true)) {
+              return 0;
+            }
             std::string path = "/api/prompts/" + nflow_studio_cli::url_encode_segment(pname.c_str());
             nflow_http_response_t res;
             std::memset(&res, 0, sizeof(res));
@@ -2046,6 +2061,11 @@ inline LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
       } else if (id == ID_BTN_OPEN_WEB) {
         (void)ui::open_url(hwnd, g_state->url.c_str());
       } else if (id == ID_BTN_CLEAR_CACHE) {
+        const auto confirm = nflow_studio_cli::confirm_clear_cache_copy();
+        const std::string full_title = "nflow Studio - " + confirm.title;
+        if (!ui::confirm_dialog(hwnd, full_title.c_str(), confirm.message.c_str(), true)) {
+          return 0;
+        }
         nflow_http_response_t res;
         std::memset(&res, 0, sizeof(res));
         nflow_status_t st = nflow_http_request(g_state->host.c_str(), g_state->port, "POST", "/api/cache/clear",
