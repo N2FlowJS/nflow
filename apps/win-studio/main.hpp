@@ -88,6 +88,8 @@ enum {
   ID_BTN_COMPARE_EVAL = 145,
   ID_BTN_BATCH_EVAL = 146,
   ID_BTN_SAVE_TRACES = 147,
+  ID_COMBO_TRACE_FILTER = 148,
+  ID_BTN_FILTER_TRACES = 149,
   ID_TIMER_STATS = 301
 };
 
@@ -145,8 +147,12 @@ struct State {
   HWND btn_probe_prov = nullptr;
   HWND btn_save_prov = nullptr;
   HWND edit_trace_query = nullptr;
+  HWND combo_trace_filter = nullptr;
+  HWND btn_filter_traces = nullptr;
   HWND btn_search_traces = nullptr;
   HWND btn_recall_memory = nullptr;
+  int trace_filter_idx = 0;
+  std::string trace_text_filter;
   HWND btn_export_traces = nullptr;
   HWND btn_save_traces = nullptr;
   HWND btn_nbase_status = nullptr;
@@ -358,7 +364,10 @@ struct State {
       }
     } else if (active_tab == 2) {
       int idx = 1;
-      for (const auto &obj : split_json_objects(raw_traces)) {
+      auto fmode = static_cast<nflow_studio_cli::TraceFilterMode>(
+          (trace_filter_idx >= 0 && trace_filter_idx <= 3) ? trace_filter_idx : 0);
+      auto fres = nflow_studio_cli::filter_traces_json(raw_traces, fmode, trace_text_filter.c_str());
+      for (const auto &obj : split_json_objects(fres.filtered_json)) {
         std::string model = extract_str(obj, "model");
         if (model.empty()) model = "trace";
         std::string status = extract_num_str(obj, "status");
@@ -656,15 +665,28 @@ inline void layout_controls(HWND hwnd, int w, int h) {
     }
   }
 
-  // Inline Trace Search & Memory Recall bar on Traces tab (y=178, h=46)
+  // Inline Trace Filter, Search & Memory Recall bar on Traces tab (y=178, h=46)
   {
-    const int tr_btn_w = 114;
-    const int mem_btn_w = 118;
-    int tr_q_w = cw - 28 - tr_btn_w - mem_btn_w - 16;
-    if (tr_q_w < 120) tr_q_w = 120;
+    const int flt_cb_w = 114;
+    const int flt_btn_w = 72;
+    const int tr_btn_w = 110;
+    const int mem_btn_w = 114;
+    int tr_q_w = cw - 28 - flt_cb_w - flt_btn_w - tr_btn_w - mem_btn_w - 32;
+    if (tr_q_w < 100) tr_q_w = 100;
+    int tx = 36;
     if (s->edit_trace_query) {
       ShowWindow(s->edit_trace_query, is_trace ? SW_SHOW : SW_HIDE);
-      MoveWindow(s->edit_trace_query, 36, 188, tr_q_w, 26, TRUE);
+      MoveWindow(s->edit_trace_query, tx, 188, tr_q_w, 26, TRUE);
+    }
+    tx += tr_q_w + 8;
+    if (s->combo_trace_filter) {
+      ShowWindow(s->combo_trace_filter, is_trace ? SW_SHOW : SW_HIDE);
+      MoveWindow(s->combo_trace_filter, tx, 188, flt_cb_w, 160, TRUE);
+    }
+    tx += flt_cb_w + 8;
+    if (s->btn_filter_traces) {
+      ShowWindow(s->btn_filter_traces, is_trace ? SW_SHOW : SW_HIDE);
+      MoveWindow(s->btn_filter_traces, tx, 187, flt_btn_w, 28, TRUE);
     }
     if (s->btn_search_traces) {
       ShowWindow(s->btn_search_traces, is_trace ? SW_SHOW : SW_HIDE);
@@ -1074,8 +1096,19 @@ inline LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
       SendMessageW(s->edit_trace_query, WM_SETFONT, (WPARAM)s->theme.font_mono, TRUE);
       SendMessageW(s->edit_trace_query, 0x00D3 /*EM_SETMARGINS*/, 1 | 2, MAKELPARAM(6, 6));
       SendMessageW(s->edit_trace_query, 0x1501 /*EM_SETCUEBANNER*/, TRUE,
-                   reinterpret_cast<LPARAM>(L"Search traces or recall agent memory on nbase..."));
-      s->btn_search_traces = ui::make_button(hwnd, hinst, ID_BTN_SEARCH_TRACES, "Search nbase", 0, 0, 114, 28,
+                   reinterpret_cast<LPARAM>(L"Filter or search traces / recall memory..."));
+      s->combo_trace_filter = CreateWindowExW(0, L"COMBOBOX", L"",
+                                              WS_CHILD | WS_TABSTOP | CBS_DROPDOWNLIST,
+                                              0, 0, 114, 160, hwnd, (HMENU)ID_COMBO_TRACE_FILTER, hinst, nullptr);
+      SendMessageW(s->combo_trace_filter, WM_SETFONT, (WPARAM)s->theme.font_ui, TRUE);
+      SendMessageW(s->combo_trace_filter, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"All Statuses"));
+      SendMessageW(s->combo_trace_filter, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"Cached (HIT)"));
+      SendMessageW(s->combo_trace_filter, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"Errors (4xx+)"));
+      SendMessageW(s->combo_trace_filter, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"2xx OK"));
+      SendMessageW(s->combo_trace_filter, CB_SETCURSEL, 0, 0);
+      s->btn_filter_traces = ui::make_button(hwnd, hinst, ID_BTN_FILTER_TRACES, "Filter", 0, 0, 72, 28,
+                                             s->theme.font_ui, BS_OWNERDRAW);
+      s->btn_search_traces = ui::make_button(hwnd, hinst, ID_BTN_SEARCH_TRACES, "Search nbase", 0, 0, 110, 28,
                                              s->theme.font_bold, BS_OWNERDRAW);
       s->btn_recall_memory = ui::make_button(hwnd, hinst, ID_BTN_RECALL_MEMORY, "Recall Memory", 0, 0, 118, 28,
                                              s->theme.font_ui, BS_OWNERDRAW);
@@ -1576,6 +1609,29 @@ inline LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             }
           }
         }
+      } else if (id == ID_BTN_FILTER_TRACES ||
+                 (id == ID_COMBO_TRACE_FILTER && HIWORD(wp) == CBN_SELCHANGE)) {
+        if (g_state->combo_trace_filter) {
+          LRESULT cur = SendMessageW(g_state->combo_trace_filter, CB_GETCURSEL, 0, 0);
+          g_state->trace_filter_idx = (cur >= 0 && cur <= 3) ? static_cast<int>(cur) : 0;
+        }
+        char qbuf[256] = {0};
+        if (g_state->edit_trace_query) {
+          GetWindowTextA(g_state->edit_trace_query, qbuf, static_cast<int>(sizeof(qbuf) - 1));
+        }
+        g_state->trace_text_filter = qbuf;
+        g_state->populate_list();
+        auto fmode = static_cast<nflow_studio_cli::TraceFilterMode>(g_state->trace_filter_idx);
+        auto fres = nflow_studio_cli::filter_traces_json(g_state->raw_traces, fmode, g_state->trace_text_filter.c_str());
+        if (!g_state->current_items.empty()) {
+          g_state->set_detail_text(g_state->current_items[0].detail);
+        } else {
+          g_state->set_detail_text("No traces match the current filter.");
+        }
+        g_state->status_msg = "Filtered traces: " +
+                              std::to_string(static_cast<unsigned long long>(fres.matched)) + " / " +
+                              std::to_string(static_cast<unsigned long long>(fres.total)) + " matched.";
+        InvalidateRect(hwnd, nullptr, FALSE);
       } else if (id == ID_BTN_SEARCH_TRACES) {
         char qbuf[260] = {0};
         if (g_state->edit_trace_query) GetWindowTextA(g_state->edit_trace_query, qbuf, static_cast<int>(sizeof(qbuf) - 1));

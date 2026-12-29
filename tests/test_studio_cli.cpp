@@ -302,6 +302,45 @@ static void test_provider_and_path_builders() {
   CHECK(!write_traces_jsonl_file(trace_out, "", &trace_lines, &err) && trace_lines == 0U && !err.empty());
   CHECK(!write_traces_jsonl_file(trace_out, "  \r\n \t\n", &trace_lines, &err) && trace_lines == 0U && !err.empty());
   CHECK(!write_traces_jsonl_file(dir_path, "{\"id\":1}\n", &trace_lines, &err) && trace_lines == 0U && !err.empty());
+
+  /* Local trace filter (status, cache mode, provider/model/endpoint/preview) */
+  using nflow_studio_cli::filter_traces_json;
+  using nflow_studio_cli::TraceFilterMode;
+  const std::string raw_tr =
+      "{\"traces\":["
+      "{\"id\":1,\"endpoint\":\"/v1/chat/completions\",\"model\":\"gpt-4o\",\"provider\":\"openai\","
+      "\"cache\":\"HIT-EXACT\",\"status\":200,\"preview\":\"hello {world}\"},"
+      "{\"id\":2,\"endpoint\":\"/v1/embeddings\",\"model\":\"nomic\",\"provider\":\"ollama\","
+      "\"cache\":\"HIT-SEMANTIC\",\"status\":200,\"preview\":\"docs [vec]\"},"
+      "{\"id\":3,\"endpoint\":\"/v1/chat/completions\",\"model\":\"claude-3\",\"provider\":\"anthropic\","
+      "\"cache\":\"MISS\",\"status\":502,\"preview\":\"upstream timeout\"}"
+      "]}";
+
+  auto r_all = filter_traces_json(raw_tr, TraceFilterMode::ALL, "");
+  CHECK(r_all.total == 3U && r_all.matched == 3U);
+
+  auto r_cached = filter_traces_json(raw_tr, TraceFilterMode::CACHED, nullptr);
+  CHECK(r_cached.total == 3U && r_cached.matched == 2U);
+  CHECK(r_cached.filtered_json.find("\"id\":1") != std::string::npos);
+  CHECK(r_cached.filtered_json.find("\"id\":2") != std::string::npos);
+  CHECK(r_cached.filtered_json.find("\"id\":3") == std::string::npos);
+
+  auto r_err = filter_traces_json(raw_tr, TraceFilterMode::ERRORS, "");
+  CHECK(r_err.total == 3U && r_err.matched == 1U);
+  CHECK(r_err.filtered_json.find("\"id\":3") != std::string::npos);
+
+  auto r_ok = filter_traces_json(raw_tr, TraceFilterMode::OK_2XX, "  OPENAI ");
+  CHECK(r_ok.total == 3U && r_ok.matched == 1U);
+  CHECK(r_ok.filtered_json.find("\"id\":1") != std::string::npos);
+
+  auto r_prev = filter_traces_json(raw_tr, TraceFilterMode::ALL, "TIMEOUT");
+  CHECK(r_prev.total == 3U && r_prev.matched == 1U && r_prev.filtered_json.find("\"id\":3") != std::string::npos);
+
+  auto r_none = filter_traces_json(raw_tr, TraceFilterMode::CACHED, "anthropic");
+  CHECK(r_none.total == 3U && r_none.matched == 0U && r_none.filtered_json == "{\"traces\":[]}");
+
+  auto r_bad = filter_traces_json("", TraceFilterMode::ALL, "x");
+  CHECK(r_bad.total == 0U && r_bad.matched == 0U && r_bad.filtered_json == "{\"traces\":[]}");
 }
 
 int main() {

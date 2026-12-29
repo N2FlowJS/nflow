@@ -53,7 +53,10 @@ struct State {
 
   /* Traces widgets */
   GtkWidget *trace_query = nullptr;
+  GtkWidget *trace_filter = nullptr;
+  GtkWidget *trace_match_lbl = nullptr;
   GtkWidget *trace_view = nullptr;
+  std::string raw_traces;
 
   /* Prompts & Evals widgets */
   GtkWidget *prompt_name = nullptr;

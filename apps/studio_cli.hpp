@@ -936,6 +936,156 @@ inline bool write_traces_jsonl_file(
   return true;
 }
 
+enum class TraceFilterMode {
+  ALL = 0,
+  CACHED = 1,
+  ERRORS = 2,
+  OK_2XX = 3
+};
+
+struct TraceFilterResult {
+  std::string filtered_json;
+  size_t total = 0U;
+  size_t matched = 0U;
+};
+
+inline bool contains_ci_ascii(const char *haystack, const std::string &needle_low) {
+  if (!haystack || needle_low.empty()) return needle_low.empty();
+  std::string hlow;
+  for (const unsigned char *p = reinterpret_cast<const unsigned char *>(haystack); *p != '\0'; ++p) {
+    hlow.push_back(static_cast<char>(std::tolower(*p)));
+  }
+  return hlow.find(needle_low) != std::string::npos;
+}
+
+inline TraceFilterResult filter_traces_json(
+    const std::string &raw_json,
+    TraceFilterMode mode,
+    const char *text_filter) {
+  TraceFilterResult res;
+  res.filtered_json = "{\"traces\":[]}";
+
+  std::string needle_low;
+  if (text_filter) {
+    const char *s = text_filter;
+    while (*s != '\0' && std::isspace(static_cast<unsigned char>(*s))) s++;
+    const char *e = s + std::strlen(s);
+    while (e > s && std::isspace(static_cast<unsigned char>(e[-1]))) e--;
+    needle_low.reserve(static_cast<size_t>(e - s));
+    for (const char *p = s; p < e; ++p) {
+      needle_low.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(*p))));
+    }
+  }
+
+  size_t arr_start = std::string::npos;
+  size_t pos = 0U;
+  const size_t n = raw_json.size();
+  while (pos < n && std::isspace(static_cast<unsigned char>(raw_json[pos]))) pos++;
+  if (pos >= n) return res;
+  if (raw_json[pos] == '[') {
+    arr_start = pos;
+  } else if (raw_json[pos] == '{') {
+    size_t p = pos + 1U;
+    bool in_str = false;
+    int depth = 1;
+    while (p < n && depth > 0) {
+      char ch = raw_json[p];
+      if (ch == '\\' && in_str && p + 1U < n) {
+        p += 2U;
+        continue;
+      }
+      if (ch == '"') {
+        if (!in_str && depth == 1 && (p + 8U) < n &&
+            std::memcmp(raw_json.data() + p, "\"traces\"", 8U) == 0) {
+          size_t q = p + 8U;
+          while (q < n && std::isspace(static_cast<unsigned char>(raw_json[q]))) q++;
+          if (q < n && raw_json[q] == ':') {
+            q++;
+            while (q < n && std::isspace(static_cast<unsigned char>(raw_json[q]))) q++;
+            if (q < n && raw_json[q] == '[') {
+              arr_start = q;
+              break;
+            }
+          }
+        }
+        in_str = !in_str;
+      } else if (!in_str) {
+        if (ch == '{' || ch == '[') depth++;
+        else if (ch == '}' || ch == ']') depth--;
+      }
+      p++;
+    }
+  }
+  if (arr_start == std::string::npos) return res;
+
+  std::string out = "{\"traces\":[";
+  size_t p = arr_start + 1U;
+  while (p < n) {
+    while (p < n && (std::isspace(static_cast<unsigned char>(raw_json[p])) || raw_json[p] == ',')) p++;
+    if (p >= n || raw_json[p] == ']') break;
+    if (raw_json[p] != '{') break;
+    size_t obj_start = p;
+    int depth = 0;
+    bool in_str = false;
+    while (p < n) {
+      char ch = raw_json[p];
+      if (ch == '\\' && in_str && p + 1U < n) {
+        p += 2U;
+        continue;
+      }
+      if (ch == '"') {
+        in_str = !in_str;
+      } else if (!in_str) {
+        if (ch == '{') depth++;
+        else if (ch == '}') {
+          depth--;
+          p++;
+          if (depth == 0) break;
+          continue;
+        }
+      }
+      p++;
+    }
+    if (depth != 0 || in_str) break;
+
+    res.total++;
+    std::string obj = raw_json.substr(obj_start, p - obj_start);
+    bool keep = true;
+    if (mode != TraceFilterMode::ALL) {
+      int64_t status = 0;
+      bool has_status = nflow_json_get_i64(obj.c_str(), "status", &status);
+      char cache[32] = {0};
+      bool has_cache = nflow_json_get_string(obj.c_str(), "cache", cache, sizeof(cache));
+      if (mode == TraceFilterMode::CACHED) {
+        keep = has_cache && (contains_ci_ascii(cache, "hit"));
+      } else if (mode == TraceFilterMode::ERRORS) {
+        keep = has_status && status >= 400;
+      } else if (mode == TraceFilterMode::OK_2XX) {
+        keep = has_status && status >= 200 && status < 300;
+      }
+    }
+    if (keep && !needle_low.empty()) {
+      char prov[128] = {0}, model[128] = {0}, ep[128] = {0}, prev[512] = {0};
+      (void)nflow_json_get_string(obj.c_str(), "provider", prov, sizeof(prov));
+      (void)nflow_json_get_string(obj.c_str(), "model", model, sizeof(model));
+      (void)nflow_json_get_string(obj.c_str(), "endpoint", ep, sizeof(ep));
+      (void)nflow_json_get_string(obj.c_str(), "preview", prev, sizeof(prev));
+      keep = contains_ci_ascii(prov, needle_low) ||
+             contains_ci_ascii(model, needle_low) ||
+             contains_ci_ascii(ep, needle_low) ||
+             contains_ci_ascii(prev, needle_low);
+    }
+    if (keep) {
+      if (res.matched > 0U) out.push_back(',');
+      out += obj;
+      res.matched++;
+    }
+  }
+  out += "]}";
+  res.filtered_json = std::move(out);
+  return res;
+}
+
 }  // namespace nflow_studio_cli
 
 #endif

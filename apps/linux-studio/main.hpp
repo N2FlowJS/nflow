@@ -214,9 +214,37 @@ inline void refresh_providers(State &s) {
   gtk_widget_show_all(s.prov_cards);
 }
 
+inline void apply_trace_filter_view(State &s, bool update_status = false) {
+  if (s.raw_traces.empty()) {
+    set_text_view(s.trace_view, "No traces yet.");
+    if (s.trace_match_lbl) gtk_label_set_text(GTK_LABEL(s.trace_match_lbl), "0 / 0 traces");
+    return;
+  }
+  int fidx = s.trace_filter ? gtk_combo_box_get_active(GTK_COMBO_BOX(s.trace_filter)) : 0;
+  auto mode = static_cast<nflow_studio_cli::TraceFilterMode>(
+      (fidx >= 0 && fidx <= 3) ? fidx : 0);
+  const char *q = s.trace_query ? gtk_entry_get_text(GTK_ENTRY(s.trace_query)) : "";
+  auto res = nflow_studio_cli::filter_traces_json(s.raw_traces, mode, q);
+  if (res.matched == 0U && (mode != nflow_studio_cli::TraceFilterMode::ALL || (q && q[0] != '\0'))) {
+    set_text_view(s.trace_view, "No traces match the current filter.");
+  } else {
+    set_text_view(s.trace_view, pretty_json(res.filtered_json));
+  }
+  if (s.trace_match_lbl) {
+    std::string lbl = std::to_string(static_cast<unsigned long long>(res.matched)) + " / " +
+                      std::to_string(static_cast<unsigned long long>(res.total)) + " traces";
+    gtk_label_set_text(GTK_LABEL(s.trace_match_lbl), lbl.c_str());
+  }
+  if (update_status) {
+    s.set_status("Filtered gateway traces: " +
+                 std::to_string(static_cast<unsigned long long>(res.matched)) + " / " +
+                 std::to_string(static_cast<unsigned long long>(res.total)) + " matched.");
+  }
+}
+
 inline void refresh_traces(State &s) {
-  std::string body = s.http_call("GET", "/api/traces");
-  set_text_view(s.trace_view, body.empty() ? "No traces yet." : pretty_json(body));
+  s.raw_traces = s.http_call("GET", "/api/traces");
+  apply_trace_filter_view(s, false);
 }
 
 inline void refresh_prompts(State &s) {
@@ -538,6 +566,11 @@ inline void on_add_provider(GtkButton *, gpointer data) {
   gtk_entry_set_text(GTK_ENTRY(s->prov_key), "");
   refresh_providers(*s);
   s->set_status(std::string("Added provider: ") + n);
+}
+
+inline void on_filter_traces(GtkWidget *, gpointer data) {
+  State *s = static_cast<State *>(data);
+  if (s) apply_trace_filter_view(*s, true);
 }
 
 inline void on_search_traces_nbase(GtkButton *, gpointer data) {
@@ -1146,7 +1179,26 @@ inline int run_studio(int argc, char **argv) {
   gtk_box_pack_start(GTK_BOX(qrow), tr_save, FALSE, FALSE, 0);
   gtk_box_pack_start(GTK_BOX(qrow), tr_clr, FALSE, FALSE, 0);
   gtk_box_pack_start(GTK_BOX(t_tr), qrow, FALSE, FALSE, 0);
-  GtkWidget *tr_sw = make_readonly_text_view(360);
+  GtkWidget *frow = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+  GtkWidget *flbl = gtk_label_new("Trace Filter:");
+  ui::add_class(flbl, "nb-muted");
+  s.trace_filter = gtk_combo_box_text_new();
+  gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(s.trace_filter), "All Statuses");
+  gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(s.trace_filter), "Cached (HIT)");
+  gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(s.trace_filter), "Errors (4xx/5xx)");
+  gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(s.trace_filter), "2xx OK");
+  gtk_combo_box_set_active(GTK_COMBO_BOX(s.trace_filter), 0);
+  g_signal_connect(s.trace_filter, "changed", G_CALLBACK(on_filter_traces), &s);
+  GtkWidget *fbtn = gtk_button_new_with_label("Filter Local");
+  g_signal_connect(fbtn, "clicked", G_CALLBACK(on_filter_traces), &s);
+  s.trace_match_lbl = gtk_label_new("0 / 0 traces");
+  ui::add_class(s.trace_match_lbl, "nb-muted");
+  gtk_box_pack_start(GTK_BOX(frow), flbl, FALSE, FALSE, 0);
+  gtk_box_pack_start(GTK_BOX(frow), s.trace_filter, FALSE, FALSE, 0);
+  gtk_box_pack_start(GTK_BOX(frow), fbtn, FALSE, FALSE, 0);
+  gtk_box_pack_end(GTK_BOX(frow), s.trace_match_lbl, FALSE, FALSE, 0);
+  gtk_box_pack_start(GTK_BOX(t_tr), frow, FALSE, FALSE, 0);
+  GtkWidget *tr_sw = make_readonly_text_view(340);
   s.trace_view = gtk_bin_get_child(GTK_BIN(tr_sw));
   gtk_box_pack_start(GTK_BOX(t_tr), tr_sw, TRUE, TRUE, 0);
   gtk_notebook_append_page(GTK_NOTEBOOK(s.notebook), t_tr, gtk_label_new("Traces & nbase"));
