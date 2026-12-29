@@ -847,6 +847,43 @@ inline void draw_list_item(
 #endif
 }
 
+inline void draw_pagination(HDC hdc, const RECT &rc, const char *info_text, const Theme &t) {
+#ifdef NFLOW_HAS_NUI
+  nui::win32::Win32Theme nt;
+  nt.palette = t.nui_palette();
+  nt.dark = t.dark;
+  nt.font_ui = t.font_ui;
+  nt.font_bold = t.font_bold;
+  nt.font_mono = t.font_mono;
+  std::wstring winfo;
+  if (info_text && info_text[0] != '\0') {
+    int n = MultiByteToWideChar(CP_UTF8, 0, info_text, -1, nullptr, 0);
+    if (n > 1) {
+      winfo.resize(static_cast<size_t>(n - 1));
+      MultiByteToWideChar(CP_UTF8, 0, info_text, -1, &winfo[0], n);
+    }
+  }
+  nui::win32::draw_pagination(hdc, rc, winfo.empty() ? L"" : winfo.c_str(), nt);
+#else
+  HBRUSH br_fill = CreateSolidBrush(t.bg);
+  HBRUSH br_bd = CreateSolidBrush(t.border);
+  FillRect(hdc, &rc, br_fill);
+  FrameRect(hdc, &rc, br_bd);
+  DeleteObject(br_bd);
+  DeleteObject(br_fill);
+  if (info_text && info_text[0] != '\0' && (rc.right - rc.left) > 32) {
+    int old_bk = SetBkMode(hdc, TRANSPARENT);
+    HFONT font = t.font_mono ? t.font_mono : t.font_ui;
+    HGDIOBJ old_font = font ? SelectObject(hdc, font) : nullptr;
+    SetTextColor(hdc, t.muted);
+    RECT trc = {rc.left + 12, rc.top, rc.right - 12, rc.bottom};
+    DrawTextA(hdc, info_text, -1, &trc, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+    SetBkMode(hdc, old_bk);
+    if (old_font) SelectObject(hdc, old_font);
+  }
+#endif
+}
+
 inline void apply_dark_scrollbar(HWND ctrl, bool dark) {
   if (!ctrl) return;
   typedef HRESULT(WINAPI * SetWindowThemeFn)(HWND, LPCWSTR, LPCWSTR);

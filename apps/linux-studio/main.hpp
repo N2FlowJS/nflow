@@ -191,30 +191,56 @@ inline void refresh_providers(State &s) {
   gtk_widget_show_all(s.prov_cards);
 }
 
+inline void on_traces_prev(GtkButton *, gpointer data);
+inline void on_traces_next(GtkButton *, gpointer data);
+
 inline void apply_trace_filter_view(State &s, bool update_status = false) {
   if (s.raw_traces.empty()) {
     set_text_view(s.trace_view, "No traces yet.");
     if (s.trace_match_lbl) gtk_label_set_text(GTK_LABEL(s.trace_match_lbl), "0 / 0 traces");
+    if (s.trace_pg_slot) {
+      ui::set_pagination(
+          s.trace_pg_slot,
+          "Page 0 of 0  (0 traces)",
+          false,
+          false,
+          G_CALLBACK(on_traces_prev),
+          G_CALLBACK(on_traces_next),
+          &s);
+    }
     return;
   }
   int fidx = s.trace_filter ? gtk_combo_box_get_active(GTK_COMBO_BOX(s.trace_filter)) : 0;
   auto mode = nflow_studio_cli::parse_trace_filter_index(fidx);
   const char *q = s.trace_query ? gtk_entry_get_text(GTK_ENTRY(s.trace_query)) : "";
   auto res = nflow_studio_cli::filter_traces_json(s.raw_traces, mode, q);
+  auto pg = nflow_studio_cli::paginate_traces_json(res.filtered_json, s.trace_page, State::kTracePageSize);
+  s.trace_page = pg.page;
   if (res.matched == 0U && (mode != nflow_studio_cli::TraceFilterMode::ALL || (q && q[0] != '\0'))) {
     set_text_view(s.trace_view, "No traces match the current filter.");
   } else {
-    set_text_view(s.trace_view, pretty_json(res.filtered_json));
+    set_text_view(s.trace_view, pretty_json(pg.page_json));
   }
   if (s.trace_match_lbl) {
     std::string lbl = std::to_string(static_cast<unsigned long long>(res.matched)) + " / " +
                       std::to_string(static_cast<unsigned long long>(res.total)) + " traces";
     gtk_label_set_text(GTK_LABEL(s.trace_match_lbl), lbl.c_str());
   }
+  if (s.trace_pg_slot) {
+    ui::set_pagination(
+        s.trace_pg_slot,
+        pg.info.c_str(),
+        pg.can_prev,
+        pg.can_next,
+        G_CALLBACK(on_traces_prev),
+        G_CALLBACK(on_traces_next),
+        &s);
+  }
   if (update_status) {
     s.set_status("Filtered gateway traces: " +
                  std::to_string(static_cast<unsigned long long>(res.matched)) + " / " +
-                 std::to_string(static_cast<unsigned long long>(res.total)) + " matched.");
+                 std::to_string(static_cast<unsigned long long>(res.total)) + " matched  |  " +
+                 pg.info);
   }
 }
 
@@ -540,7 +566,23 @@ inline void on_add_provider(GtkButton *, gpointer data) {
 
 inline void on_filter_traces(GtkWidget *, gpointer data) {
   State *s = static_cast<State *>(data);
-  if (s) apply_trace_filter_view(*s, true);
+  if (!s) return;
+  s->trace_page = 0U;
+  apply_trace_filter_view(*s, true);
+}
+
+inline void on_traces_prev(GtkButton *, gpointer data) {
+  State *s = static_cast<State *>(data);
+  if (!s) return;
+  if (s->trace_page > 0U) s->trace_page--;
+  apply_trace_filter_view(*s, true);
+}
+
+inline void on_traces_next(GtkButton *, gpointer data) {
+  State *s = static_cast<State *>(data);
+  if (!s) return;
+  s->trace_page++;
+  apply_trace_filter_view(*s, true);
 }
 
 inline void on_search_traces_nbase(GtkButton *, gpointer data) {
@@ -705,6 +747,7 @@ inline void on_clear_traces(GtkButton *, gpointer data) {
     s->set_status("Clear traces failed (HTTP " + std::to_string(code) + ").");
     return;
   }
+  s->trace_page = 0U;
   refresh_traces(*s);
   s->set_status("Cleared gateway traces.");
 }
@@ -1211,6 +1254,16 @@ inline int run_studio(int argc, char **argv) {
   GtkWidget *tr_sw = make_readonly_text_view(340);
   s.trace_view = gtk_bin_get_child(GTK_BIN(tr_sw));
   gtk_box_pack_start(GTK_BOX(t_tr), tr_sw, TRUE, TRUE, 0);
+  s.trace_pg_slot = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
+  ui::set_pagination(
+      s.trace_pg_slot,
+      "Page 0 of 0  (0 traces)",
+      false,
+      false,
+      G_CALLBACK(on_traces_prev),
+      G_CALLBACK(on_traces_next),
+      &s);
+  gtk_box_pack_start(GTK_BOX(t_tr), s.trace_pg_slot, FALSE, FALSE, 0);
   gtk_notebook_append_page(GTK_NOTEBOOK(s.notebook), t_tr,
                            gtk_label_new(nflow_studio_cli::studio_tab_meta(2).gtk_label));
 

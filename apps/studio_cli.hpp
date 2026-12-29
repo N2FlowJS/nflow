@@ -16,6 +16,8 @@
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <utility>
+#include <vector>
 #include <sys/stat.h>
 
 #include "nflow.h"
@@ -972,6 +974,82 @@ inline bool contains_ci_ascii(const char *haystack, const std::string &needle_lo
   return hlow.find(needle_low) != std::string::npos;
 }
 
+namespace detail {
+inline size_t find_traces_array_start(const std::string &raw_json) {
+  size_t pos = 0U;
+  const size_t n = raw_json.size();
+  while (pos < n && std::isspace(static_cast<unsigned char>(raw_json[pos]))) pos++;
+  if (pos >= n) return std::string::npos;
+  if (raw_json[pos] == '[') return pos;
+  if (raw_json[pos] == '{') {
+    size_t p = pos + 1U;
+    bool in_str = false;
+    int depth = 1;
+    while (p < n && depth > 0) {
+      char ch = raw_json[p];
+      if (ch == '\\' && in_str && p + 1U < n) {
+        p += 2U;
+        continue;
+      }
+      if (ch == '"') {
+        if (!in_str && depth == 1 && (p + 8U) < n &&
+            std::memcmp(raw_json.data() + p, "\"traces\"", 8U) == 0) {
+          size_t q = p + 8U;
+          while (q < n && std::isspace(static_cast<unsigned char>(raw_json[q]))) q++;
+          if (q < n && raw_json[q] == ':') {
+            q++;
+            while (q < n && std::isspace(static_cast<unsigned char>(raw_json[q]))) q++;
+            if (q < n && raw_json[q] == '[') return q;
+          }
+        }
+        in_str = !in_str;
+      } else if (!in_str) {
+        if (ch == '{' || ch == '[') depth++;
+        else if (ch == '}' || ch == ']') depth--;
+      }
+      p++;
+    }
+  }
+  return std::string::npos;
+}
+
+inline bool next_json_object_span(
+    const std::string &json,
+    size_t &p,
+    size_t &out_start,
+    size_t &out_end) {
+  const size_t n = json.size();
+  while (p < n && (std::isspace(static_cast<unsigned char>(json[p])) || json[p] == ',')) p++;
+  if (p >= n || json[p] == ']' || json[p] != '{') return false;
+  out_start = p;
+  int depth = 0;
+  bool in_str = false;
+  while (p < n) {
+    char ch = json[p];
+    if (ch == '\\' && in_str && p + 1U < n) {
+      p += 2U;
+      continue;
+    }
+    if (ch == '"') {
+      in_str = !in_str;
+    } else if (!in_str) {
+      if (ch == '{') depth++;
+      else if (ch == '}') {
+        depth--;
+        p++;
+        if (depth == 0) {
+          out_end = p;
+          return true;
+        }
+        continue;
+      }
+    }
+    p++;
+  }
+  return false;
+}
+}  // namespace detail
+
 inline TraceFilterResult filter_traces_json(
     const std::string &raw_json,
     TraceFilterMode mode,
@@ -991,79 +1069,15 @@ inline TraceFilterResult filter_traces_json(
     }
   }
 
-  size_t arr_start = std::string::npos;
-  size_t pos = 0U;
-  const size_t n = raw_json.size();
-  while (pos < n && std::isspace(static_cast<unsigned char>(raw_json[pos]))) pos++;
-  if (pos >= n) return res;
-  if (raw_json[pos] == '[') {
-    arr_start = pos;
-  } else if (raw_json[pos] == '{') {
-    size_t p = pos + 1U;
-    bool in_str = false;
-    int depth = 1;
-    while (p < n && depth > 0) {
-      char ch = raw_json[p];
-      if (ch == '\\' && in_str && p + 1U < n) {
-        p += 2U;
-        continue;
-      }
-      if (ch == '"') {
-        if (!in_str && depth == 1 && (p + 8U) < n &&
-            std::memcmp(raw_json.data() + p, "\"traces\"", 8U) == 0) {
-          size_t q = p + 8U;
-          while (q < n && std::isspace(static_cast<unsigned char>(raw_json[q]))) q++;
-          if (q < n && raw_json[q] == ':') {
-            q++;
-            while (q < n && std::isspace(static_cast<unsigned char>(raw_json[q]))) q++;
-            if (q < n && raw_json[q] == '[') {
-              arr_start = q;
-              break;
-            }
-          }
-        }
-        in_str = !in_str;
-      } else if (!in_str) {
-        if (ch == '{' || ch == '[') depth++;
-        else if (ch == '}' || ch == ']') depth--;
-      }
-      p++;
-    }
-  }
+  const size_t arr_start = detail::find_traces_array_start(raw_json);
   if (arr_start == std::string::npos) return res;
 
   std::string out = "{\"traces\":[";
   size_t p = arr_start + 1U;
-  while (p < n) {
-    while (p < n && (std::isspace(static_cast<unsigned char>(raw_json[p])) || raw_json[p] == ',')) p++;
-    if (p >= n || raw_json[p] == ']') break;
-    if (raw_json[p] != '{') break;
-    size_t obj_start = p;
-    int depth = 0;
-    bool in_str = false;
-    while (p < n) {
-      char ch = raw_json[p];
-      if (ch == '\\' && in_str && p + 1U < n) {
-        p += 2U;
-        continue;
-      }
-      if (ch == '"') {
-        in_str = !in_str;
-      } else if (!in_str) {
-        if (ch == '{') depth++;
-        else if (ch == '}') {
-          depth--;
-          p++;
-          if (depth == 0) break;
-          continue;
-        }
-      }
-      p++;
-    }
-    if (depth != 0 || in_str) break;
-
+  size_t obj_start = 0U, obj_end = 0U;
+  while (detail::next_json_object_span(raw_json, p, obj_start, obj_end)) {
     res.total++;
-    std::string obj = raw_json.substr(obj_start, p - obj_start);
+    std::string obj = raw_json.substr(obj_start, obj_end - obj_start);
     bool keep = true;
     if (mode != TraceFilterMode::ALL) {
       int64_t status = 0;
@@ -1626,6 +1640,66 @@ inline ProviderListItemCopy format_provider_list_item(
   out.badge = circuit_open ? "CIRCUIT OPEN" : "CLOSED";
   out.tone = circuit_open ? "err" : "ok";
   return out;
+}
+
+struct TracePageResult {
+  std::string page_json;
+  std::string info;
+  size_t page = 0U;
+  size_t page_size = 10U;
+  size_t total_items = 0U;
+  size_t total_pages = 1U;
+  size_t shown_from = 0U;
+  size_t shown_to = 0U;
+  bool can_prev = false;
+  bool can_next = false;
+};
+
+inline TracePageResult paginate_traces_json(
+    const std::string &filtered_json,
+    size_t page,
+    size_t page_size = 10U) {
+  TracePageResult pg;
+  pg.page_size = (page_size == 0U) ? 10U : page_size;
+  pg.page_json = "{\"traces\":[]}";
+  pg.info = "Page 0 of 0  (0 traces)";
+
+  const size_t arr_start = detail::find_traces_array_start(filtered_json);
+  if (arr_start == std::string::npos) return pg;
+
+  std::vector<std::pair<size_t, size_t>> spans;
+  size_t p = arr_start + 1U;
+  size_t s = 0U, e = 0U;
+  while (detail::next_json_object_span(filtered_json, p, s, e)) {
+    spans.emplace_back(s, e);
+  }
+  pg.total_items = spans.size();
+  if (pg.total_items == 0U) return pg;
+
+  pg.total_pages = (pg.total_items + pg.page_size - 1U) / pg.page_size;
+  pg.page = (page >= pg.total_pages) ? (pg.total_pages - 1U) : page;
+  const size_t start_idx = pg.page * pg.page_size;
+  const size_t end_idx = (start_idx + pg.page_size < pg.total_items)
+                             ? (start_idx + pg.page_size)
+                             : pg.total_items;
+  pg.shown_from = start_idx + 1U;
+  pg.shown_to = end_idx;
+  pg.can_prev = (pg.page > 0U);
+  pg.can_next = (pg.page + 1U < pg.total_pages);
+
+  std::string out = "{\"traces\":[";
+  for (size_t i = start_idx; i < end_idx; ++i) {
+    if (i > start_idx) out.push_back(',');
+    out.append(filtered_json, spans[i].first, spans[i].second - spans[i].first);
+  }
+  out += "]}";
+  pg.page_json = std::move(out);
+  pg.info = "Page " + std::to_string(static_cast<unsigned long long>(pg.page + 1U)) +
+            " of " + std::to_string(static_cast<unsigned long long>(pg.total_pages)) +
+            "  (" + std::to_string(static_cast<unsigned long long>(pg.shown_from)) + "-" +
+            std::to_string(static_cast<unsigned long long>(pg.shown_to)) + " of " +
+            std::to_string(static_cast<unsigned long long>(pg.total_items)) + ")";
+  return pg;
 }
 
 }  // namespace nflow_studio_cli

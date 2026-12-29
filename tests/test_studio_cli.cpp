@@ -578,6 +578,51 @@ static void test_format_provider_list_item() {
   CHECK(std::strcmp(err_item.tone, "err") == 0);
 }
 
+static void test_paginate_traces_json() {
+  const auto empty = nflow_studio_cli::paginate_traces_json("{\"traces\":[]}", 2U, 10U);
+  CHECK(empty.total_items == 0U);
+  CHECK(empty.page == 0U);
+  CHECK(!empty.can_prev && !empty.can_next);
+  CHECK(empty.info == "Page 0 of 0  (0 traces)");
+  CHECK(empty.page_json == "{\"traces\":[]}");
+
+  std::string raw = "{\"traces\":[";
+  for (int i = 1; i <= 25; ++i) {
+    if (i > 1) raw.push_back(',');
+    raw += "{\"id\":" + std::to_string(i) + ",\"model\":\"m\"}";
+  }
+  raw += "]}";
+
+  const auto p0 = nflow_studio_cli::paginate_traces_json(raw, 0U, 10U);
+  CHECK(p0.total_items == 25U);
+  CHECK(p0.total_pages == 3U);
+  CHECK(p0.page == 0U);
+  CHECK(p0.shown_from == 1U);
+  CHECK(p0.shown_to == 10U);
+  CHECK(!p0.can_prev && p0.can_next);
+  CHECK(p0.info == "Page 1 of 3  (1-10 of 25)");
+  CHECK(p0.page_json.find("\"id\":1,") != std::string::npos);
+  CHECK(p0.page_json.find("\"id\":11,") == std::string::npos);
+
+  const auto p1 = nflow_studio_cli::paginate_traces_json(raw, 1U, 10U);
+  CHECK(p1.page == 1U);
+  CHECK(p1.shown_from == 11U);
+  CHECK(p1.shown_to == 20U);
+  CHECK(p1.can_prev && p1.can_next);
+  CHECK(p1.info == "Page 2 of 3  (11-20 of 25)");
+  CHECK(p1.page_json.find("\"id\":11,") != std::string::npos);
+  CHECK(p1.page_json.find("\"id\":20,") != std::string::npos);
+
+  const auto p_clamped = nflow_studio_cli::paginate_traces_json(raw, 99U, 0U);
+  CHECK(p_clamped.page_size == 10U);
+  CHECK(p_clamped.page == 2U);
+  CHECK(p_clamped.shown_from == 21U);
+  CHECK(p_clamped.shown_to == 25U);
+  CHECK(p_clamped.can_prev && !p_clamped.can_next);
+  CHECK(p_clamped.info == "Page 3 of 3  (21-25 of 25)");
+  CHECK(p_clamped.page_json.find("\"id\":25,") != std::string::npos);
+}
+
 int main() {
   test_parse_studio_args();
   test_build_config_patch_json();
@@ -590,6 +635,7 @@ int main() {
   test_tab_detail_output_meta();
   test_studio_section_copy();
   test_format_provider_list_item();
+  test_paginate_traces_json();
   if (g_failures > 0) {
     std::fprintf(stderr, "test_studio_cli: %d failure(s)\n", g_failures);
     return 1;

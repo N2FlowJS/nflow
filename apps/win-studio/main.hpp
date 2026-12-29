@@ -92,6 +92,8 @@ enum {
   ID_COMBO_TRACE_FILTER = 148,
   ID_BTN_FILTER_TRACES = 149,
   ID_BTN_TEST_CHAT = 150,
+  ID_BTN_TRACE_PREV = 151,
+  ID_BTN_TRACE_NEXT = 152,
   ID_TIMER_STATS = 301
 };
 
@@ -168,6 +170,13 @@ struct State {
   HWND btn_save_traces = nullptr;
   HWND btn_nbase_status = nullptr;
   HWND btn_clear_traces = nullptr;
+  HWND btn_trace_prev = nullptr;
+  HWND btn_trace_next = nullptr;
+  size_t trace_page = 0U;
+  std::string trace_page_info = "Page 0 of 0  (0 traces)";
+  bool trace_can_prev = false;
+  bool trace_can_next = false;
+  static constexpr size_t kTracePageSize = 10U;
   HWND btn_upd_check = nullptr;
   HWND edit_upd_tag = nullptr;
   HWND lbl_upd_status = nullptr;
@@ -384,10 +393,17 @@ struct State {
         current_items.push_back(std::move(item));
       }
     } else if (active_tab == 2) {
-      int idx = 1;
       auto fmode = nflow_studio_cli::parse_trace_filter_index(trace_filter_idx);
       auto fres = nflow_studio_cli::filter_traces_json(raw_traces, fmode, trace_text_filter.c_str());
-      for (const auto &obj : split_json_objects(fres.filtered_json)) {
+      auto pg = nflow_studio_cli::paginate_traces_json(fres.filtered_json, trace_page, kTracePageSize);
+      trace_page = pg.page;
+      trace_page_info = pg.info;
+      trace_can_prev = pg.can_prev;
+      trace_can_next = pg.can_next;
+      if (btn_trace_prev) EnableWindow(btn_trace_prev, trace_can_prev ? TRUE : FALSE);
+      if (btn_trace_next) EnableWindow(btn_trace_next, trace_can_next ? TRUE : FALSE);
+      int idx = static_cast<int>(pg.shown_from > 0U ? pg.shown_from : 1U);
+      for (const auto &obj : split_json_objects(pg.page_json)) {
         std::string model = extract_str(obj, "model");
         if (model.empty()) model = "trace";
         std::string status = extract_num_str(obj, "status");
@@ -788,7 +804,8 @@ inline void layout_controls(HWND hwnd, int w, int h) {
     const int detail_x = 22 + list_w + 14;
     const int detail_w = cw - list_w - 14;
     const bool has_action = (s->active_tab == 1 || s->active_tab == 2 || s->active_tab == 3);
-    const int list_h = (card_h - 28) - (has_action ? 36 : 0);
+    const int pg_reserve = is_trace ? 34 : 0;
+    const int list_h = (card_h - 28) - (has_action ? 36 : 0) - pg_reserve;
     if (s->list_items) {
       ShowWindow(s->list_items, s->current_items.empty() ? SW_HIDE : SW_SHOW);
       MoveWindow(s->list_items, 36, card_y + 14, list_w - 28 > 80 ? list_w - 28 : 80, list_h > 60 ? list_h : 60, TRUE);
@@ -841,6 +858,19 @@ inline void layout_controls(HWND hwnd, int w, int h) {
       ShowWindow(s->btn_clear_traces, is_trace ? SW_SHOW : SW_HIDE);
       MoveWindow(s->btn_clear_traces, bx, by, (36 + btn_total) - bx, 28, TRUE);
     }
+    if (s->btn_trace_prev && s->btn_trace_next) {
+      const int btn_total = list_w - 28 > 160 ? list_w - 28 : 160;
+      const int pg_y = card_y + card_h - 76;
+      const int pg_bw = 64;
+      const int next_x = 36 + btn_total - pg_bw;
+      const int prev_x = next_x - 6 - pg_bw;
+      ShowWindow(s->btn_trace_prev, is_trace ? SW_SHOW : SW_HIDE);
+      MoveWindow(s->btn_trace_prev, prev_x, pg_y, pg_bw, 28, TRUE);
+      EnableWindow(s->btn_trace_prev, s->trace_can_prev ? TRUE : FALSE);
+      ShowWindow(s->btn_trace_next, is_trace ? SW_SHOW : SW_HIDE);
+      MoveWindow(s->btn_trace_next, next_x, pg_y, pg_bw, 28, TRUE);
+      EnableWindow(s->btn_trace_next, s->trace_can_next ? TRUE : FALSE);
+    }
     if (s->btn_del_prompt) {
       const int btn_total = list_w - 28 > 100 ? list_w - 28 : 100;
       const int half_w = (btn_total - 8) / 2;
@@ -864,6 +894,8 @@ inline void layout_controls(HWND hwnd, int w, int h) {
     if (s->btn_save_traces) ShowWindow(s->btn_save_traces, SW_HIDE);
     if (s->btn_nbase_status) ShowWindow(s->btn_nbase_status, SW_HIDE);
     if (s->btn_clear_traces) ShowWindow(s->btn_clear_traces, SW_HIDE);
+    if (s->btn_trace_prev) ShowWindow(s->btn_trace_prev, SW_HIDE);
+    if (s->btn_trace_next) ShowWindow(s->btn_trace_next, SW_HIDE);
     if (s->btn_del_prompt) ShowWindow(s->btn_del_prompt, SW_HIDE);
     if (s->btn_batch_eval) ShowWindow(s->btn_batch_eval, SW_HIDE);
     const int edit_top = is_ov ? (card_y + 68) : (is_cfg ? (card_y + 92) : (card_y + 14));
@@ -979,17 +1011,25 @@ inline void paint_main(HWND hwnd) {
       ui::draw_toolbar(hdc, 22, 178, cw, 46, s.theme);
       ui::draw_toolbar(hdc, 22, 232, cw, 46, s.theme);
     }
-    const int list_w = (s.active_tab == 1) ? ((cw * 54) / 100) : ((cw * 40) / 100);
+    const int list_w = (s.active_tab == 1)
+                           ? ((cw * 54) / 100)
+                           : ((s.active_tab == 2) ? ((cw * 50) / 100) : ((cw * 40) / 100));
     const int detail_x = 22 + list_w + 14;
     const int detail_w = cw - list_w - 14;
-    ui::draw_card(hdc, 22, list_y, list_w, (cli.bottom - 40) - list_y, s.theme);
-    ui::draw_card(hdc, detail_x, list_y, detail_w, (cli.bottom - 40) - list_y, s.theme);
+    const int card_h = (cli.bottom - 40) - list_y;
+    ui::draw_card(hdc, 22, list_y, list_w, card_h, s.theme);
+    ui::draw_card(hdc, detail_x, list_y, detail_w, card_h, s.theme);
+    if (s.active_tab == 2) {
+      const int btn_total = (list_w - 28 > 160) ? (list_w - 28) : 160;
+      const int pg_y = list_y + card_h - 76;
+      const int info_w = (btn_total - 140 > 60) ? (btn_total - 140) : 60;
+      RECT pg_rc = {36, pg_y, 36 + info_w, pg_y + 28};
+      ui::draw_pagination(hdc, pg_rc, s.trace_page_info.c_str(), s.theme);
+    }
     if (s.current_items.empty()) {
-      const int eff_list_w = (s.active_tab == 1)
-                                 ? ((cw * 54) / 100)
-                                 : ((s.active_tab == 2) ? ((cw * 50) / 100) : ((cw * 40) / 100));
-      const int box_w = (eff_list_w - 28 > 80) ? (eff_list_w - 28) : 80;
-      const int box_h = ((cli.bottom - 40) - list_y - 64 > 60) ? ((cli.bottom - 40) - list_y - 64) : 60;
+      const int box_w = (list_w - 28 > 80) ? (list_w - 28) : 80;
+      const int pg_reserve = (s.active_tab == 2) ? 34 : 0;
+      const int box_h = (card_h - 64 - pg_reserve > 60) ? (card_h - 64 - pg_reserve) : 60;
       RECT erc = {36, list_y + 14, 36 + box_w, list_y + 14 + box_h};
       const auto ec = nflow_studio_cli::tab_empty_state_copy(s.active_tab, s.online);
       ui::draw_empty_state(hdc, erc, ec.title, ec.description, s.theme);
@@ -1170,6 +1210,8 @@ inline LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
       s->btn_nbase_status = ui::make_button(hwnd, hinst, ID_BTN_NBASE_STATUS, "nbase Status", 0, 0, 100, 28,
                                             s->theme.font_ui, BS_OWNERDRAW);
       s->btn_clear_traces = ui::make_button(hwnd, hinst, ID_BTN_CLEAR_TRACES, "Clear Traces", 0, 0, 100, 28, s->theme.font_ui, BS_OWNERDRAW);
+      s->btn_trace_prev = ui::make_button(hwnd, hinst, ID_BTN_TRACE_PREV, "< Prev", 0, 0, 64, 28, s->theme.font_ui, BS_OWNERDRAW);
+      s->btn_trace_next = ui::make_button(hwnd, hinst, ID_BTN_TRACE_NEXT, "Next >", 0, 0, 64, 28, s->theme.font_ui, BS_OWNERDRAW);
 
       s->edit_prov_name = CreateWindowExW(0, L"EDIT", L"",
                                           WS_CHILD | ES_AUTOHSCROLL, 0, 0, 104, 24,
@@ -1578,6 +1620,7 @@ inline LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
           GetWindowTextA(g_state->edit_trace_query, qbuf, static_cast<int>(sizeof(qbuf) - 1));
         }
         g_state->trace_text_filter = qbuf;
+        g_state->trace_page = 0U;
         g_state->populate_list();
         auto fmode = nflow_studio_cli::parse_trace_filter_index(g_state->trace_filter_idx);
         auto fres = nflow_studio_cli::filter_traces_json(g_state->raw_traces, fmode, g_state->trace_text_filter.c_str());
@@ -1588,7 +1631,22 @@ inline LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         }
         g_state->status_msg = "Filtered traces: " +
                               std::to_string(static_cast<unsigned long long>(fres.matched)) + " / " +
-                              std::to_string(static_cast<unsigned long long>(fres.total)) + " matched.";
+                              std::to_string(static_cast<unsigned long long>(fres.total)) + " matched  |  " +
+                              g_state->trace_page_info;
+        InvalidateRect(hwnd, nullptr, FALSE);
+      } else if (id == ID_BTN_TRACE_PREV || id == ID_BTN_TRACE_NEXT) {
+        if (id == ID_BTN_TRACE_PREV && g_state->trace_page > 0U) {
+          g_state->trace_page--;
+        } else if (id == ID_BTN_TRACE_NEXT && g_state->trace_can_next) {
+          g_state->trace_page++;
+        }
+        g_state->populate_list();
+        if (!g_state->current_items.empty()) {
+          g_state->set_detail_text(g_state->current_items[0].detail);
+        } else {
+          g_state->set_detail_text("No traces match the current filter.");
+        }
+        g_state->status_msg = "Traces: " + g_state->trace_page_info;
         InvalidateRect(hwnd, nullptr, FALSE);
       } else if (id == ID_BTN_SEARCH_TRACES) {
         char qbuf[260] = {0};
@@ -1757,6 +1815,7 @@ inline LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         int code_http = res.status_code;
         nflow_http_response_free(&res);
         if (st == NFLOW_OK && code_http == 200) {
+          g_state->trace_page = 0U;
           g_state->status_msg = "Cleared gateway traces.";
           g_state->refresh();
         } else if (st == NFLOW_OK && code_http == 401) {

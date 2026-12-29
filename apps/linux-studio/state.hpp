@@ -63,8 +63,11 @@ struct State {
   GtkWidget *trace_query = nullptr;
   GtkWidget *trace_filter = nullptr;
   GtkWidget *trace_match_lbl = nullptr;
+  GtkWidget *trace_pg_slot = nullptr;
   GtkWidget *trace_view = nullptr;
   std::string raw_traces;
+  size_t trace_page = 0U;
+  static constexpr size_t kTracePageSize = 10U;
 
   /* Prompts & Evals widgets */
   GtkWidget *prompt_name = nullptr;
