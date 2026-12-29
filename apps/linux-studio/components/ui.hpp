@@ -390,6 +390,16 @@ inline GtkWidget *make_select(
 #endif
 }
 
+inline GtkWidget *make_checkbox(const char *label, bool checked = false) {
+#ifdef NFLOW_HAS_NUI
+  return nui::gtk3::make_checkbox(label, checked);
+#else
+  GtkWidget *chk = gtk_check_button_new_with_label(label ? label : "");
+  gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(chk), checked ? TRUE : FALSE);
+  return chk;
+#endif
+}
+
 inline GtkWidget *make_progress_bar(
     const char *label,
     double percent,

@@ -1153,7 +1153,8 @@ inline int run_studio(int argc, char **argv) {
   GtkWidget *clr_btn = ui::make_button("Clear Exact Cache", false);
   g_signal_connect(clr_btn, "clicked", G_CALLBACK(on_clear_cache), &s);
   gtk_box_pack_start(GTK_BOX(t_ov), clr_btn, FALSE, FALSE, 0);
-  gtk_notebook_append_page(GTK_NOTEBOOK(s.notebook), t_ov, gtk_label_new("Overview"));
+  gtk_notebook_append_page(GTK_NOTEBOOK(s.notebook), t_ov,
+                           gtk_label_new(nflow_studio_cli::studio_tab_meta(0).gtk_label));
 
   /* Tab 2: Providers */
   GtkWidget *t_pv = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
@@ -1195,7 +1196,8 @@ inline int run_studio(int argc, char **argv) {
   gtk_box_pack_start(GTK_BOX(add_row), s.prov_key, FALSE, FALSE, 0);
   gtk_box_pack_start(GTK_BOX(add_row), add_btn, FALSE, FALSE, 0);
   gtk_box_pack_start(GTK_BOX(t_pv), add_row, FALSE, FALSE, 0);
-  gtk_notebook_append_page(GTK_NOTEBOOK(s.notebook), t_pv, gtk_label_new("Providers"));
+  gtk_notebook_append_page(GTK_NOTEBOOK(s.notebook), t_pv,
+                           gtk_label_new(nflow_studio_cli::studio_tab_meta(1).gtk_label));
 
   /* Tab 3: Traces & nbase */
   GtkWidget *t_tr = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
@@ -1241,7 +1243,8 @@ inline int run_studio(int argc, char **argv) {
   GtkWidget *tr_sw = make_readonly_text_view(340);
   s.trace_view = gtk_bin_get_child(GTK_BIN(tr_sw));
   gtk_box_pack_start(GTK_BOX(t_tr), tr_sw, TRUE, TRUE, 0);
-  gtk_notebook_append_page(GTK_NOTEBOOK(s.notebook), t_tr, gtk_label_new("Traces & nbase"));
+  gtk_notebook_append_page(GTK_NOTEBOOK(s.notebook), t_tr,
+                           gtk_label_new(nflow_studio_cli::studio_tab_meta(2).gtk_label));
 
   /* Tab 4: Prompts & Evals */
   GtkWidget *t_pe = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
@@ -1286,16 +1289,15 @@ inline int run_studio(int argc, char **argv) {
   GtkWidget *ev_sw = make_readonly_text_view(140);
   s.eval_out = gtk_bin_get_child(GTK_BIN(ev_sw));
   gtk_box_pack_start(GTK_BOX(t_pe), ev_sw, TRUE, TRUE, 0);
-  gtk_notebook_append_page(GTK_NOTEBOOK(s.notebook), t_pe, gtk_label_new("Prompts & Evals"));
+  gtk_notebook_append_page(GTK_NOTEBOOK(s.notebook), t_pe,
+                           gtk_label_new(nflow_studio_cli::studio_tab_meta(3).gtk_label));
 
   /* Tab 5: Configuration */
   GtkWidget *t_cf = gtk_box_new(GTK_ORIENTATION_VERTICAL, 10);
   gtk_container_set_border_width(GTK_CONTAINER(t_cf), 14);
   s.cfg_url = ui::make_input(nullptr, s.url.c_str(), true);
-  s.cfg_exact = gtk_check_button_new_with_label("Enable Exact In-Memory Cache");
-  gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(s.cfg_exact), TRUE);
-  s.cfg_semantic = gtk_check_button_new_with_label("Enable Semantic Cache (nbase)");
-  gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(s.cfg_semantic), TRUE);
+  s.cfg_exact = ui::make_checkbox("Enable Exact In-Memory Cache", true);
+  s.cfg_semantic = ui::make_checkbox("Enable Semantic Cache (nbase)", true);
   s.cfg_thresh = gtk_scale_new_with_range(GTK_ORIENTATION_HORIZONTAL, 0.5, 0.99, 0.01);
   gtk_range_set_value(GTK_RANGE(s.cfg_thresh), 0.92);
   s.cfg_rate_limit = ui::make_input(nullptr, "0", true);
@@ -1337,7 +1339,8 @@ inline int run_studio(int argc, char **argv) {
   gtk_box_pack_start(GTK_BOX(t_cf), cf_grid, FALSE, FALSE, 0);
   gtk_box_pack_start(GTK_BOX(t_cf), cf_btns, FALSE, FALSE, 0);
   gtk_box_pack_start(GTK_BOX(t_cf), mcp_block, FALSE, FALSE, 4);
-  gtk_notebook_append_page(GTK_NOTEBOOK(s.notebook), t_cf, gtk_label_new("Configuration"));
+  gtk_notebook_append_page(GTK_NOTEBOOK(s.notebook), t_cf,
+                           gtk_label_new(nflow_studio_cli::studio_tab_meta(4).gtk_label));
 
   /* Footer status toast (matches nbase & nhub Studio) */
   GtkWidget *ftr = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);

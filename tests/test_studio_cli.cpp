@@ -505,6 +505,30 @@ static void test_status_and_badge_tone_helpers() {
   CHECK(al_cap.tone == "err" && al_cap.title == "Daily Budget Cap Reached");
 }
 
+static void test_studio_tab_meta() {
+  CHECK(nflow_studio_cli::studio_tab_count() == 5U);
+  const auto &t0 = nflow_studio_cli::studio_tab_meta(0);
+  CHECK(std::strcmp(t0.id, "overview") == 0);
+  CHECK(std::strcmp(t0.short_label, "Overview") == 0);
+  CHECK(std::strcmp(t0.gtk_label, "Overview") == 0);
+  CHECK(std::strcmp(t0.title, "Gateway Overview & Administration") == 0);
+  CHECK(t0.subtitle && t0.subtitle[0] != '\0');
+
+  const auto &t2 = nflow_studio_cli::studio_tab_meta(2);
+  CHECK(std::strcmp(t2.id, "traces") == 0);
+  CHECK(std::strcmp(t2.short_label, "Traces") == 0);
+  CHECK(std::strcmp(t2.gtk_label, "Traces & nbase") == 0);
+
+  const auto &t4 = nflow_studio_cli::studio_tab_meta(4);
+  CHECK(std::strcmp(t4.id, "config") == 0);
+  CHECK(std::strcmp(t4.short_label, "Config") == 0);
+  CHECK(std::strcmp(t4.gtk_label, "Configuration") == 0);
+
+  /* Out-of-range indices clamp cleanly to Overview */
+  CHECK(std::strcmp(nflow_studio_cli::studio_tab_meta(-1).id, "overview") == 0);
+  CHECK(std::strcmp(nflow_studio_cli::studio_tab_meta(99).id, "overview") == 0);
+}
+
 int main() {
   test_parse_studio_args();
   test_build_config_patch_json();
@@ -512,6 +536,7 @@ int main() {
   test_prompt_and_eval_builders();
   test_provider_and_path_builders();
   test_status_and_badge_tone_helpers();
+  test_studio_tab_meta();
   if (g_failures > 0) {
     std::fprintf(stderr, "test_studio_cli: %d failure(s)\n", g_failures);
     return 1;

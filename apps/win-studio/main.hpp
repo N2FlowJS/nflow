@@ -930,26 +930,13 @@ inline void paint_main(HWND hwnd) {
         s.theme);
   }
 
-  const char *titles[5] = {
-      "Gateway Overview & Administration",
-      "Providers & Circuit Breakers",
-      "Traces & Observability",
-      "Prompts & Evaluations",
-      "Configuration & MCP Agent"
-  };
-  const char *subs[5] = {
-      "Live metrics, semantic cache status, readiness checks, and GitHub Release updates.",
-      "Select a provider from the list to inspect endpoint details and circuit-breaker state.",
-      "Select a trace from the list to inspect latency, status, tokens, and model details.",
-      "Select a versioned prompt template to inspect its system prompt and metadata.",
-      "Manage nflowd endpoint URL and copy VS Code / GitHub Copilot .mcp.json configuration."
-  };
+  const auto &tab_meta = nflow_studio_cli::studio_tab_meta(s.active_tab);
   SelectObject(hdc, s.theme.font_title);
   SetTextColor(hdc, s.theme.navy_text);
-  TextOutA(hdc, 22, 126, titles[s.active_tab], static_cast<int>(std::strlen(titles[s.active_tab])));
+  TextOutA(hdc, 22, 126, tab_meta.title, static_cast<int>(std::strlen(tab_meta.title)));
   SelectObject(hdc, s.theme.font_ui);
   SetTextColor(hdc, s.theme.muted);
-  TextOutA(hdc, 22, 150, subs[s.active_tab], static_cast<int>(std::strlen(subs[s.active_tab])));
+  TextOutA(hdc, 22, 150, tab_meta.subtitle, static_cast<int>(std::strlen(tab_meta.subtitle)));
 
   const int cw = cli.right - 44;
   if (s.active_tab == 0) {
@@ -1089,9 +1076,10 @@ inline LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
       s->btn_open_web = ui::make_button(hwnd, hinst, ID_BTN_OPEN_WEB, "Open Web UI", 0, 0, 104, 30, s->theme.font_bold, WS_VISIBLE | BS_OWNERDRAW);
       s->btn_theme = ui::make_button(hwnd, hinst, ID_BTN_THEME, s->dark ? "Light" : "Dark", 0, 0, 64, 30, s->theme.font_ui, WS_VISIBLE | BS_OWNERDRAW);
 
-      const char *tab_labels[5] = {"Overview", "Providers", "Traces", "Prompts", "Config"};
-      for (int i = 0; i < 5; i++) {
-        s->tab_btns[i] = ui::make_button(hwnd, hinst, ID_TAB_0 + i, tab_labels[i], 0, 0, 110, 30,
+      for (int i = 0; i < static_cast<int>(nflow_studio_cli::studio_tab_count()); i++) {
+        s->tab_btns[i] = ui::make_button(hwnd, hinst, ID_TAB_0 + i,
+                                         nflow_studio_cli::studio_tab_meta(i).short_label,
+                                         0, 0, 110, 30,
                                          s->theme.font_ui, WS_VISIBLE | BS_OWNERDRAW);
       }
       s->btn_refresh = ui::make_button(hwnd, hinst, ID_BTN_REFRESH, "Refresh", 0, 0, 82, 30, s->theme.font_ui, WS_VISIBLE | BS_OWNERDRAW);
@@ -1397,6 +1385,11 @@ inline LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         return TRUE;
       }
       const bool is_tab = (dis->CtlID >= ID_TAB_0 && dis->CtlID <= ID_TAB_4);
+      if (is_tab) {
+        const bool is_active = (static_cast<int>(dis->CtlID - ID_TAB_0) == g_state->active_tab);
+        ui::draw_tab_button(dis, is_active, g_state->theme);
+        return TRUE;
+      }
       const bool is_primary =
           (dis->CtlID == ID_BTN_OPEN_WEB ||
            dis->CtlID == ID_BTN_APPLY_URL ||
@@ -1405,8 +1398,7 @@ inline LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
            dis->CtlID == ID_BTN_RUN_EVAL ||
            dis->CtlID == ID_BTN_SEARCH_TRACES ||
            dis->CtlID == ID_BTN_UPD_CHECK ||
-           dis->CtlID == ID_BTN_ADD_PROV ||
-           (is_tab && static_cast<int>(dis->CtlID - ID_TAB_0) == g_state->active_tab));
+           dis->CtlID == ID_BTN_ADD_PROV);
       ui::draw_owner_button(dis, is_primary, g_state->theme);
       return TRUE;
     }

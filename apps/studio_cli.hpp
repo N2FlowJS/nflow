@@ -1496,6 +1496,52 @@ inline std::string build_mcp_config_snippet(
   return out;
 }
 
+struct StudioTabMeta {
+  const char *id;
+  const char *short_label;
+  const char *gtk_label;
+  const char *title;
+  const char *subtitle;
+};
+
+inline size_t studio_tab_count() { return 5U; }
+
+inline const StudioTabMeta *studio_tab_table() {
+  static const StudioTabMeta kTabs[5] = {
+      {"overview",
+       "Overview",
+       "Overview",
+       "Gateway Overview & Administration",
+       "Live metrics, semantic cache status, readiness checks, and GitHub Release updates."},
+      {"providers",
+       "Providers",
+       "Providers",
+       "Providers & Circuit Breakers",
+       "Select a provider from the list to inspect endpoint details and circuit-breaker state."},
+      {"traces",
+       "Traces",
+       "Traces & nbase",
+       "Traces & Observability",
+       "Select a trace from the list to inspect latency, status, tokens, and model details."},
+      {"prompts",
+       "Prompts",
+       "Prompts & Evals",
+       "Prompts & Evaluations",
+       "Select a versioned prompt template to inspect its system prompt and metadata."},
+      {"config",
+       "Config",
+       "Configuration",
+       "Configuration & MCP Agent",
+       "Manage nflowd endpoint URL and copy VS Code / GitHub Copilot .mcp.json configuration."}};
+  return kTabs;
+}
+
+inline const StudioTabMeta &studio_tab_meta(int index) {
+  const size_t n = studio_tab_count();
+  const int clamped = (index >= 0 && static_cast<size_t>(index) < n) ? index : 0;
+  return studio_tab_table()[clamped];
+}
+
 }  // namespace nflow_studio_cli
 
 #endif

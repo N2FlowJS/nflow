@@ -566,6 +566,38 @@ inline void draw_owner_button(const DRAWITEMSTRUCT *dis, bool is_primary, const 
   SelectObject(hdc, old_font);
 }
 
+inline void draw_tab_button(
+    const DRAWITEMSTRUCT *dis,
+    bool active,
+    const Theme &t,
+    const char *badge = nullptr) {
+#ifdef NFLOW_HAS_NUI
+  auto to_w = [](const char *src) -> std::wstring {
+    if (!src || src[0] == '\0') return std::wstring();
+    int n = MultiByteToWideChar(CP_UTF8, 0, src, -1, nullptr, 0);
+    if (n <= 1) return std::wstring();
+    std::wstring w(static_cast<size_t>(n - 1), L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, src, -1, &w[0], n);
+    return w;
+  };
+  char txt[64] = {0};
+  GetWindowTextA(dis->hwndItem, txt, static_cast<int>(sizeof(txt)));
+  nui::win32::Win32Theme nt;
+  nt.palette = t.nui_palette();
+  nt.dark = t.dark;
+  nt.font_ui = t.font_ui;
+  nt.font_bold = t.font_bold;
+  nt.font_mono = t.font_mono;
+  std::wstring wtxt = to_w(txt);
+  std::wstring wbadge = to_w(badge);
+  nui::win32::draw_tab_item(dis->hDC, dis->rcItem, wtxt.c_str(), active, nt,
+                            wbadge.empty() ? nullptr : wbadge.c_str());
+#else
+  (void)badge;
+  draw_owner_button(dis, active, t);
+#endif
+}
+
 inline void apply_dark_scrollbar(HWND ctrl, bool dark) {
   if (!ctrl) return;
   typedef HRESULT(WINAPI * SetWindowThemeFn)(HWND, LPCWSTR, LPCWSTR);
