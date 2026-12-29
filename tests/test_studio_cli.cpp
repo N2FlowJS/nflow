@@ -457,6 +457,17 @@ static void test_status_and_badge_tone_helpers() {
 
   const std::string mcp_def = nflow_studio_cli::build_mcp_config_snippet("", false);
   CHECK(mcp_def.find("\"http://127.0.0.1:8787\"") != std::string::npos);
+
+  size_t n_flt = 0U;
+  const char *const *flt_opts = nflow_studio_cli::trace_filter_options(&n_flt);
+  CHECK(n_flt == 4U && flt_opts != nullptr);
+  CHECK(std::string(flt_opts[0]) == "All Statuses");
+  CHECK(std::string(flt_opts[2]) == "Errors (4xx/5xx)");
+  CHECK(nflow_studio_cli::parse_trace_filter_index(-1) == nflow_studio_cli::TraceFilterMode::ALL);
+  CHECK(nflow_studio_cli::parse_trace_filter_index(1) == nflow_studio_cli::TraceFilterMode::CACHED);
+  CHECK(nflow_studio_cli::parse_trace_filter_index(2) == nflow_studio_cli::TraceFilterMode::ERRORS);
+  CHECK(nflow_studio_cli::parse_trace_filter_index(3) == nflow_studio_cli::TraceFilterMode::OK_2XX);
+  CHECK(nflow_studio_cli::parse_trace_filter_index(99) == nflow_studio_cli::TraceFilterMode::ALL);
 }
 
 int main() {

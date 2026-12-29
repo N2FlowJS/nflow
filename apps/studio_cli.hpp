@@ -943,6 +943,20 @@ enum class TraceFilterMode {
   OK_2XX = 3
 };
 
+inline const char *const *trace_filter_options(size_t *out_count) {
+  static const char *const kFilters[4] = {
+      "All Statuses", "Cached (HIT)", "Errors (4xx/5xx)", "2xx OK"};
+  if (out_count) *out_count = 4U;
+  return kFilters;
+}
+
+inline TraceFilterMode parse_trace_filter_index(int index) {
+  if (index == 1) return TraceFilterMode::CACHED;
+  if (index == 2) return TraceFilterMode::ERRORS;
+  if (index == 3) return TraceFilterMode::OK_2XX;
+  return TraceFilterMode::ALL;
+}
+
 struct TraceFilterResult {
   std::string filtered_json;
   size_t total = 0U;

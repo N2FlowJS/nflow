@@ -378,8 +378,7 @@ struct State {
       }
     } else if (active_tab == 2) {
       int idx = 1;
-      auto fmode = static_cast<nflow_studio_cli::TraceFilterMode>(
-          (trace_filter_idx >= 0 && trace_filter_idx <= 3) ? trace_filter_idx : 0);
+      auto fmode = nflow_studio_cli::parse_trace_filter_index(trace_filter_idx);
       auto fres = nflow_studio_cli::filter_traces_json(raw_traces, fmode, trace_text_filter.c_str());
       for (const auto &obj : split_json_objects(fres.filtered_json)) {
         std::string model = extract_str(obj, "model");
@@ -1144,10 +1143,13 @@ inline LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                                               WS_CHILD | WS_TABSTOP | CBS_DROPDOWNLIST,
                                               0, 0, 114, 160, hwnd, (HMENU)ID_COMBO_TRACE_FILTER, hinst, nullptr);
       SendMessageW(s->combo_trace_filter, WM_SETFONT, (WPARAM)s->theme.font_ui, TRUE);
-      SendMessageW(s->combo_trace_filter, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"All Statuses"));
-      SendMessageW(s->combo_trace_filter, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"Cached (HIT)"));
-      SendMessageW(s->combo_trace_filter, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"Errors (4xx+)"));
-      SendMessageW(s->combo_trace_filter, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"2xx OK"));
+      {
+        size_t n_flt = 0U;
+        const char *const *flt_opts = nflow_studio_cli::trace_filter_options(&n_flt);
+        for (size_t fi = 0U; fi < n_flt; fi++) {
+          SendMessageA(s->combo_trace_filter, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(flt_opts[fi]));
+        }
+      }
       SendMessageW(s->combo_trace_filter, CB_SETCURSEL, 0, 0);
       s->btn_filter_traces = ui::make_button(hwnd, hinst, ID_BTN_FILTER_TRACES, "Filter", 0, 0, 72, 28,
                                              s->theme.font_ui, BS_OWNERDRAW);
@@ -1656,7 +1658,7 @@ inline LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         }
         g_state->trace_text_filter = qbuf;
         g_state->populate_list();
-        auto fmode = static_cast<nflow_studio_cli::TraceFilterMode>(g_state->trace_filter_idx);
+        auto fmode = nflow_studio_cli::parse_trace_filter_index(g_state->trace_filter_idx);
         auto fres = nflow_studio_cli::filter_traces_json(g_state->raw_traces, fmode, g_state->trace_text_filter.c_str());
         if (!g_state->current_items.empty()) {
           g_state->set_detail_text(g_state->current_items[0].detail);
