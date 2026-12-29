@@ -1170,7 +1170,7 @@ inline int run_studio(int argc, char **argv) {
   gtk_box_pack_start(GTK_BOX(p_bar), save_prov_btn, FALSE, FALSE, 0);
   gtk_box_pack_start(GTK_BOX(p_bar), s.reset_name, TRUE, TRUE, 0);
   gtk_box_pack_start(GTK_BOX(p_bar), rst_btn, FALSE, FALSE, 0);
-  gtk_box_pack_start(GTK_BOX(t_pv), p_bar, FALSE, FALSE, 0);
+  gtk_box_pack_start(GTK_BOX(t_pv), ui::make_toolbar(p_bar, nullptr), FALSE, FALSE, 0);
 
   GtkWidget *cards_sw = gtk_scrolled_window_new(nullptr, nullptr);
   gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(cards_sw), GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
@@ -1223,7 +1223,7 @@ inline int run_studio(int argc, char **argv) {
   gtk_box_pack_start(GTK_BOX(qrow), tr_save, FALSE, FALSE, 0);
   gtk_box_pack_start(GTK_BOX(qrow), tr_clr, FALSE, FALSE, 0);
   gtk_box_pack_start(GTK_BOX(t_tr), qrow, FALSE, FALSE, 0);
-  GtkWidget *frow = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+  GtkWidget *f_left = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
   GtkWidget *flbl = gtk_label_new("Trace Filter:");
   ui::add_class(flbl, "nb-muted");
   size_t n_flt = 0U;
@@ -1234,11 +1234,10 @@ inline int run_studio(int argc, char **argv) {
   g_signal_connect(fbtn, "clicked", G_CALLBACK(on_filter_traces), &s);
   s.trace_match_lbl = gtk_label_new("0 / 0 traces");
   ui::add_class(s.trace_match_lbl, "nb-muted");
-  gtk_box_pack_start(GTK_BOX(frow), flbl, FALSE, FALSE, 0);
-  gtk_box_pack_start(GTK_BOX(frow), s.trace_filter, FALSE, FALSE, 0);
-  gtk_box_pack_start(GTK_BOX(frow), fbtn, FALSE, FALSE, 0);
-  gtk_box_pack_end(GTK_BOX(frow), s.trace_match_lbl, FALSE, FALSE, 0);
-  gtk_box_pack_start(GTK_BOX(t_tr), frow, FALSE, FALSE, 0);
+  gtk_box_pack_start(GTK_BOX(f_left), flbl, FALSE, FALSE, 0);
+  gtk_box_pack_start(GTK_BOX(f_left), s.trace_filter, FALSE, FALSE, 0);
+  gtk_box_pack_start(GTK_BOX(f_left), fbtn, FALSE, FALSE, 0);
+  gtk_box_pack_start(GTK_BOX(t_tr), ui::make_toolbar(f_left, s.trace_match_lbl), FALSE, FALSE, 0);
   GtkWidget *tr_sw = make_readonly_text_view(340);
   s.trace_view = gtk_bin_get_child(GTK_BIN(tr_sw));
   gtk_box_pack_start(GTK_BOX(t_tr), tr_sw, TRUE, TRUE, 0);
@@ -1337,7 +1336,10 @@ inline int run_studio(int argc, char **argv) {
   gtk_box_pack_start(GTK_BOX(t_cf), s.cfg_thresh, FALSE, FALSE, 0);
   gtk_box_pack_start(GTK_BOX(t_cf), cf_grid, FALSE, FALSE, 0);
   gtk_box_pack_start(GTK_BOX(t_cf), cf_btns, FALSE, FALSE, 0);
-  gtk_box_pack_start(GTK_BOX(t_cf), mcp_block, FALSE, FALSE, 4);
+  gtk_box_pack_start(GTK_BOX(t_cf),
+                     ui::make_divider(nflow_studio_cli::studio_section_copy().mcp_divider),
+                     FALSE, FALSE, 2);
+  gtk_box_pack_start(GTK_BOX(t_cf), mcp_block, FALSE, FALSE, 2);
   gtk_notebook_append_page(GTK_NOTEBOOK(s.notebook), t_cf,
                            gtk_label_new(nflow_studio_cli::studio_tab_meta(4).gtk_label));
 

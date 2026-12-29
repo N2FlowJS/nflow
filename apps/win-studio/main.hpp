@@ -861,7 +861,7 @@ inline void layout_controls(HWND hwnd, int w, int h) {
     if (s->btn_del_prompt) ShowWindow(s->btn_del_prompt, SW_HIDE);
     if (s->btn_batch_eval) ShowWindow(s->btn_batch_eval, SW_HIDE);
     const int edit_top = is_ov ? (card_y + 68) : (is_cfg ? (card_y + 92) : (card_y + 14));
-    const int mcp_reserve = is_cfg ? 148 : 0;
+    const int mcp_reserve = is_cfg ? 170 : 0;
     const int edit_h = (card_y + card_h - 14 - mcp_reserve) - edit_top;
     if (s->edit_out) {
       MoveWindow(s->edit_out, 36, edit_top, cw - 28 > 100 ? cw - 28 : 100, edit_h > 60 ? edit_h : 60, TRUE);
@@ -968,10 +968,10 @@ inline void paint_main(HWND hwnd) {
   } else if (s.active_tab == 1 || s.active_tab == 2 || s.active_tab == 3) {
     const int list_y = (s.active_tab == 1 || s.active_tab == 2) ? 236 : 288;
     if (s.active_tab == 1 || s.active_tab == 2) {
-      ui::draw_card(hdc, 22, 178, cw, 46, s.theme);
+      ui::draw_toolbar(hdc, 22, 178, cw, 46, s.theme);
     } else if (s.active_tab == 3) {
-      ui::draw_card(hdc, 22, 178, cw, 46, s.theme);
-      ui::draw_card(hdc, 22, 232, cw, 46, s.theme);
+      ui::draw_toolbar(hdc, 22, 178, cw, 46, s.theme);
+      ui::draw_toolbar(hdc, 22, 232, cw, 46, s.theme);
     }
     const int list_w = (s.active_tab == 1) ? ((cw * 54) / 100) : ((cw * 40) / 100);
     const int detail_x = 22 + list_w + 14;
@@ -993,7 +993,13 @@ inline void paint_main(HWND hwnd) {
     ui::draw_card(hdc, 22, 178, cw, cfg_card_h, s.theme);
     if (cfg_card_h >= 290) {
       const int mcp_top = (cli.bottom - 40) - 152;
-      RECT mcp_rc = {36, mcp_top, 36 + (cw - 28 > 100 ? cw - 28 : 100), (cli.bottom - 40) - 14};
+      const int mcp_w = cw - 28 > 100 ? cw - 28 : 100;
+      if (cfg_card_h >= 312) {
+        const auto sec = nflow_studio_cli::studio_section_copy();
+        RECT div_rc = {36, mcp_top - 22, 36 + mcp_w, mcp_top - 4};
+        ui::draw_divider(hdc, div_rc, sec.mcp_divider, s.theme);
+      }
+      RECT mcp_rc = {36, mcp_top, 36 + mcp_w, (cli.bottom - 40) - 14};
       const std::string mcp = s.mcp_snippet();
       ui::draw_code_block(hdc, mcp_rc, "VS CODE / COPILOT .MCP.JSON", mcp.c_str(), s.theme);
     }

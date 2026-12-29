@@ -553,6 +553,14 @@ static void test_tab_detail_output_meta() {
   CHECK(std::strcmp(m_oob.title, m0.title) == 0);
 }
 
+static void test_studio_section_copy() {
+  const auto s = nflow_studio_cli::studio_section_copy();
+  CHECK(s.mcp_divider != nullptr && s.mcp_divider[0] != '\0');
+  CHECK(s.providers_toolbar != nullptr && s.providers_toolbar[0] != '\0');
+  CHECK(s.traces_toolbar != nullptr && s.traces_toolbar[0] != '\0');
+  CHECK(s.prompts_toolbar != nullptr && s.prompts_toolbar[0] != '\0');
+}
+
 int main() {
   test_parse_studio_args();
   test_build_config_patch_json();
@@ -563,6 +571,7 @@ int main() {
   test_studio_tab_meta();
   test_studio_button_variant();
   test_tab_detail_output_meta();
+  test_studio_section_copy();
   if (g_failures > 0) {
     std::fprintf(stderr, "test_studio_cli: %d failure(s)\n", g_failures);
     return 1;

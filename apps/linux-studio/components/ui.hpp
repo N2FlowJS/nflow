@@ -337,6 +337,39 @@ inline GtkWidget *make_card(const char *title, GtkWidget *header_right = nullptr
   return box;
 }
 
+inline GtkWidget *make_divider(const char *label = nullptr) {
+#ifdef NFLOW_HAS_NUI
+  return nui::gtk3::make_divider(label);
+#else
+  if (!label || label[0] == '\0') {
+    return gtk_separator_new(GTK_ORIENTATION_HORIZONTAL);
+  }
+  GtkWidget *row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+  GtkWidget *left = gtk_separator_new(GTK_ORIENTATION_HORIZONTAL);
+  GtkWidget *lbl = gtk_label_new(label);
+  add_class(lbl, "nb-muted");
+  GtkWidget *right = gtk_separator_new(GTK_ORIENTATION_HORIZONTAL);
+  gtk_widget_set_valign(left, GTK_ALIGN_CENTER);
+  gtk_widget_set_valign(right, GTK_ALIGN_CENTER);
+  gtk_box_pack_start(GTK_BOX(row), left, TRUE, TRUE, 0);
+  gtk_box_pack_start(GTK_BOX(row), lbl, FALSE, FALSE, 0);
+  gtk_box_pack_start(GTK_BOX(row), right, TRUE, TRUE, 0);
+  return row;
+#endif
+}
+
+inline GtkWidget *make_toolbar(GtkWidget *left_box = nullptr, GtkWidget *right_box = nullptr) {
+#ifdef NFLOW_HAS_NUI
+  return nui::gtk3::make_toolbar(left_box, right_box);
+#else
+  GtkWidget *bar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+  add_class(bar, "nb-card");
+  if (left_box) gtk_box_pack_start(GTK_BOX(bar), left_box, TRUE, TRUE, 0);
+  if (right_box) gtk_box_pack_end(GTK_BOX(bar), right_box, FALSE, FALSE, 0);
+  return bar;
+#endif
+}
+
 inline GtkWidget *make_button(const char *label, bool primary = false) {
 #ifdef NFLOW_HAS_NUI
   GtkWidget *btn = nui::gtk3::make_button(label, primary ? NUI_BTN_PRIMARY : NUI_BTN_SECONDARY);

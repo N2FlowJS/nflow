@@ -1579,6 +1579,20 @@ inline DetailOutputMeta tab_detail_output_meta(int tab_index) {
   return kOut[idx];
 }
 
+struct StudioSectionCopy {
+  const char *mcp_divider;
+  const char *providers_toolbar;
+  const char *traces_toolbar;
+  const char *prompts_toolbar;
+};
+
+inline StudioSectionCopy studio_section_copy() {
+  return {"MCP AGENT & CLIENT CONFIG",
+          "PROVIDER ACTIONS & CIRCUIT RESET",
+          "TRACE FILTER & EXPORT",
+          "PROMPT ACTIONS & EVAL"};
+}
+
 }  // namespace nflow_studio_cli
 
 #endif
