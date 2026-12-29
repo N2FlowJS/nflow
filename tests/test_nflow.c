@@ -10,6 +10,7 @@
 
 #include <arpa/inet.h>
 #include <assert.h>
+#include <math.h>
 #include <netinet/in.h>
 #include <pthread.h>
 #include <stdio.h>
@@ -640,12 +641,18 @@ static void test_rate_limit_prompts_and_export(void) {
   nflow_prompts_init(&s1);
   nflow_prompts_init(&s2);
   CHECK(nflow_prompts_put(&s1, "rag", "line1\nline2", "tpl\t1", NULL) == NFLOW_OK);
+  CHECK(nflow_prompts_put(&s1, "win\\path", "C:\\docs\\new\\test", "key\\tval\t1\nline2", NULL) == NFLOW_OK);
+  CHECK(nflow_prompts_save_file(&s1, "/nonexistent_nflow_dir_xyz/prompts.tsv") == NFLOW_ERR_IO);
   CHECK(nflow_prompts_save_file(&s1, pfile) == NFLOW_OK);
   CHECK(nflow_prompts_load_file(&s2, pfile) == NFLOW_OK);
   nflow_prompt_t loaded;
   CHECK(nflow_prompts_get_latest(&s2, "rag", &loaded));
   CHECK(strcmp(loaded.system_prompt, "line1\nline2") == 0);
   CHECK(strcmp(loaded.user_template, "tpl\t1") == 0);
+  CHECK(nflow_prompts_get_latest(&s2, "win\\path", &loaded));
+  CHECK(strcmp(loaded.system_prompt, "C:\\docs\\new\\test") == 0);
+  CHECK(strcmp(loaded.user_template, "key\\tval\t1\nline2") == 0);
+  CHECK(nflow_prompts_delete(&s2, "win\\path") == 1);
   CHECK(nflow_prompts_delete(&s2, "rag") == 1);
   CHECK(!nflow_prompts_get_latest(&s2, "rag", &loaded));
   nflow_prompts_destroy(&s1);
@@ -901,6 +908,30 @@ static void test_nbase_trace_search(void) {
   nflow_thread_join(nt);
   close(nb.fd);
   CHECK(nb.hits == 1);
+
+  /* Trace -> nbase JSON formatter escapes endpoint/model/provider and clamps non-finite metrics */
+  nflow_trace_t tr;
+  memset(&tr, 0, sizeof(tr));
+  tr.timestamp_ms = 1700000000123LL;
+  snprintf(tr.endpoint, sizeof(tr.endpoint), "/v1/\"chat\"\n");
+  snprintf(tr.model, sizeof(tr.model), "gpt-\"4\"\\x");
+  snprintf(tr.provider, sizeof(tr.provider), "prov\\1\t\"a\"");
+  snprintf(tr.prompt_preview, sizeof(tr.prompt_preview), "hello \"world\"");
+  tr.http_status = 200;
+  tr.latency_ms = NAN;
+  tr.est_cost_usd = INFINITY;
+  char nbuf[2048];
+  int flen = nflow_storage_format_trace_nbase_json(42ULL, &tr, nbuf, sizeof(nbuf));
+  CHECK(flen > 0 && (size_t)flen < sizeof(nbuf));
+  char chk[256] = {0};
+  double dval = -1.0;
+  CHECK(nflow_json_get_string(nbuf, "endpoint", chk, sizeof(chk)) && strcmp(chk, "/v1/\"chat\"\n") == 0);
+  CHECK(nflow_json_get_string(nbuf, "model", chk, sizeof(chk)) && strcmp(chk, "gpt-\"4\"\\x") == 0);
+  CHECK(nflow_json_get_string(nbuf, "provider", chk, sizeof(chk)) && strcmp(chk, "prov\\1\t\"a\"") == 0);
+  CHECK(nflow_json_get_double(nbuf, "latency_ms", &dval) && dval == 0.0);
+  CHECK(nflow_json_get_double(nbuf, "cost_usd", &dval) && dval == 0.0);
+  char small_buf[32];
+  CHECK(nflow_storage_format_trace_nbase_json(42ULL, &tr, small_buf, sizeof(small_buf)) < 0);
 }
 
 static void test_health_full_and_reset_circuit(void) {

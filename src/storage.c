@@ -123,43 +123,70 @@ bool nflow_storage_is_enabled(const nflow_storage_t *st) {
 
 #include "http.h"
 #include "json.h"
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
-/* Persists a redacted trace record directly into nbase (searchable via BM25/metadata in nbase Studio). */
-void nflow_storage_save_trace_nbase(const nflow_config_t *cfg, uint64_t trace_id, const nflow_trace_t *tr) {
-  if (!cfg || !tr || !cfg->enable_semantic_cache || cfg->nbase_host[0] == '\0' || cfg->nbase_port == 0) {
-    return;
+int nflow_storage_format_trace_nbase_json(
+    uint64_t trace_id,
+    const nflow_trace_t *tr,
+    char *out_buf,
+    size_t out_cap) {
+  if (!tr || !out_buf || out_cap == 0) {
+    return -1;
   }
-  char esc_prev[400];
-  nflow_json_escape(tr->prompt_preview, esc_prev, sizeof(esc_prev));
-  char body[1280];
+  char esc_prev[512];
+  char esc_ep[256];
+  char esc_model[192];
+  char esc_prov[192];
+  if (!nflow_json_escape_exact(tr->prompt_preview, esc_prev, sizeof(esc_prev)) ||
+      !nflow_json_escape_exact(tr->endpoint, esc_ep, sizeof(esc_ep)) ||
+      !nflow_json_escape_exact(tr->model, esc_model, sizeof(esc_model)) ||
+      !nflow_json_escape_exact(tr->provider, esc_prov, sizeof(esc_prov))) {
+    return -1;
+  }
+  const double lat_ms = isfinite(tr->latency_ms) ? tr->latency_ms : 0.0;
+  const double cost_usd = isfinite(tr->est_cost_usd) ? tr->est_cost_usd : 0.0;
   /* Use high-bit namespace IDs so trace docs never collide with semantic cache entries. */
   uint64_t doc_id = (0xF100000000000000ULL) | (trace_id & 0x00FFFFFFFFFFFFFFULL);
   int n = snprintf(
-      body,
-      sizeof(body),
+      out_buf,
+      out_cap,
       "{\"id\":%llu,\"text\":\"nflow trace %s %s %s %s\","
       "\"meta\":{\"kind\":\"nflow_trace\",\"endpoint\":\"%s\",\"model\":\"%s\","
       "\"provider\":\"%s\",\"cache\":\"%s\",\"status\":%d,"
       "\"latency_ms\":%.3f,\"prompt_tokens\":%u,\"completion_tokens\":%u,"
       "\"cost_usd\":%.6f,\"ts\":%lld}}",
       (unsigned long long)doc_id,
-      tr->model,
-      tr->provider,
+      esc_model,
+      esc_prov,
       nflow_cache_status_str(tr->cache_status),
       esc_prev,
-      tr->endpoint,
-      tr->model,
-      tr->provider,
+      esc_ep,
+      esc_model,
+      esc_prov,
       nflow_cache_status_str(tr->cache_status),
       tr->http_status,
-      tr->latency_ms,
+      lat_ms,
       tr->prompt_tokens,
       tr->completion_tokens,
-      tr->est_cost_usd,
+      cost_usd,
       (long long)tr->timestamp_ms);
-  if (n <= 0 || (size_t)n >= sizeof(body)) {
+  if (n <= 0 || (size_t)n >= out_cap) {
+    out_buf[0] = '\0';
+    return -1;
+  }
+  return n;
+}
+
+/* Persists a redacted trace record directly into nbase (searchable via BM25/metadata in nbase Studio). */
+void nflow_storage_save_trace_nbase(const nflow_config_t *cfg, uint64_t trace_id, const nflow_trace_t *tr) {
+  if (!cfg || !tr || !cfg->enable_semantic_cache || cfg->nbase_host[0] == '\0' || cfg->nbase_port == 0) {
+    return;
+  }
+  char body[2048];
+  int n = nflow_storage_format_trace_nbase_json(trace_id, tr, body, sizeof(body));
+  if (n <= 0) {
     return;
   }
   nflow_http_response_t res;
@@ -193,7 +220,9 @@ nflow_status_t nflow_storage_search_traces_nbase(
     return NFLOW_ERR_UPSTREAM;
   }
   char esc_q[512];
-  nflow_json_escape(query, esc_q, sizeof(esc_q));
+  if (!nflow_json_escape_exact(query, esc_q, sizeof(esc_q))) {
+    return NFLOW_ERR_INVALID;
+  }
   char body[768];
   int n = snprintf(
       body,

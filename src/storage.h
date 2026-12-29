@@ -8,6 +8,11 @@ typedef struct nflow_storage nflow_storage_t;
 nflow_status_t nflow_storage_open(const char *db_path, nflow_storage_t **out);
 void nflow_storage_close(nflow_storage_t *st);
 void nflow_storage_save_trace(nflow_storage_t *st, const nflow_trace_t *tr);
+int nflow_storage_format_trace_nbase_json(
+    uint64_t trace_id,
+    const nflow_trace_t *tr,
+    char *out_buf,
+    size_t out_cap);
 void nflow_storage_save_trace_nbase(const nflow_config_t *cfg, uint64_t trace_id, const nflow_trace_t *tr);
 nflow_status_t nflow_storage_search_traces_nbase(
     const nflow_config_t *cfg,

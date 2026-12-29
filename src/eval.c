@@ -150,7 +150,10 @@ size_t nflow_prompts_delete(nflow_prompt_store_t *s, const char *name) {
 static void encode_tab_safe(const char *src, char *dst, size_t cap) {
   size_t j = 0;
   for (size_t i = 0; src && src[i] != '\0' && j + 2 < cap; i++) {
-    if (src[i] == '\n') {
+    if (src[i] == '\\') {
+      dst[j++] = '\\';
+      dst[j++] = '\\';
+    } else if (src[i] == '\n') {
       dst[j++] = '\\';
       dst[j++] = 'n';
     } else if (src[i] == '\t') {
@@ -166,7 +169,10 @@ static void encode_tab_safe(const char *src, char *dst, size_t cap) {
 static void decode_tab_safe(const char *src, char *dst, size_t cap) {
   size_t j = 0;
   for (size_t i = 0; src && src[i] != '\0' && j + 1 < cap; i++) {
-    if (src[i] == '\\' && src[i + 1] == 'n') {
+    if (src[i] == '\\' && src[i + 1] == '\\') {
+      dst[j++] = '\\';
+      i++;
+    } else if (src[i] == '\\' && src[i + 1] == 'n') {
       dst[j++] = '\n';
       i++;
     } else if (src[i] == '\\' && src[i + 1] == 't') {
@@ -187,18 +193,29 @@ nflow_status_t nflow_prompts_save_file(nflow_prompt_store_t *s, const char *path
   if (!fp) {
     return NFLOW_ERR_IO;
   }
+  char ename[256];
   char esys[2048];
   char eusr[2048];
+  bool io_err = false;
   nflow_mutex_lock(&s->mu);
   for (size_t i = 0; i < s->count; i++) {
     const nflow_prompt_t *p = &s->prompts[i];
+    encode_tab_safe(p->name, ename, sizeof(ename));
     encode_tab_safe(p->system_prompt, esys, sizeof(esys));
     encode_tab_safe(p->user_template, eusr, sizeof(eusr));
-    fprintf(fp, "%s\t%u\t%lld\t%s\t%s\n", p->name, p->version, (long long)p->created_at_ms, esys, eusr);
+    if (fprintf(fp, "%s\t%u\t%lld\t%s\t%s\n", ename, p->version, (long long)p->created_at_ms, esys, eusr) < 0) {
+      io_err = true;
+      break;
+    }
   }
   nflow_mutex_unlock(&s->mu);
-  fclose(fp);
-  return NFLOW_OK;
+  if (ferror(fp)) {
+    io_err = true;
+  }
+  if (fclose(fp) != 0) {
+    io_err = true;
+  }
+  return io_err ? NFLOW_ERR_IO : NFLOW_OK;
 }
 
 nflow_status_t nflow_prompts_load_file(nflow_prompt_store_t *s, const char *path) {
@@ -230,7 +247,7 @@ nflow_status_t nflow_prompts_load_file(nflow_prompt_store_t *s, const char *path
     if (fc < 4) continue;
     nflow_prompt_t *dst = &s->prompts[s->count++];
     memset(dst, 0, sizeof(*dst));
-    snprintf(dst->name, sizeof(dst->name), "%s", f[0]);
+    decode_tab_safe(f[0], dst->name, sizeof(dst->name));
     dst->version = (uint32_t)strtoul(f[1], NULL, 10);
     dst->created_at_ms = (int64_t)strtoll(f[2], NULL, 10);
     decode_tab_safe(f[3], dst->system_prompt, sizeof(dst->system_prompt));
