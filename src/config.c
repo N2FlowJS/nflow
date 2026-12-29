@@ -223,12 +223,13 @@ static void trim_crlf(char *s) {
 }
 
 /* Format per line: name|model_prefix|url|api_key|prompt_cost_1k|completion_cost_1k|default(0/1) */
-static bool has_pipe_or_eol(const char *s) {
+static bool has_pipe_or_ctrl(const char *s) {
   if (!s) {
     return false;
   }
   for (size_t i = 0; s[i] != '\0'; i++) {
-    if (s[i] == '|' || s[i] == '\r' || s[i] == '\n') {
+    unsigned char c = (unsigned char)s[i];
+    if (c == '|' || c < 0x20U || c == 0x7fU) {
       return true;
     }
   }
@@ -335,11 +336,11 @@ nflow_status_t nflow_config_save_file(const nflow_config_t *cfg, const char *pat
   for (size_t i = 0; i < cfg->provider_count; i++) {
     const nflow_provider_t *p = &cfg->providers[i];
     if (p->name[0] == '\0' || p->host[0] == '\0' || p->port == 0 ||
-        has_pipe_or_eol(p->name) || has_pipe_or_eol(p->model_prefix) ||
-        has_pipe_or_eol(p->host) || has_pipe_or_eol(p->base_path) ||
-        has_pipe_or_eol(p->api_key) ||
-        !isfinite(p->cost_per_1k_prompt) || p->cost_per_1k_prompt < 0.0 ||
-        !isfinite(p->cost_per_1k_completion) || p->cost_per_1k_completion < 0.0) {
+        has_pipe_or_ctrl(p->name) || has_pipe_or_ctrl(p->model_prefix) ||
+        has_pipe_or_ctrl(p->host) || has_pipe_or_ctrl(p->base_path) ||
+        has_pipe_or_ctrl(p->api_key) ||
+        !isfinite(p->cost_per_1k_prompt) || p->cost_per_1k_prompt < 0.0 || p->cost_per_1k_prompt > 1e6 ||
+        !isfinite(p->cost_per_1k_completion) || p->cost_per_1k_completion < 0.0 || p->cost_per_1k_completion > 1e6) {
       return NFLOW_ERR_INVALID;
     }
   }

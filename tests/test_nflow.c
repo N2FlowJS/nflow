@@ -626,6 +626,29 @@ static void test_auth_and_provider_delete(void) {
   CHECK(r.status_code == 200);
   nflow_http_response_free(&r);
 
+  /* POST /api/providers validation guards: costs, delimiters, blank name, bool type, duplicate name */
+  const char *bad_prov_bodies[] = {
+      "{\"name\":\"   \",\"url\":\"http://127.0.0.1:9999/v1\"}",
+      "{\"name\":\"bad|pipe\",\"url\":\"http://127.0.0.1:9999/v1\"}",
+      "{\"name\":\"bad_key\",\"url\":\"http://127.0.0.1:9999/v1\",\"api_key\":\"k\\n1\"}",
+      "{\"name\":\"bad_neg\",\"url\":\"http://127.0.0.1:9999/v1\",\"cost_per_1k_prompt\":-0.1}",
+      "{\"name\":\"bad_big\",\"url\":\"http://127.0.0.1:9999/v1\",\"cost_per_1k_completion\":2000000}",
+      "{\"name\":\"bad_str\",\"url\":\"http://127.0.0.1:9999/v1\",\"cost_per_1k_prompt\":\"free\"}",
+      "{\"name\":\"bad_bool\",\"url\":\"http://127.0.0.1:9999/v1\",\"is_default\":\"yes\"}",
+  };
+  for (size_t i = 0; i < sizeof(bad_prov_bodies) / sizeof(bad_prov_bodies[0]); i++) {
+    CHECK(nflow_http_request("127.0.0.1", 18802, "POST", "/api/providers", "nflow-secret-token", NULL, "application/json", bad_prov_bodies[i], strlen(bad_prov_bodies[i]), 2000, &r) == NFLOW_OK);
+    CHECK(r.status_code == 400);
+    nflow_http_response_free(&r);
+  }
+  const char *dup_prov = "{\"name\":\"ollama\",\"url\":\"http://127.0.0.1:9999/v1\"}";
+  CHECK(nflow_http_request("127.0.0.1", 18802, "POST", "/api/providers", "nflow-secret-token", NULL, "application/json", dup_prov, strlen(dup_prov), 2000, &r) == NFLOW_OK);
+  CHECK(r.status_code == 409);
+  nflow_http_response_free(&r);
+  CHECK(nflow_http_request("127.0.0.1", 18802, "GET", "/api/providers", NULL, NULL, "application/json", NULL, 0, 2000, &r) == NFLOW_OK);
+  CHECK(r.status_code == 200 && r.body && strstr(r.body, "bad_neg") == NULL && strstr(r.body, "bad|pipe") == NULL);
+  nflow_http_response_free(&r);
+
   /* /api/nbase/status */
   CHECK(nflow_http_request("127.0.0.1", 18802, "GET", "/api/nbase/status", NULL, NULL, "application/json", NULL, 0, 2000, &r) == NFLOW_OK);
   CHECK(r.status_code == 200 && strstr(r.body, "\"reachable\":") != NULL);
@@ -1498,6 +1521,8 @@ static void test_config_file_and_json_number_guards(void) {
   CHECK(!nflow_json_get_bool("{\"b\":true_ish}", "b", &bv));
   CHECK(!nflow_json_get_bool("{\"b\":false1}", "b", &bv));
   CHECK(nflow_json_get_bool("{\"b\": true }", "b", &bv) && bv == true);
+  CHECK(nflow_json_has_key("{\"k\":0}", "k"));
+  CHECK(!nflow_json_has_key("{\"other\":\"\\\"k\\\":1\"}", "k"));
 
   const char *path = "/tmp/test_nflow_config_guards.conf";
   FILE *fp = fopen(path, "w");
@@ -1527,6 +1552,9 @@ static void test_config_file_and_json_number_guards(void) {
   CHECK(nflow_config_save_file(&bad_cfg, path) == NFLOW_ERR_INVALID);
   bad_cfg = cfg;
   bad_cfg.providers[0].cost_per_1k_prompt = -0.5;
+  CHECK(nflow_config_save_file(&bad_cfg, path) == NFLOW_ERR_INVALID);
+  bad_cfg = cfg;
+  bad_cfg.providers[0].cost_per_1k_completion = 1000001.0;
   CHECK(nflow_config_save_file(&bad_cfg, path) == NFLOW_ERR_INVALID);
   CHECK(nflow_config_save_file(&cfg, "/tmp/nonexistent_nflow_dir_guard/providers.conf") == NFLOW_ERR_IO);
 

@@ -182,6 +182,10 @@ static bool parse_json_string_at(const char *p, char *out, size_t out_cap) {
   return *p == '"';
 }
 
+bool nflow_json_has_key(const char *json, const char *key) {
+  return find_json_key(json, key, NULL) != NULL;
+}
+
 bool nflow_json_get_string(const char *json, const char *key, char *out, size_t out_cap) {
   const char *val = find_json_key(json, key, NULL);
   if (!val || *val != '"') {

@@ -755,6 +755,31 @@ static void handle_providers_get(nflow_gateway_t *gw, int fd) {
   nflow_http_send_response(fd, 200, "OK", "application/json", NULL, buf, off);
 }
 
+static bool provider_has_pipe_or_ctrl(const char *s) {
+  if (!s) {
+    return false;
+  }
+  for (size_t i = 0; s[i] != '\0'; i++) {
+    unsigned char c = (unsigned char)s[i];
+    if (c == '|' || c < 0x20U || c == 0x7fU) {
+      return true;
+    }
+  }
+  return false;
+}
+
+static bool provider_is_blank(const char *s) {
+  if (!s || s[0] == '\0') {
+    return true;
+  }
+  for (size_t i = 0; s[i] != '\0'; i++) {
+    if (s[i] != ' ' && s[i] != '\t' && s[i] != '\r' && s[i] != '\n') {
+      return false;
+    }
+  }
+  return true;
+}
+
 static void handle_providers_post(nflow_gateway_t *gw, int fd, const char *body) {
   nflow_provider_t p;
   memset(&p, 0, sizeof(p));
@@ -763,11 +788,9 @@ static void handle_providers_post(nflow_gateway_t *gw, int fd, const char *body)
   (void)nflow_json_get_string(body, "model_prefix", p.model_prefix, sizeof(p.model_prefix));
   (void)nflow_json_get_string(body, "url", url, sizeof(url));
   (void)nflow_json_get_string(body, "api_key", p.api_key, sizeof(p.api_key));
-  (void)nflow_json_get_double(body, "cost_per_1k_prompt", &p.cost_per_1k_prompt);
-  (void)nflow_json_get_double(body, "cost_per_1k_completion", &p.cost_per_1k_completion);
-  (void)nflow_json_get_bool(body, "is_default", &p.is_default);
 
-  if (p.name[0] == '\0' || !nflow_parse_http_url(url, p.host, sizeof(p.host), &p.port, p.base_path, sizeof(p.base_path))) {
+  if (provider_is_blank(p.name) ||
+      !nflow_parse_http_url(url, p.host, sizeof(p.host), &p.port, p.base_path, sizeof(p.base_path))) {
     const char *err = "{\"error\":\"name and valid http url are required\"}";
     nflow_http_send_response(fd, 400, "Bad Request", "application/json", NULL, err, strlen(err));
     return;
@@ -775,13 +798,55 @@ static void handle_providers_post(nflow_gateway_t *gw, int fd, const char *body)
   if (p.base_path[0] == '\0') {
     snprintf(p.base_path, sizeof(p.base_path), "/v1");
   }
+  if (provider_has_pipe_or_ctrl(p.name) || provider_has_pipe_or_ctrl(p.model_prefix) ||
+      provider_has_pipe_or_ctrl(p.host) || provider_has_pipe_or_ctrl(p.base_path) ||
+      provider_has_pipe_or_ctrl(p.api_key)) {
+    const char *err = "{\"error\":\"provider fields cannot contain '|', newlines, or control characters\"}";
+    nflow_http_send_response(fd, 400, "Bad Request", "application/json", NULL, err, strlen(err));
+    return;
+  }
+  if (nflow_json_has_key(body, "cost_per_1k_prompt") &&
+      (!nflow_json_get_double(body, "cost_per_1k_prompt", &p.cost_per_1k_prompt) ||
+       !isfinite(p.cost_per_1k_prompt) || p.cost_per_1k_prompt < 0.0 || p.cost_per_1k_prompt > 1e6)) {
+    const char *err = "{\"error\":\"cost_per_1k_prompt must be a finite number between 0 and 1000000\"}";
+    nflow_http_send_response(fd, 400, "Bad Request", "application/json", NULL, err, strlen(err));
+    return;
+  }
+  if (nflow_json_has_key(body, "cost_per_1k_completion") &&
+      (!nflow_json_get_double(body, "cost_per_1k_completion", &p.cost_per_1k_completion) ||
+       !isfinite(p.cost_per_1k_completion) || p.cost_per_1k_completion < 0.0 || p.cost_per_1k_completion > 1e6)) {
+    const char *err = "{\"error\":\"cost_per_1k_completion must be a finite number between 0 and 1000000\"}";
+    nflow_http_send_response(fd, 400, "Bad Request", "application/json", NULL, err, strlen(err));
+    return;
+  }
+  if (nflow_json_has_key(body, "is_default") && !nflow_json_get_bool(body, "is_default", &p.is_default)) {
+    const char *err = "{\"error\":\"is_default must be a boolean\"}";
+    nflow_http_send_response(fd, 400, "Bad Request", "application/json", NULL, err, strlen(err));
+    return;
+  }
+
   p.use_tls = (strncmp(url, "https://", 8) == 0);
+  bool duplicate = false;
+  nflow_status_t st = NFLOW_OK;
   nflow_mutex_lock(&gw->cfg_mu);
-  nflow_status_t st = nflow_config_add_provider(&gw->cfg, &p);
-  if (st == NFLOW_OK && gw->cfg.providers_file[0] != '\0') {
-    (void)nflow_config_save_file(&gw->cfg, gw->cfg.providers_file);
+  for (size_t i = 0; i < gw->cfg.provider_count; i++) {
+    if (strcmp(gw->cfg.providers[i].name, p.name) == 0) {
+      duplicate = true;
+      break;
+    }
+  }
+  if (!duplicate) {
+    st = nflow_config_add_provider(&gw->cfg, &p);
+    if (st == NFLOW_OK && gw->cfg.providers_file[0] != '\0') {
+      (void)nflow_config_save_file(&gw->cfg, gw->cfg.providers_file);
+    }
   }
   nflow_mutex_unlock(&gw->cfg_mu);
+  if (duplicate) {
+    const char *err = "{\"error\":\"provider name already exists\"}";
+    nflow_http_send_response(fd, 409, "Conflict", "application/json", NULL, err, strlen(err));
+    return;
+  }
   if (st != NFLOW_OK) {
     const char *err = "{\"error\":\"provider limit reached\"}";
     nflow_http_send_response(fd, 400, "Bad Request", "application/json", NULL, err, strlen(err));
@@ -1509,6 +1574,9 @@ static void handle_providers_save(nflow_gateway_t *gw, int fd, const char *body)
   if (st == NFLOW_OK) {
     const char *ok = "{\"saved\":true}";
     nflow_http_send_response(fd, 200, "OK", "application/json", NULL, ok, strlen(ok));
+  } else if (st == NFLOW_ERR_INVALID) {
+    const char *err = "{\"error\":\"invalid providers save path or metadata\"}";
+    nflow_http_send_response(fd, 400, "Bad Request", "application/json", NULL, err, strlen(err));
   } else {
     const char *err = "{\"error\":\"failed to save providers file\"}";
     nflow_http_send_response(fd, 500, "ERR", "application/json", NULL, err, strlen(err));
