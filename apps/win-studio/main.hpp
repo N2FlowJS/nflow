@@ -1390,16 +1390,22 @@ inline LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         ui::draw_tab_button(dis, is_active, g_state->theme);
         return TRUE;
       }
+      const bool is_danger =
+          (dis->CtlID == ID_BTN_DEL_PROV ||
+           dis->CtlID == ID_BTN_DEL_PROMPT ||
+           dis->CtlID == ID_BTN_CLEAR_TRACES ||
+           dis->CtlID == ID_BTN_CLEAR_CACHE);
       const bool is_primary =
-          (dis->CtlID == ID_BTN_OPEN_WEB ||
-           dis->CtlID == ID_BTN_APPLY_URL ||
-           dis->CtlID == ID_BTN_SAVE_CFG ||
-           dis->CtlID == ID_BTN_SAVE_PROMPT ||
-           dis->CtlID == ID_BTN_RUN_EVAL ||
-           dis->CtlID == ID_BTN_SEARCH_TRACES ||
-           dis->CtlID == ID_BTN_UPD_CHECK ||
-           dis->CtlID == ID_BTN_ADD_PROV);
-      ui::draw_owner_button(dis, is_primary, g_state->theme);
+          (!is_danger &&
+           (dis->CtlID == ID_BTN_OPEN_WEB ||
+            dis->CtlID == ID_BTN_APPLY_URL ||
+            dis->CtlID == ID_BTN_SAVE_CFG ||
+            dis->CtlID == ID_BTN_SAVE_PROMPT ||
+            dis->CtlID == ID_BTN_RUN_EVAL ||
+            dis->CtlID == ID_BTN_SEARCH_TRACES ||
+            dis->CtlID == ID_BTN_UPD_CHECK ||
+            dis->CtlID == ID_BTN_ADD_PROV));
+      ui::draw_owner_button(dis, is_primary, g_state->theme, is_danger);
       return TRUE;
     }
     case WM_APP_UPD_CHECK_DONE: {

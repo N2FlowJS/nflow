@@ -543,11 +543,41 @@ inline void draw_code_block(
 #endif
 }
 
-inline void draw_owner_button(const DRAWITEMSTRUCT *dis, bool is_primary, const Theme &t) {
+inline void draw_owner_button(
+    const DRAWITEMSTRUCT *dis,
+    bool is_primary,
+    const Theme &t,
+    bool is_danger = false) {
+#ifdef NFLOW_HAS_NUI
+  auto to_w = [](const char *src) -> std::wstring {
+    if (!src || src[0] == '\0') return std::wstring();
+    int n = MultiByteToWideChar(CP_UTF8, 0, src, -1, nullptr, 0);
+    if (n <= 1) return std::wstring();
+    std::wstring w(static_cast<size_t>(n - 1), L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, src, -1, &w[0], n);
+    return w;
+  };
+  char txt[64] = {0};
+  GetWindowTextA(dis->hwndItem, txt, static_cast<int>(sizeof(txt)));
+  nui::win32::Win32Theme nt;
+  nt.palette = t.nui_palette();
+  nt.dark = t.dark;
+  nt.font_ui = t.font_ui;
+  nt.font_bold = t.font_bold;
+  nt.font_mono = t.font_mono;
+  const nui_button_variant_t variant =
+      is_danger ? NUI_BTN_DANGER : (is_primary ? NUI_BTN_PRIMARY : NUI_BTN_SECONDARY);
+  std::wstring wtxt = to_w(txt);
+  nui::win32::draw_button(dis->hDC, dis->rcItem, wtxt.c_str(), variant, nt,
+                          (dis->itemState & ODS_DISABLED) != 0U);
+#else
   HDC hdc = dis->hDC;
   RECT rc = dis->rcItem;
-  HBRUSH bg = CreateSolidBrush(is_primary ? t.primary : t.white);
-  HPEN bd = CreatePen(PS_SOLID, 1, is_primary ? t.primary : t.border);
+  const COLORREF fill_c = is_danger ? t.accent : (is_primary ? t.primary : t.white);
+  const COLORREF bd_c = is_danger ? t.accent : (is_primary ? t.primary : t.border);
+  const COLORREF tx_c = (is_danger || is_primary) ? t.primary_text : t.text;
+  HBRUSH bg = CreateSolidBrush(fill_c);
+  HPEN bd = CreatePen(PS_SOLID, 1, bd_c);
   FillRect(hdc, &rc, bg);
   HGDIOBJ old_pen = SelectObject(hdc, bd);
   HGDIOBJ old_br = SelectObject(hdc, GetStockObject(NULL_BRUSH));
@@ -560,10 +590,11 @@ inline void draw_owner_button(const DRAWITEMSTRUCT *dis, bool is_primary, const 
   char txt[64] = {0};
   GetWindowTextA(dis->hwndItem, txt, static_cast<int>(sizeof(txt)));
   SetBkMode(hdc, TRANSPARENT);
-  SetTextColor(hdc, is_primary ? t.primary_text : t.text);
-  HGDIOBJ old_font = SelectObject(hdc, is_primary ? t.font_bold : t.font_ui);
+  SetTextColor(hdc, tx_c);
+  HGDIOBJ old_font = SelectObject(hdc, (is_primary || is_danger) ? t.font_bold : t.font_ui);
   DrawTextA(hdc, txt, -1, &rc, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
   SelectObject(hdc, old_font);
+#endif
 }
 
 inline void draw_tab_button(

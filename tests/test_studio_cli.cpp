@@ -529,6 +529,17 @@ static void test_studio_tab_meta() {
   CHECK(std::strcmp(nflow_studio_cli::studio_tab_meta(99).id, "overview") == 0);
 }
 
+static void test_studio_button_variant() {
+  using nflow_studio_cli::StudioButtonVariant;
+  CHECK(nflow_studio_cli::classify_studio_button_variant(false, false) == StudioButtonVariant::SECONDARY);
+  CHECK(nflow_studio_cli::classify_studio_button_variant(true, false) == StudioButtonVariant::PRIMARY);
+  CHECK(nflow_studio_cli::classify_studio_button_variant(false, true) == StudioButtonVariant::DANGER);
+  CHECK(nflow_studio_cli::classify_studio_button_variant(true, true) == StudioButtonVariant::DANGER);
+  CHECK(std::strcmp(nflow_studio_cli::studio_button_variant_name(StudioButtonVariant::SECONDARY), "secondary") == 0);
+  CHECK(std::strcmp(nflow_studio_cli::studio_button_variant_name(StudioButtonVariant::PRIMARY), "primary") == 0);
+  CHECK(std::strcmp(nflow_studio_cli::studio_button_variant_name(StudioButtonVariant::DANGER), "danger") == 0);
+}
+
 int main() {
   test_parse_studio_args();
   test_build_config_patch_json();
@@ -537,6 +548,7 @@ int main() {
   test_provider_and_path_builders();
   test_status_and_badge_tone_helpers();
   test_studio_tab_meta();
+  test_studio_button_variant();
   if (g_failures > 0) {
     std::fprintf(stderr, "test_studio_cli: %d failure(s)\n", g_failures);
     return 1;

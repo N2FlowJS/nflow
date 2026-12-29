@@ -1542,6 +1542,27 @@ inline const StudioTabMeta &studio_tab_meta(int index) {
   return studio_tab_table()[clamped];
 }
 
+enum class StudioButtonVariant {
+  SECONDARY = 0,
+  PRIMARY = 1,
+  DANGER = 2
+};
+
+inline StudioButtonVariant classify_studio_button_variant(bool is_primary, bool is_danger) {
+  if (is_danger) return StudioButtonVariant::DANGER;
+  if (is_primary) return StudioButtonVariant::PRIMARY;
+  return StudioButtonVariant::SECONDARY;
+}
+
+inline const char *studio_button_variant_name(StudioButtonVariant variant) {
+  switch (variant) {
+    case StudioButtonVariant::PRIMARY: return "primary";
+    case StudioButtonVariant::DANGER: return "danger";
+    case StudioButtonVariant::SECONDARY:
+    default: return "secondary";
+  }
+}
+
 }  // namespace nflow_studio_cli
 
 #endif

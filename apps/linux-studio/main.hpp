@@ -206,8 +206,7 @@ inline void refresh_providers(State &s) {
     g_signal_connect_data(rst, "clicked", G_CALLBACK(on_card_reset_cb), rctx, free_prov_btn_ctx, GConnectFlags(0));
     gtk_box_pack_start(GTK_BOX(card), rst, FALSE, FALSE, 0);
 
-    GtkWidget *del = ui::make_button("Delete", false);
-    ui::add_class(del, "nf-btn-danger");
+    GtkWidget *del = ui::make_danger_button("Delete");
     gtk_widget_set_valign(del, GTK_ALIGN_CENTER);
     auto *dctx = new ProvBtnCtx{&s, name};
     g_signal_connect_data(del, "clicked", G_CALLBACK(on_card_delete_cb), dctx, free_prov_btn_ctx, GConnectFlags(0));
@@ -1150,7 +1149,7 @@ inline int run_studio(int argc, char **argv) {
   GtkWidget *ov_sw = make_readonly_text_view(200);
   s.ov_detail = gtk_bin_get_child(GTK_BIN(ov_sw));
   gtk_box_pack_start(GTK_BOX(t_ov), ov_sw, TRUE, TRUE, 0);
-  GtkWidget *clr_btn = ui::make_button("Clear Exact Cache", false);
+  GtkWidget *clr_btn = ui::make_danger_button("Clear Exact Cache");
   g_signal_connect(clr_btn, "clicked", G_CALLBACK(on_clear_cache), &s);
   gtk_box_pack_start(GTK_BOX(t_ov), clr_btn, FALSE, FALSE, 0);
   gtk_notebook_append_page(GTK_NOTEBOOK(s.notebook), t_ov,
@@ -1214,7 +1213,7 @@ inline int run_studio(int argc, char **argv) {
   g_signal_connect(tr_exp, "clicked", G_CALLBACK(on_export_traces_nbase), &s);
   GtkWidget *tr_save = ui::make_button("Save JSONL", false);
   g_signal_connect(tr_save, "clicked", G_CALLBACK(on_save_traces_nbase), &s);
-  GtkWidget *tr_clr = ui::make_button("Clear Traces", false);
+  GtkWidget *tr_clr = ui::make_danger_button("Clear Traces");
   g_signal_connect(tr_clr, "clicked", G_CALLBACK(on_clear_traces), &s);
   gtk_box_pack_start(GTK_BOX(qrow), s.trace_query, TRUE, TRUE, 0);
   gtk_box_pack_start(GTK_BOX(qrow), qbtn, FALSE, FALSE, 0);
@@ -1254,7 +1253,7 @@ inline int run_studio(int argc, char **argv) {
   s.prompt_sys = ui::make_input("system prompt");
   GtkWidget *ps_btn = ui::make_button("Save Prompt", false);
   g_signal_connect(ps_btn, "clicked", G_CALLBACK(on_save_prompt), &s);
-  GtkWidget *pd_btn = ui::make_button("Del Prompt", false);
+  GtkWidget *pd_btn = ui::make_danger_button("Del Prompt");
   g_signal_connect(pd_btn, "clicked", G_CALLBACK(on_delete_prompt), &s);
   GtkWidget *be_btn = ui::make_button("Batch Suite", false);
   g_signal_connect(be_btn, "clicked", G_CALLBACK(on_batch_eval), &s);
