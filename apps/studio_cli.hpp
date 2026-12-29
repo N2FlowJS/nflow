@@ -1738,6 +1738,42 @@ inline StudioConfirmCopy confirm_clear_traces_copy() {
       "Clear"};
 }
 
+struct TraceListItemCopy {
+  std::string label;
+  std::string title;
+  std::string subtitle;
+  std::string badge;
+  bool badge_danger = false;
+  bool badge_neutral = false;
+};
+
+inline TraceListItemCopy format_trace_list_item(
+    int index,
+    const std::string &model,
+    const std::string &status,
+    const std::string &latency_ms,
+    const std::string &cache = "",
+    const std::string &provider = "") {
+  TraceListItemCopy out;
+  const std::string safe_model = model.empty() ? std::string("trace") : model;
+  const std::string safe_status = status.empty() ? std::string("-") : status;
+  const std::string safe_lat = latency_ms.empty() ? std::string("0") : latency_ms;
+  const std::string idx_prefix = "#" + std::to_string(index) + "  ";
+  out.title = idx_prefix + safe_model;
+  out.label = out.title + "  (" + safe_status + ", " + safe_lat + "ms)";
+  out.subtitle = "status=" + safe_status + "  \xE2\x80\xA2  latency=" + safe_lat + "ms";
+  if (!cache.empty()) {
+    out.subtitle += "  \xE2\x80\xA2  cache=" + cache;
+  }
+  if (!provider.empty()) {
+    out.subtitle += "  \xE2\x80\xA2  " + provider;
+  }
+  out.badge = safe_status;
+  out.badge_danger = (!safe_status.empty() && safe_status[0] >= '4');
+  out.badge_neutral = (safe_status == "-");
+  return out;
+}
+
 }  // namespace nflow_studio_cli
 
 #endif

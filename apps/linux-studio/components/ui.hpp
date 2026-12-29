@@ -497,6 +497,19 @@ inline GtkWidget *make_input(
   return entry;
 }
 
+inline GtkWidget *make_search_input(
+    const char *placeholder = nullptr,
+    const char *initial_text = nullptr,
+    bool monospace = false) {
+#ifdef NFLOW_HAS_NUI
+  GtkWidget *entry = nui::gtk3::make_search_input(placeholder, initial_text);
+  if (monospace) add_class(entry, "nb-mono");
+  return entry;
+#else
+  return make_input(placeholder, initial_text, monospace);
+#endif
+}
+
 inline GtkWidget *make_select(
     const char *const *options,
     size_t count,

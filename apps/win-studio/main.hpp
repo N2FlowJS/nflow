@@ -405,18 +405,20 @@ struct State {
       int idx = static_cast<int>(pg.shown_from > 0U ? pg.shown_from : 1U);
       for (const auto &obj : split_json_objects(pg.page_json)) {
         std::string model = extract_str(obj, "model");
-        if (model.empty()) model = "trace";
         std::string status = extract_num_str(obj, "status");
         std::string lat = extract_num_str(obj, "latency_ms");
-        std::string lbl = "#" + std::to_string(idx) + "  " + model + "  (" + status + ", " + lat + "ms)";
+        std::string cache = extract_str(obj, "cache");
+        std::string provider = extract_str(obj, "provider");
+        const auto titem = nflow_studio_cli::format_trace_list_item(
+            idx++, model, status, lat, cache, provider);
         ListItem item;
-        item.label = lbl;
+        item.label = titem.label;
         item.detail = pretty_json(obj);
-        item.title = "#" + std::to_string(idx++) + "  " + model;
-        item.subtitle = "status=" + status + "  \xE2\x80\xA2  latency=" + lat + "ms";
-        item.badge = status;
-        item.badge_danger = (!status.empty() && status[0] >= '4');
-        item.badge_neutral = (status == "-");
+        item.title = titem.title;
+        item.subtitle = titem.subtitle;
+        item.badge = titem.badge;
+        item.badge_danger = titem.badge_danger;
+        item.badge_neutral = titem.badge_neutral;
         current_items.push_back(std::move(item));
       }
     } else if (active_tab == 3) {
@@ -1615,7 +1617,8 @@ inline LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
           }
         }
       } else if (id == ID_BTN_FILTER_TRACES ||
-                 (id == ID_COMBO_TRACE_FILTER && HIWORD(wp) == CBN_SELCHANGE)) {
+                 (id == ID_COMBO_TRACE_FILTER && HIWORD(wp) == CBN_SELCHANGE) ||
+                 (id == ID_EDIT_TRACE_QUERY && HIWORD(wp) == EN_CHANGE && g_state->active_tab == 2)) {
         if (g_state->combo_trace_filter) {
           LRESULT cur = SendMessageW(g_state->combo_trace_filter, CB_GETCURSEL, 0, 0);
           g_state->trace_filter_idx = (cur >= 0 && cur <= 3) ? static_cast<int>(cur) : 0;

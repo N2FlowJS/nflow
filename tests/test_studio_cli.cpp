@@ -646,6 +646,30 @@ static void test_confirm_copy_helpers() {
   CHECK(std::strcmp(ct.confirm_label, "Clear") == 0);
 }
 
+static void test_format_trace_list_item() {
+  const auto ok = nflow_studio_cli::format_trace_list_item(
+      3, "gpt-4o-mini", "200", "42", "HIT-EXACT", "openai");
+  CHECK(ok.title == "#3  gpt-4o-mini");
+  CHECK(ok.label == "#3  gpt-4o-mini  (200, 42ms)");
+  CHECK(ok.subtitle.find("status=200") != std::string::npos);
+  CHECK(ok.subtitle.find("latency=42ms") != std::string::npos);
+  CHECK(ok.subtitle.find("cache=HIT-EXACT") != std::string::npos);
+  CHECK(ok.subtitle.find("openai") != std::string::npos);
+  CHECK(ok.badge == "200");
+  CHECK(!ok.badge_danger && !ok.badge_neutral);
+
+  const auto err = nflow_studio_cli::format_trace_list_item(
+      7, "claude-3-5", "502", "180");
+  CHECK(err.badge == "502");
+  CHECK(err.badge_danger && !err.badge_neutral);
+
+  const auto empty = nflow_studio_cli::format_trace_list_item(1, "", "", "");
+  CHECK(empty.title == "#1  trace");
+  CHECK(empty.label == "#1  trace  (-, 0ms)");
+  CHECK(empty.badge == "-");
+  CHECK(!empty.badge_danger && empty.badge_neutral);
+}
+
 int main() {
   test_parse_studio_args();
   test_build_config_patch_json();
@@ -660,6 +684,7 @@ int main() {
   test_format_provider_list_item();
   test_paginate_traces_json();
   test_confirm_copy_helpers();
+  test_format_trace_list_item();
   if (g_failures > 0) {
     std::fprintf(stderr, "test_studio_cli: %d failure(s)\n", g_failures);
     return 1;

@@ -568,6 +568,15 @@ inline void on_filter_traces(GtkWidget *, gpointer data) {
   apply_trace_filter_view(*s, true);
 }
 
+inline void on_trace_query_changed(GtkEditable *, gpointer data) {
+  State *s = static_cast<State *>(data);
+  if (!s) return;
+  s->trace_page = 0U;
+  if (!s->raw_traces.empty()) {
+    apply_trace_filter_view(*s, false);
+  }
+}
+
 inline void on_traces_prev(GtkButton *, gpointer data) {
   State *s = static_cast<State *>(data);
   if (!s) return;
@@ -1227,7 +1236,9 @@ inline int run_studio(int argc, char **argv) {
   GtkWidget *t_tr = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
   gtk_container_set_border_width(GTK_CONTAINER(t_tr), 14);
   GtkWidget *qrow = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
-  s.trace_query = ui::make_input("Search traces or recall agent memory on nbase...");
+  s.trace_query = ui::make_search_input("Search traces or recall agent memory on nbase...");
+  g_signal_connect(s.trace_query, "changed", G_CALLBACK(on_trace_query_changed), &s);
+  g_signal_connect(s.trace_query, "activate", G_CALLBACK(on_search_traces_nbase), &s);
   GtkWidget *qbtn = ui::make_button("Search nbase", true);
   g_signal_connect(qbtn, "clicked", G_CALLBACK(on_search_traces_nbase), &s);
   GtkWidget *mem_btn = ui::make_button("Recall Memory", false);
