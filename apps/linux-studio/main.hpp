@@ -825,6 +825,37 @@ inline void on_run_eval(GtkButton *, gpointer data) {
   s->set_status(code == 200 ? "Eval finished." : ("Eval failed (HTTP " + std::to_string(code) + ")."));
 }
 
+inline void on_test_chat(GtkButton *, gpointer data) {
+  State *s = static_cast<State *>(data);
+  const char *m = gtk_entry_get_text(GTK_ENTRY(s->eval_model));
+  const char *sys = s->prompt_sys ? gtk_entry_get_text(GTK_ENTRY(s->prompt_sys)) : "";
+  const char *in = gtk_entry_get_text(GTK_ENTRY(s->eval_input));
+  std::string body, err;
+  if (!nflow_studio_cli::build_chat_completions_json(m, sys, in, &body, &err)) {
+    s->set_status(err.empty() ? "Invalid chat completion inputs." : err);
+    return;
+  }
+  int code = 0;
+  std::string res = s->http_call("POST", "/v1/chat/completions", body, &code);
+  set_text_view(s->eval_out, res.empty() ? "No response from /v1/chat/completions" : pretty_json(res));
+  if (code == 401) {
+    s->set_status("Unauthorized (check --api-key) calling /v1/chat/completions.");
+    return;
+  }
+  if (code == 402) {
+    s->set_status("Daily budget cap reached (HTTP 402) on /v1/chat/completions.");
+    return;
+  }
+  if (code == 429) {
+    s->set_status("Rate limited (HTTP 429) on /v1/chat/completions.");
+    return;
+  }
+  refresh_overview(*s);
+  refresh_traces(*s);
+  s->set_status(code == 200 ? ("Chat completion succeeded (" + std::string(m) + ").")
+                            : ("Chat completion failed (HTTP " + std::to_string(code) + ")."));
+}
+
 inline void on_compare_eval(GtkButton *, gpointer data) {
   State *s = static_cast<State *>(data);
   const char *ma = gtk_entry_get_text(GTK_ENTRY(s->eval_model));
@@ -1229,6 +1260,9 @@ inline int run_studio(int argc, char **argv) {
   s.eval_model_b = gtk_entry_new(); gtk_entry_set_placeholder_text(GTK_ENTRY(s.eval_model_b), "model B (compare)");
   s.eval_input = gtk_entry_new(); gtk_entry_set_placeholder_text(GTK_ENTRY(s.eval_input), "eval input");
   s.eval_expect = gtk_entry_new(); gtk_entry_set_placeholder_text(GTK_ENTRY(s.eval_expect), "expected contains");
+  GtkWidget *chat_btn = gtk_button_new_with_label("Test Chat");
+  ui::add_class(chat_btn, "nb-btn-primary");
+  g_signal_connect(chat_btn, "clicked", G_CALLBACK(on_test_chat), &s);
   GtkWidget *ev_btn = gtk_button_new_with_label("Run Eval");
   g_signal_connect(ev_btn, "clicked", G_CALLBACK(on_run_eval), &s);
   GtkWidget *cmp_btn = gtk_button_new_with_label("Compare A/B");
@@ -1237,6 +1271,7 @@ inline int run_studio(int argc, char **argv) {
   gtk_box_pack_start(GTK_BOX(ev_row), s.eval_model_b, FALSE, FALSE, 0);
   gtk_box_pack_start(GTK_BOX(ev_row), s.eval_input, TRUE, TRUE, 0);
   gtk_box_pack_start(GTK_BOX(ev_row), s.eval_expect, FALSE, FALSE, 0);
+  gtk_box_pack_start(GTK_BOX(ev_row), chat_btn, FALSE, FALSE, 0);
   gtk_box_pack_start(GTK_BOX(ev_row), ev_btn, FALSE, FALSE, 0);
   gtk_box_pack_start(GTK_BOX(ev_row), cmp_btn, FALSE, FALSE, 0);
   gtk_box_pack_start(GTK_BOX(t_pe), ev_row, FALSE, FALSE, 0);

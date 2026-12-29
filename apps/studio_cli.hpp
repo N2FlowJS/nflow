@@ -1086,6 +1086,90 @@ inline TraceFilterResult filter_traces_json(
   return res;
 }
 
+inline bool build_chat_completions_json(
+    const char *model,
+    const char *system_prompt,
+    const char *user_input,
+    std::string *out_json,
+    std::string *out_err) {
+  if (!out_json) return false;
+  out_json->clear();
+  if (out_err) out_err->clear();
+
+  if (!model || model[0] == '\0') {
+    if (out_err) *out_err = "Model is required for chat completion";
+    return false;
+  }
+  size_t mlen = 0U;
+  bool m_non_ws = false;
+  for (const unsigned char *p = reinterpret_cast<const unsigned char *>(model); *p != '\0'; ++p) {
+    if (*p < 0x20U) {
+      if (out_err) *out_err = "Invalid control character in model";
+      return false;
+    }
+    if (*p != ' ' && *p != '\t') m_non_ws = true;
+    if (++mlen >= 64U) {
+      if (out_err) *out_err = "Model too long (max 63 chars)";
+      return false;
+    }
+  }
+  if (!m_non_ws) {
+    if (out_err) *out_err = "Model cannot be blank";
+    return false;
+  }
+
+  bool has_sys = false;
+  if (system_prompt && system_prompt[0] != '\0') {
+    size_t slen = 0U;
+    for (const unsigned char *p = reinterpret_cast<const unsigned char *>(system_prompt); *p != '\0'; ++p) {
+      if (*p < 0x20U && *p != '\n' && *p != '\r' && *p != '\t') {
+        if (out_err) *out_err = "Invalid control character in system_prompt";
+        return false;
+      }
+      if (*p != ' ' && *p != '\t' && *p != '\n' && *p != '\r') has_sys = true;
+      if (++slen >= 4096U) {
+        if (out_err) *out_err = "System prompt too long (max 4095 chars)";
+        return false;
+      }
+    }
+  }
+
+  if (!user_input || user_input[0] == '\0') {
+    if (out_err) *out_err = "Chat input is required";
+    return false;
+  }
+  size_t ulen = 0U;
+  bool u_non_ws = false;
+  for (const unsigned char *p = reinterpret_cast<const unsigned char *>(user_input); *p != '\0'; ++p) {
+    if (*p < 0x20U && *p != '\n' && *p != '\r' && *p != '\t') {
+      if (out_err) *out_err = "Invalid control character in chat input";
+      return false;
+    }
+    if (*p != ' ' && *p != '\t' && *p != '\n' && *p != '\r') u_non_ws = true;
+    if (++ulen >= 4096U) {
+      if (out_err) *out_err = "Chat input too long (max 4095 chars)";
+      return false;
+    }
+  }
+  if (!u_non_ws) {
+    if (out_err) *out_err = "Chat input cannot be blank";
+    return false;
+  }
+
+  *out_json = "{\"model\":\"";
+  append_json_escaped(*out_json, model);
+  *out_json += "\",\"messages\":[";
+  if (has_sys) {
+    *out_json += "{\"role\":\"system\",\"content\":\"";
+    append_json_escaped(*out_json, system_prompt);
+    *out_json += "\"},";
+  }
+  *out_json += "{\"role\":\"user\",\"content\":\"";
+  append_json_escaped(*out_json, user_input);
+  *out_json += "\"}]}";
+  return true;
+}
+
 }  // namespace nflow_studio_cli
 
 #endif

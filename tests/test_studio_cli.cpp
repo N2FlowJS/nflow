@@ -341,6 +341,22 @@ static void test_provider_and_path_builders() {
 
   auto r_bad = filter_traces_json("", TraceFilterMode::ALL, "x");
   CHECK(r_bad.total == 0U && r_bad.matched == 0U && r_bad.filtered_json == "{\"traces\":[]}");
+
+  /* Live /v1/chat/completions payload builder */
+  using nflow_studio_cli::build_chat_completions_json;
+  CHECK(build_chat_completions_json("gpt-4o", "", "hello \"world\"\nline2", &body, &err) && err.empty());
+  CHECK(body == "{\"model\":\"gpt-4o\",\"messages\":[{\"role\":\"user\",\"content\":\"hello \\\"world\\\"\\nline2\"}]}");
+  CHECK(build_chat_completions_json("gpt-4o", "be concise\\clear", "ping", &body, &err) && err.empty());
+  CHECK(body == "{\"model\":\"gpt-4o\",\"messages\":[{\"role\":\"system\",\"content\":\"be concise\\\\clear\"},{\"role\":\"user\",\"content\":\"ping\"}]}");
+  CHECK(!build_chat_completions_json("", "", "ping", &body, &err) && !err.empty());
+  CHECK(!build_chat_completions_json("   ", "", "ping", &body, &err) && !err.empty());
+  CHECK(!build_chat_completions_json("bad\nmodel", "", "ping", &body, &err) && !err.empty());
+  std::string long_m(64U, 'm');
+  CHECK(!build_chat_completions_json(long_m.c_str(), "", "ping", &body, &err) && !err.empty());
+  CHECK(!build_chat_completions_json("gpt-4o", "", "", &body, &err) && !err.empty());
+  CHECK(!build_chat_completions_json("gpt-4o", "", "  \t\n ", &body, &err) && !err.empty());
+  CHECK(!build_chat_completions_json("gpt-4o", "bad\x01sys", "ping", &body, &err) && !err.empty());
+  CHECK(!build_chat_completions_json("gpt-4o", "", "bad\x01in", &body, &err) && !err.empty());
 }
 
 int main() {

@@ -90,6 +90,7 @@ enum {
   ID_BTN_SAVE_TRACES = 147,
   ID_COMBO_TRACE_FILTER = 148,
   ID_BTN_FILTER_TRACES = 149,
+  ID_BTN_TEST_CHAT = 150,
   ID_TIMER_STATS = 301
 };
 
@@ -186,6 +187,7 @@ struct State {
   HWND edit_eval_model_b = nullptr;
   HWND edit_eval_input = nullptr;
   HWND edit_eval_expect = nullptr;
+  HWND btn_test_chat = nullptr;
   HWND btn_run_eval = nullptr;
   HWND btn_compare_eval = nullptr;
   HWND btn_batch_eval = nullptr;
@@ -632,9 +634,9 @@ inline void layout_controls(HWND hwnd, int w, int h) {
       MoveWindow(s->btn_save_prompt, 22 + cw - 14 - pr_btn_w, 187, pr_btn_w, 28, TRUE);
     }
 
-    const int ev_mdl_w = 92, ev_mdlb_w = 92, ev_exp_w = 128, ev_btn_w = 84, ev_cmp_w = 98;
-    int ev_in_w = cw - 28 - ev_mdl_w - ev_mdlb_w - ev_exp_w - ev_btn_w - ev_cmp_w - 40;
-    if (ev_in_w < 100) ev_in_w = 100;
+    const int ev_mdl_w = 92, ev_mdlb_w = 92, ev_exp_w = 118, ev_chat_w = 82, ev_btn_w = 78, ev_cmp_w = 94;
+    int ev_in_w = cw - 28 - ev_mdl_w - ev_mdlb_w - ev_exp_w - ev_chat_w - ev_btn_w - ev_cmp_w - 48;
+    if (ev_in_w < 80) ev_in_w = 80;
     int ex = 36;
     if (s->edit_eval_model) {
       ShowWindow(s->edit_eval_model, is_prm ? SW_SHOW : SW_HIDE);
@@ -654,6 +656,10 @@ inline void layout_controls(HWND hwnd, int w, int h) {
     if (s->edit_eval_expect) {
       ShowWindow(s->edit_eval_expect, is_prm ? SW_SHOW : SW_HIDE);
       MoveWindow(s->edit_eval_expect, ex, 242, ev_exp_w, 26, TRUE);
+    }
+    if (s->btn_test_chat) {
+      ShowWindow(s->btn_test_chat, is_prm ? SW_SHOW : SW_HIDE);
+      MoveWindow(s->btn_test_chat, 22 + cw - 14 - ev_cmp_w - 8 - ev_btn_w - 8 - ev_chat_w, 241, ev_chat_w, 28, TRUE);
     }
     if (s->btn_run_eval) {
       ShowWindow(s->btn_run_eval, is_prm ? SW_SHOW : SW_HIDE);
@@ -1166,10 +1172,12 @@ inline LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
       s->edit_eval_model = make_prompt_edit(ID_EDIT_EVAL_MODEL, L"model A", 92);
       s->edit_eval_model_b = make_prompt_edit(ID_EDIT_EVAL_MODEL_B, L"model B", 92);
       s->edit_eval_input = make_prompt_edit(ID_EDIT_EVAL_INPUT, L"eval input", 220);
-      s->edit_eval_expect = make_prompt_edit(ID_EDIT_EVAL_EXPECT, L"expected contains", 128);
-      s->btn_run_eval = ui::make_button(hwnd, hinst, ID_BTN_RUN_EVAL, "Run Eval", 0, 0, 84, 28,
-                                        s->theme.font_bold, BS_OWNERDRAW);
-      s->btn_compare_eval = ui::make_button(hwnd, hinst, ID_BTN_COMPARE_EVAL, "Compare A/B", 0, 0, 98, 28,
+      s->edit_eval_expect = make_prompt_edit(ID_EDIT_EVAL_EXPECT, L"expected contains", 118);
+      s->btn_test_chat = ui::make_button(hwnd, hinst, ID_BTN_TEST_CHAT, "Test Chat", 0, 0, 82, 28,
+                                         s->theme.font_bold, BS_OWNERDRAW);
+      s->btn_run_eval = ui::make_button(hwnd, hinst, ID_BTN_RUN_EVAL, "Run Eval", 0, 0, 78, 28,
+                                        s->theme.font_ui, BS_OWNERDRAW);
+      s->btn_compare_eval = ui::make_button(hwnd, hinst, ID_BTN_COMPARE_EVAL, "Compare A/B", 0, 0, 94, 28,
                                             s->theme.font_ui, BS_OWNERDRAW);
 
       s->btn_upd_check = ui::make_button(hwnd, hinst, ID_BTN_UPD_CHECK, "Check & Update", 0, 0, 130, 26, s->theme.font_bold, BS_OWNERDRAW);
@@ -1890,6 +1898,41 @@ inline LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
           g_state->status_msg = "Unauthorized (401): provide valid --api-key for /api/evals/run.";
         } else {
           g_state->status_msg = "Eval failed (HTTP " + std::to_string(code_http) + ").";
+        }
+        InvalidateRect(hwnd, nullptr, FALSE);
+      } else if (id == ID_BTN_TEST_CHAT) {
+        char emdl[128] = {0}, psys[4096] = {0}, ein[4096] = {0};
+        if (g_state->edit_eval_model) GetWindowTextA(g_state->edit_eval_model, emdl, static_cast<int>(sizeof(emdl) - 1));
+        if (g_state->edit_prompt_sys) GetWindowTextA(g_state->edit_prompt_sys, psys, static_cast<int>(sizeof(psys) - 1));
+        if (g_state->edit_eval_input) GetWindowTextA(g_state->edit_eval_input, ein, static_cast<int>(sizeof(ein) - 1));
+        std::string payload, err;
+        if (!nflow_studio_cli::build_chat_completions_json(emdl, psys, ein, &payload, &err)) {
+          g_state->status_msg = err.empty() ? "Invalid chat completion inputs." : err;
+          InvalidateRect(hwnd, nullptr, FALSE);
+          return 0;
+        }
+        nflow_http_response_t res;
+        std::memset(&res, 0, sizeof(res));
+        nflow_status_t st = nflow_http_request(g_state->host.c_str(), g_state->port, "POST", "/v1/chat/completions",
+                                               g_state->api_key.empty() ? nullptr : g_state->api_key.c_str(), nullptr,
+                                               "application/json", payload.c_str(), payload.size(), 15000, &res);
+        int code_http = res.status_code;
+        std::string rbody = (st == NFLOW_OK && res.body) ? std::string(res.body, res.body_len) : "";
+        nflow_http_response_free(&res);
+        if (!rbody.empty()) {
+          g_state->set_detail_text("[Chat Completion - POST /v1/chat/completions]\r\n" + State::pretty_json(rbody));
+        }
+        if (st == NFLOW_OK && code_http == 200) {
+          g_state->status_msg = "Chat completion succeeded (" + std::string(emdl) + ").";
+          g_state->refresh();
+        } else if (st == NFLOW_OK && code_http == 401) {
+          g_state->status_msg = "Unauthorized (401): provide valid --api-key for /v1/chat/completions.";
+        } else if (st == NFLOW_OK && code_http == 402) {
+          g_state->status_msg = "Daily budget cap reached (HTTP 402) on /v1/chat/completions.";
+        } else if (st == NFLOW_OK && code_http == 429) {
+          g_state->status_msg = "Rate limited (HTTP 429) on /v1/chat/completions.";
+        } else {
+          g_state->status_msg = "Chat completion failed (HTTP " + std::to_string(code_http) + ").";
         }
         InvalidateRect(hwnd, nullptr, FALSE);
       } else if (id == ID_BTN_COMPARE_EVAL) {
