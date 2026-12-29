@@ -925,24 +925,11 @@ inline void paint_main(HWND hwnd) {
 
   RECT badge = {cli.right - 364, 21, cli.right - 208, 51};
   if (badge.left > 290) {
-    if (s.online) {
-      ui::draw_badge(hdc, badge, "GATEWAY RUNNING", s.theme);
-    } else {
-      HBRUSH br = CreateSolidBrush(s.dark ? RGB(127, 29, 29) : RGB(254, 242, 242));
-      HPEN pen = CreatePen(PS_SOLID, 1, s.dark ? RGB(220, 38, 38) : RGB(252, 165, 165));
-      FillRect(hdc, &badge, br);
-      HGDIOBJ op = SelectObject(hdc, pen);
-      HGDIOBJ ob = SelectObject(hdc, GetStockObject(NULL_BRUSH));
-      Rectangle(hdc, badge.left, badge.top, badge.right, badge.bottom);
-      SelectObject(hdc, ob);
-      SelectObject(hdc, op);
-      DeleteObject(br);
-      DeleteObject(pen);
-      SelectObject(hdc, s.theme.font_bold);
-      SetTextColor(hdc, s.dark ? RGB(252, 165, 165) : RGB(185, 28, 28));
-      RECT copy = badge;
-      DrawTextA(hdc, "OFFLINE", -1, &copy, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
-    }
+    ui::draw_badge_tone(
+        hdc, badge,
+        s.online ? "GATEWAY RUNNING" : "OFFLINE",
+        nflow_studio_cli::gateway_badge_tone(true, s.online),
+        s.theme);
   }
 
   const char *titles[5] = {
@@ -1008,13 +995,13 @@ inline void paint_main(HWND hwnd) {
     ui::draw_card(hdc, 22, 178, cw, (cli.bottom - 40) - 178, s.theme);
   }
 
-  RECT ftr = {0, cli.bottom - 27, cli.right, cli.bottom};
+  RECT ftr = {0, cli.bottom - 30, cli.right, cli.bottom};
   FillRect(hdc, &ftr, s.theme.br_white);
+  RECT frt = {20, cli.bottom - 27, (cli.right > 220) ? (cli.right - 188) : (cli.right - 20), cli.bottom - 3};
+  ui::draw_toast(hdc, frt, s.status_msg.c_str(), nflow_studio_cli::infer_status_tone(s.status_msg), s.theme);
   SelectObject(hdc, s.theme.font_ui);
   SetTextColor(hdc, s.theme.muted);
-  RECT frt = {20, cli.bottom - 27, cli.right - 180, cli.bottom};
-  DrawTextA(hdc, s.status_msg.c_str(), -1, &frt, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
-  RECT fdev = {cli.right - 176, cli.bottom - 27, cli.right - 20, cli.bottom};
+  RECT fdev = {cli.right - 176, cli.bottom - 27, cli.right - 20, cli.bottom - 3};
   DrawTextA(hdc, NFLOW_COMPANY_NAME "  |  " NFLOW_LICENSE_NAME, -1, &fdev, DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
 
   // Subtle flat borders around visible input controls (replaces harsh 3D CLIENTEDGE)

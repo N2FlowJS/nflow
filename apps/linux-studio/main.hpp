@@ -25,14 +25,14 @@ inline void refresh_overview(State &s) {
   std::string hf = s.http_call("GET", "/api/health/full");
   if (code != 200 || stats.empty()) {
     s.gw_online = false;
-    gtk_label_set_text(GTK_LABEL(s.conn_badge), "OFFLINE");
+    s.set_conn_badge("OFFLINE", nflow_studio_cli::gateway_badge_tone(true, false));
     if (s.gw_btn) gtk_button_set_label(GTK_BUTTON(s.gw_btn), "Start Gateway");
     set_text_view(s.ov_detail, "Cannot reach nflowd at " + s.url + "\nClick 'Start Gateway' or run: nflowd --port 8787");
-    s.set_status("Disconnected from " + s.url);
+    s.set_status("Disconnected from " + s.url, "err");
     return;
   }
   s.gw_online = true;
-  gtk_label_set_text(GTK_LABEL(s.conn_badge), "GATEWAY RUNNING");
+  s.set_conn_badge("GATEWAY RUNNING", nflow_studio_cli::gateway_badge_tone(true, true));
   if (s.gw_btn) gtk_button_set_label(GTK_BUTTON(s.gw_btn), s.gw_pid > 0 ? "Stop Gateway" : "Gateway Active");
   const auto ov = nflow_studio_cli::summarize_gateway_overview(stats, 0U);
   gtk_label_set_text(GTK_LABEL(s.kpi_reqs), ov.reqs_text.c_str());
@@ -382,10 +382,10 @@ inline void on_toggle_gateway(GtkButton *, gpointer data) {
         st->gw_pid = 0;
         st->gw_online = false;
         if (st->gw_btn) gtk_button_set_label(GTK_BUTTON(st->gw_btn), "Start Gateway");
-        if (st->conn_badge) gtk_label_set_text(GTK_LABEL(st->conn_badge), "OFFLINE");
+        st->set_conn_badge("OFFLINE", nflow_studio_cli::gateway_badge_tone(true, false));
         char msg[96];
         std::snprintf(msg, sizeof(msg), "nflowd exited (status=%d).", status);
-        st->set_status(msg);
+        st->set_status(msg, "err");
       }
     }, s);
     s->set_status("Starting nflowd on " + s->url + "...");
@@ -1073,10 +1073,10 @@ inline int run_studio(int argc, char **argv) {
   gtk_box_pack_start(GTK_BOX(title_box), sub, FALSE, FALSE, 0);
   gtk_box_pack_start(GTK_BOX(hdr), title_box, FALSE, FALSE, 0);
 
-  s.conn_badge = gtk_label_new("CHECKING...");
-  gtk_widget_set_valign(s.conn_badge, GTK_ALIGN_CENTER);
-  ui::add_class(s.conn_badge, "nb-badge");
-  gtk_box_pack_start(GTK_BOX(hdr), s.conn_badge, FALSE, FALSE, 6);
+  s.conn_badge_slot = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
+  gtk_widget_set_valign(s.conn_badge_slot, GTK_ALIGN_CENTER);
+  s.set_conn_badge("CHECKING...", nflow_studio_cli::gateway_badge_tone(false, false));
+  gtk_box_pack_start(GTK_BOX(hdr), s.conn_badge_slot, FALSE, FALSE, 6);
 
   s.gw_btn = ui::make_button("Start Gateway", false);
   g_signal_connect(s.gw_btn, "clicked", G_CALLBACK(on_toggle_gateway), &s);
@@ -1326,14 +1326,14 @@ inline int run_studio(int argc, char **argv) {
   gtk_box_pack_start(GTK_BOX(t_cf), cf_btns, FALSE, FALSE, 0);
   gtk_notebook_append_page(GTK_NOTEBOOK(s.notebook), t_cf, gtk_label_new("Configuration"));
 
-  /* Footer status bar (matches nbase Studio) */
+  /* Footer status toast (matches nbase & nhub Studio) */
   GtkWidget *ftr = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
   ui::add_class(ftr, "nb-footer");
-  s.status_label = gtk_label_new("Ready.");
-  gtk_widget_set_halign(s.status_label, GTK_ALIGN_START);
+  s.status_toast_slot = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
+  s.set_status("Ready.", "neutral");
   GtkWidget *ftr_dev = gtk_label_new(NFLOW_COMPANY_NAME "  |  " NFLOW_LICENSE_NAME);
   gtk_widget_set_halign(ftr_dev, GTK_ALIGN_END);
-  gtk_box_pack_start(GTK_BOX(ftr), s.status_label, TRUE, TRUE, 0);
+  gtk_box_pack_start(GTK_BOX(ftr), s.status_toast_slot, TRUE, TRUE, 0);
   gtk_box_pack_end(GTK_BOX(ftr), ftr_dev, FALSE, FALSE, 0);
   gtk_box_pack_end(GTK_BOX(s.root_box), ftr, FALSE, FALSE, 0);
 

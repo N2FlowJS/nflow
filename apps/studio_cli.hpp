@@ -1360,6 +1360,31 @@ inline GatewayOverviewSummary summarize_gateway_overview(
   return s;
 }
 
+inline const char *gateway_badge_tone(bool checked, bool online) {
+  if (!checked) return "neutral";
+  return online ? "ok" : "err";
+}
+
+inline const char *infer_status_tone(const std::string &msg) {
+  if (msg.empty()) return "neutral";
+  const char *m = msg.c_str();
+  static const char *const kErrWords[] = {
+      "failed", "error", "unauthorized", "cannot ",
+      "invalid", "offline", "disconnected", "unreachable"};
+  for (const char *kw : kErrWords) {
+    if (contains_ci_ascii(m, kw)) return "err";
+  }
+  static const char *const kOkWords[] = {
+      "connected", "up to date", "saved", "added ",
+      "deleted ", "reset circuit", "cleared", "exported",
+      "recalled", "applied", "probed", "verified",
+      "chat ok", "online"};
+  for (const char *kw : kOkWords) {
+    if (contains_ci_ascii(m, kw)) return "ok";
+  }
+  return "neutral";
+}
+
 }  // namespace nflow_studio_cli
 
 #endif

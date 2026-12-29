@@ -15,6 +15,8 @@ extern "C" {
 #include "http.h"
 #include "json.h"
 }
+#include "components/ui.hpp"
+#include "../studio_cli.hpp"
 
 namespace linux_studio {
 
@@ -29,8 +31,8 @@ struct State {
   GtkWidget *root_box = nullptr;
   GtkWidget *notebook = nullptr;
   GtkWidget *theme_btn = nullptr;
-  GtkWidget *status_label = nullptr;
-  GtkWidget *conn_badge = nullptr;
+  GtkWidget *status_toast_slot = nullptr;
+  GtkWidget *conn_badge_slot = nullptr;
   GtkWidget *gw_btn = nullptr;
   GPid gw_pid = 0;
   bool gw_online = false;
@@ -104,8 +106,15 @@ struct State {
     return out;
   }
 
-  void set_status(const std::string &msg) {
-    if (status_label) gtk_label_set_text(GTK_LABEL(status_label), msg.c_str());
+  void set_conn_badge(const char *label, const char *tone = "neutral") {
+    if (conn_badge_slot) ui::set_badge(conn_badge_slot, label, tone);
+  }
+
+  void set_status(const std::string &msg, const char *tone = nullptr) {
+    if (status_toast_slot) {
+      const char *resolved = (tone && tone[0] != '\0') ? tone : nflow_studio_cli::infer_status_tone(msg);
+      ui::set_toast(status_toast_slot, msg.c_str(), resolved);
+    }
   }
 
   bool apply_url(const std::string &new_url) {

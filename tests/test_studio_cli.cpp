@@ -417,12 +417,28 @@ static void test_provider_and_path_builders() {
   CHECK(!ov_empty.online && ov_empty.reqs_text == "-" && ov_empty.budget_pct == 0.0);
 }
 
+static void test_status_and_badge_tone_helpers() {
+  CHECK(std::string(nflow_studio_cli::gateway_badge_tone(false, false)) == "neutral");
+  CHECK(std::string(nflow_studio_cli::gateway_badge_tone(false, true)) == "neutral");
+  CHECK(std::string(nflow_studio_cli::gateway_badge_tone(true, true)) == "ok");
+  CHECK(std::string(nflow_studio_cli::gateway_badge_tone(true, false)) == "err");
+
+  CHECK(std::string(nflow_studio_cli::infer_status_tone("Ready.")) == "neutral");
+  CHECK(std::string(nflow_studio_cli::infer_status_tone("Connecting to nflowd...")) == "neutral");
+  CHECK(std::string(nflow_studio_cli::infer_status_tone("Connected to http://127.0.0.1:8787")) == "ok");
+  CHECK(std::string(nflow_studio_cli::infer_status_tone("Saved providers configuration to disk.")) == "ok");
+  CHECK(std::string(nflow_studio_cli::infer_status_tone("Unauthorized (401): provide valid --api-key")) == "err");
+  CHECK(std::string(nflow_studio_cli::infer_status_tone("Gateway offline at http://127.0.0.1:8787")) == "err");
+  CHECK(std::string(nflow_studio_cli::infer_status_tone("Trace search failed (HTTP 500).")) == "err");
+}
+
 int main() {
   test_parse_studio_args();
   test_build_config_patch_json();
   test_parse_double_range();
   test_prompt_and_eval_builders();
   test_provider_and_path_builders();
+  test_status_and_badge_tone_helpers();
   if (g_failures > 0) {
     std::fprintf(stderr, "test_studio_cli: %d failure(s)\n", g_failures);
     return 1;

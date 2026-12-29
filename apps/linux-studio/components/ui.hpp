@@ -201,6 +201,57 @@ inline GtkWidget *make_stripe() {
 #endif
 }
 
+inline void clear_container(GtkWidget *box) {
+  if (!box) return;
+  GList *children = gtk_container_get_children(GTK_CONTAINER(box));
+  for (GList *it = children; it != nullptr; it = it->next) {
+    gtk_widget_destroy(GTK_WIDGET(it->data));
+  }
+  g_list_free(children);
+}
+
+inline GtkWidget *make_badge_tone(const char *text, const char *tone = "neutral") {
+#ifdef NFLOW_HAS_NUI
+  if (tone && std::strcmp(tone, "ok") == 0) return nui::gtk3::make_badge_tone(text, NUI_TONE_OK);
+  if (tone && std::strcmp(tone, "err") == 0) return nui::gtk3::make_badge_tone(text, NUI_TONE_ERR);
+  return nui::gtk3::make_neutral_badge(text);
+#else
+  (void)tone;
+  GtkWidget *lbl = gtk_label_new(text ? text : "");
+  add_class(lbl, "nb-badge");
+  return lbl;
+#endif
+}
+
+inline void set_badge(GtkWidget *slot, const char *text, const char *tone = "neutral") {
+  if (!slot) return;
+  clear_container(slot);
+  GtkWidget *badge = make_badge_tone(text, tone);
+  gtk_widget_set_valign(badge, GTK_ALIGN_CENTER);
+  gtk_box_pack_start(GTK_BOX(slot), badge, FALSE, FALSE, 0);
+  gtk_widget_show_all(slot);
+}
+
+inline void set_toast(GtkWidget *slot, const char *msg, const char *tone = "neutral") {
+  if (!slot) return;
+  clear_container(slot);
+#ifdef NFLOW_HAS_NUI
+  nui_tone_t t = NUI_TONE_NEUTRAL;
+  if (tone && std::strcmp(tone, "ok") == 0) {
+    t = NUI_TONE_OK;
+  } else if (tone && std::strcmp(tone, "err") == 0) {
+    t = NUI_TONE_ERR;
+  }
+  GtkWidget *toast = nui::gtk3::make_toast(msg ? msg : "", t);
+#else
+  (void)tone;
+  GtkWidget *toast = gtk_label_new(msg ? msg : "");
+  gtk_widget_set_halign(toast, GTK_ALIGN_START);
+#endif
+  gtk_box_pack_start(GTK_BOX(slot), toast, TRUE, TRUE, 0);
+  gtk_widget_show_all(slot);
+}
+
 inline GtkWidget *make_card(const char *title, GtkWidget *header_right = nullptr) {
   GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 10);
   add_class(box, "nb-card");
