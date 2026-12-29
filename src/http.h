@@ -14,6 +14,9 @@ typedef struct {
 
 void nflow_http_response_free(nflow_http_response_t *res);
 
+/* Decodes an HTTP/1.1 Transfer-Encoding: chunked body safely. Caller frees return buffer. */
+char *nflow_http_decode_chunked(const char *src, size_t src_len, size_t *out_len);
+
 /* Performs a synchronous HTTP/1.1 request using plain POSIX/Winsock sockets (or OpenSSL when NFLOW_USE_TLS=1). */
 nflow_status_t nflow_http_request_ex(
     const char *host,

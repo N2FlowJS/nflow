@@ -1330,6 +1330,45 @@ static void test_parse_http_url_ipv6(void) {
   CHECK(strcmp(dec, "a b c") == 0);
   CHECK(!nflow_url_decode_component("%ZZ", 3U, dec, sizeof(dec), false));
   CHECK(!nflow_url_decode_component("%00", 3U, dec, sizeof(dec), false));
+
+  /* Safe HTTP chunked decoding (extensions + 64-bit overflow guard) */
+  size_t clen = 0U;
+  char *c1 = nflow_http_decode_chunked("5\r\nhello\r\n6;ext=1\r\n world\r\n0\r\n\r\n", 29U, &clen);
+  CHECK(c1 && clen == 11U && strcmp(c1, "hello world") == 0);
+  free(c1);
+
+  const char *ovf_raw = "ffffffffffffffff\r\nhi";
+  char *c2 = nflow_http_decode_chunked(ovf_raw, strlen(ovf_raw), &clen);
+  CHECK(c2 && clen == 2U && strcmp(c2, "hi") == 0);
+  free(c2);
+
+  /* CRLF header injection rejection before dialing upstream */
+  nflow_http_response_t hres;
+  CHECK(nflow_http_request("127.0.0.1", 1, "GET", "/ok\r\nX-Evil: 1", NULL, NULL, "application/json", NULL, 0U, 100, &hres) == NFLOW_ERR_INVALID);
+  CHECK(nflow_http_request("127.0.0.1", 1, "GET", "/ok", "tok\nEvil: 1", NULL, "application/json", NULL, 0U, 100, &hres) == NFLOW_ERR_INVALID);
+  CHECK(nflow_http_request("127.0.0.1", 1, "GET", "/ok", NULL, "key\rEvil: 1", "application/json", NULL, 0U, 100, &hres) == NFLOW_ERR_INVALID);
+
+  /* Long extra_headers in nflow_http_send_response must dynamically grow instead of stack OOB read */
+  int sp[2] = {-1, -1};
+  CHECK(socketpair(AF_UNIX, SOCK_STREAM, 0, sp) == 0);
+  char big_eh[2400];
+  memset(big_eh, 'a', sizeof(big_eh));
+  memcpy(big_eh, "X-Long: ", 8U);
+  big_eh[2300] = '\r';
+  big_eh[2301] = '\n';
+  big_eh[2302] = '\0';
+  nflow_http_send_response(sp[0], 200, "OK", "text/plain", big_eh, "ok", 2U);
+  close(sp[0]);
+  char rbuf[4096];
+  size_t rtot = 0U;
+  for (;;) {
+    ssize_t nr = recv(sp[1], rbuf + rtot, sizeof(rbuf) - 1U - rtot, 0);
+    if (nr <= 0) break;
+    rtot += (size_t)nr;
+  }
+  close(sp[1]);
+  rbuf[rtot] = '\0';
+  CHECK(rtot > 2350U && strstr(rbuf, "\r\n\r\nok") != NULL);
 }
 
 static void test_config_ipv6_save_load_and_env_bounds(void) {

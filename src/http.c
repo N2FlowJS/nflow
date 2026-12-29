@@ -140,35 +140,83 @@ static long parse_content_length(const char *hdr) {
   return -1;
 }
 
-static char *decode_chunked(const char *src, size_t src_len, size_t *out_len) {
-  char *dst = (char *)malloc(src_len + 1);
+char *nflow_http_decode_chunked(const char *src, size_t src_len, size_t *out_len) {
+  if (out_len) {
+    *out_len = 0U;
+  }
+  char *dst = (char *)malloc(src_len + 1U);
   if (!dst) {
     return NULL;
   }
-  size_t pos = 0;
-  size_t j = 0;
+  if (!src || src_len == 0U) {
+    dst[0] = '\0';
+    return dst;
+  }
+  size_t pos = 0U;
+  size_t j = 0U;
   while (pos < src_len) {
-    char *end = NULL;
-    unsigned long chunk = strtoul(src + pos, &end, 16);
-    if (!end || end == src + pos) {
+    size_t line_end = pos;
+    bool found_crlf = false;
+    while (line_end + 1U < src_len) {
+      if (src[line_end] == '\r' && src[line_end + 1U] == '\n') {
+        found_crlf = true;
+        break;
+      }
+      line_end++;
+    }
+    if (!found_crlf) {
       break;
     }
-    const char *crlf = strstr(end, "\r\n");
-    if (!crlf) {
+    size_t p = pos;
+    while (p < line_end && (src[p] == ' ' || src[p] == '\t')) {
+      p++;
+    }
+    uint64_t chunk = 0ULL;
+    bool has_digit = false;
+    bool overflow = false;
+    bool bad_char = false;
+    while (p < line_end) {
+      unsigned char ch = (unsigned char)src[p];
+      uint64_t d = 0ULL;
+      if (ch >= '0' && ch <= '9') {
+        d = (uint64_t)(ch - '0');
+      } else if (ch >= 'a' && ch <= 'f') {
+        d = (uint64_t)(ch - 'a' + 10);
+      } else if (ch >= 'A' && ch <= 'F') {
+        d = (uint64_t)(ch - 'A' + 10);
+      } else if (ch == ';' || ch == ' ' || ch == '\t') {
+        break;
+      } else {
+        bad_char = true;
+        break;
+      }
+      has_digit = true;
+      if (chunk > (UINT64_MAX - 15ULL) / 16ULL) {
+        overflow = true;
+      } else {
+        chunk = chunk * 16ULL + d;
+      }
+      p++;
+    }
+    if (!has_digit || bad_char) {
       break;
     }
-    pos = (size_t)(crlf + 2 - src);
-    if (chunk == 0) {
+    pos = line_end + 2U;
+    if (!overflow && chunk == 0ULL) {
       break;
     }
-    if (pos + chunk > src_len) {
-      chunk = (unsigned long)(src_len - pos);
+    if (pos >= src_len) {
+      break;
     }
-    memcpy(dst + j, src + pos, chunk);
-    j += chunk;
-    pos += chunk;
-    if (pos + 2 <= src_len && src[pos] == '\r' && src[pos + 1] == '\n') {
-      pos += 2;
+    size_t avail = src_len - pos;
+    size_t take = (overflow || chunk > (uint64_t)avail) ? avail : (size_t)chunk;
+    if (take > 0U) {
+      memcpy(dst + j, src + pos, take);
+      j += take;
+      pos += take;
+    }
+    if (pos + 2U <= src_len && src[pos] == '\r' && src[pos + 1U] == '\n') {
+      pos += 2U;
     }
   }
   dst[j] = '\0';
@@ -176,6 +224,81 @@ static char *decode_chunked(const char *src, size_t src_len, size_t *out_len) {
     *out_len = j;
   }
   return dst;
+}
+
+static bool has_header_crlf(const char *s) {
+  if (!s) {
+    return false;
+  }
+  for (const char *p = s; *p != '\0'; p++) {
+    if (*p == '\r' || *p == '\n') {
+      return true;
+    }
+  }
+  return false;
+}
+
+static bool build_upstream_request_hdr(
+    char *hdr,
+    size_t hdr_cap,
+    size_t *out_len,
+    const char *host,
+    uint16_t port,
+    const char *method,
+    const char *path,
+    const char *accept_hdr,
+    const char *content_type,
+    const char *bearer_token,
+    const char *api_key_header,
+    size_t content_len) {
+  if (!hdr || hdr_cap == 0U || !out_len ||
+      !host || host[0] == '\0' || !method || method[0] == '\0' || !path || path[0] == '\0' ||
+      has_header_crlf(host) || has_header_crlf(method) || has_header_crlf(path) ||
+      has_header_crlf(content_type) || has_header_crlf(bearer_token) || has_header_crlf(api_key_header)) {
+    return false;
+  }
+  const char *ct = content_type ? content_type : "application/json";
+  int hlen = snprintf(
+      hdr,
+      hdr_cap,
+      "%s %s HTTP/1.1\r\n"
+      "Host: %s:%u\r\n"
+      "Connection: close\r\n"
+      "%s"
+      "Content-Type: %s\r\n"
+      "Content-Length: %llu\r\n",
+      method,
+      path,
+      host,
+      (unsigned int)port,
+      accept_hdr ? accept_hdr : "",
+      ct,
+      (unsigned long long)content_len);
+  if (hlen < 0 || (size_t)hlen >= hdr_cap) {
+    return false;
+  }
+  size_t off = (size_t)hlen;
+  if (bearer_token && bearer_token[0] != '\0') {
+    int n = snprintf(hdr + off, hdr_cap - off, "Authorization: Bearer %s\r\n", bearer_token);
+    if (n < 0 || (size_t)n >= hdr_cap - off) {
+      return false;
+    }
+    off += (size_t)n;
+  }
+  if (api_key_header && api_key_header[0] != '\0') {
+    int n = snprintf(hdr + off, hdr_cap - off, "X-API-Key: %s\r\n", api_key_header);
+    if (n < 0 || (size_t)n >= hdr_cap - off) {
+      return false;
+    }
+    off += (size_t)n;
+  }
+  if (off + 2U >= hdr_cap) {
+    return false;
+  }
+  hdr[off++] = '\r';
+  hdr[off++] = '\n';
+  *out_len = off;
+  return true;
 }
 
 typedef struct {
@@ -280,7 +403,21 @@ nflow_status_t nflow_http_request_ex(
     size_t body_len,
     int timeout_ms,
     nflow_http_response_t *out_res) {
-  if (!host || !method || !path || !out_res) {
+  char hdr[2048];
+  size_t off = 0U;
+  if (!build_upstream_request_hdr(
+          hdr,
+          sizeof(hdr),
+          &off,
+          host,
+          port,
+          method,
+          path,
+          "",
+          content_type,
+          bearer_token,
+          api_key_header,
+          body ? body_len : 0U)) {
     return NFLOW_ERR_INVALID;
   }
   memset(out_res, 0, sizeof(*out_res));
@@ -294,45 +431,6 @@ nflow_status_t nflow_http_request_ex(
     close_sock(fd);
     return NFLOW_ERR_UPSTREAM;
   }
-
-  char hdr[2048];
-  int hlen = snprintf(
-      hdr,
-      sizeof(hdr),
-      "%s %s HTTP/1.1\r\n"
-      "Host: %s:%u\r\n"
-      "Connection: close\r\n"
-      "Content-Type: %s\r\n"
-      "Content-Length: %llu\r\n",
-      method,
-      path,
-      host,
-      (unsigned int)port,
-      content_type ? content_type : "application/json",
-      (unsigned long long)(body ? body_len : 0));
-  if (hlen < 0 || (size_t)hlen >= sizeof(hdr)) {
-    io_close(&io);
-    return NFLOW_ERR_INVALID;
-  }
-  size_t off = (size_t)hlen;
-  if (bearer_token && bearer_token[0] != '\0') {
-    int n = snprintf(hdr + off, sizeof(hdr) - off, "Authorization: Bearer %s\r\n", bearer_token);
-    if (n > 0 && (size_t)n < sizeof(hdr) - off) {
-      off += (size_t)n;
-    }
-  }
-  if (api_key_header && api_key_header[0] != '\0') {
-    int n = snprintf(hdr + off, sizeof(hdr) - off, "X-API-Key: %s\r\n", api_key_header);
-    if (n > 0 && (size_t)n < sizeof(hdr) - off) {
-      off += (size_t)n;
-    }
-  }
-  if (off + 2 >= sizeof(hdr)) {
-    io_close(&io);
-    return NFLOW_ERR_INVALID;
-  }
-  hdr[off++] = '\r';
-  hdr[off++] = '\n';
 
   if (!io_send_all(&io, hdr, off) || (body && body_len > 0 && !io_send_all(&io, body, body_len))) {
     io_close(&io);
@@ -381,7 +479,7 @@ nflow_status_t nflow_http_request_ex(
 
   out_res->status_code = parse_status_code(raw);
   if (header_contains_ci(raw, "transfer-encoding: chunked")) {
-    out_res->body = decode_chunked(body_start, raw_body_len, &out_res->body_len);
+    out_res->body = nflow_http_decode_chunked(body_start, raw_body_len, &out_res->body_len);
   } else {
     out_res->body = (char *)malloc(raw_body_len + 1);
     if (out_res->body) {
@@ -429,6 +527,23 @@ nflow_status_t nflow_http_stream_proxy(
   if (out_status_code) {
     *out_status_code = 0;
   }
+  char req_hdr[2048];
+  size_t off = 0U;
+  if (!build_upstream_request_hdr(
+          req_hdr,
+          sizeof(req_hdr),
+          &off,
+          host,
+          port,
+          method,
+          path,
+          "Accept: text/event-stream\r\n",
+          "application/json",
+          bearer_token,
+          NULL,
+          body ? body_len : 0U)) {
+    return NFLOW_ERR_INVALID;
+  }
   int fd = connect_tcp(host, port, timeout_ms);
   if (fd < 0) {
     return NFLOW_ERR_UPSTREAM;
@@ -438,38 +553,6 @@ nflow_status_t nflow_http_stream_proxy(
     close_sock(fd);
     return NFLOW_ERR_UPSTREAM;
   }
-  char req_hdr[2048];
-  int hlen = snprintf(
-      req_hdr,
-      sizeof(req_hdr),
-      "%s %s HTTP/1.1\r\n"
-      "Host: %s:%u\r\n"
-      "Connection: close\r\n"
-      "Accept: text/event-stream\r\n"
-      "Content-Type: application/json\r\n"
-      "Content-Length: %llu\r\n",
-      method,
-      path,
-      host,
-      (unsigned int)port,
-      (unsigned long long)(body ? body_len : 0));
-  if (hlen < 0 || (size_t)hlen >= sizeof(req_hdr)) {
-    io_close(&io);
-    return NFLOW_ERR_INVALID;
-  }
-  size_t off = (size_t)hlen;
-  if (bearer_token && bearer_token[0] != '\0') {
-    int n = snprintf(req_hdr + off, sizeof(req_hdr) - off, "Authorization: Bearer %s\r\n", bearer_token);
-    if (n > 0 && (size_t)n < sizeof(req_hdr) - off) {
-      off += (size_t)n;
-    }
-  }
-  if (off + 2 >= sizeof(req_hdr)) {
-    io_close(&io);
-    return NFLOW_ERR_INVALID;
-  }
-  req_hdr[off++] = '\r';
-  req_hdr[off++] = '\n';
   if (!io_send_all(&io, req_hdr, off) || (body && body_len > 0 && !io_send_all(&io, body, body_len))) {
     io_close(&io);
     return NFLOW_ERR_IO;
@@ -713,10 +796,11 @@ void nflow_http_send_response(
     const char *extra_headers,
     const char *body,
     size_t body_len) {
-  char hdr[1024];
-  int hlen = snprintf(
-      hdr,
-      sizeof(hdr),
+  const char *st_txt = status_text ? status_text : "OK";
+  const char *ct = content_type ? content_type : "application/json";
+  const char *eh = extra_headers ? extra_headers : "";
+  unsigned long long blen = (unsigned long long)(body ? body_len : 0U);
+  const char *fmt =
       "HTTP/1.1 %d %s\r\n"
       "Content-Type: %s\r\n"
       "Content-Length: %llu\r\n"
@@ -725,16 +809,26 @@ void nflow_http_send_response(
       "Access-Control-Allow-Methods: GET, POST, DELETE, OPTIONS\r\n"
       "Access-Control-Expose-Headers: X-NFlow-Cache, X-NFlow-Provider, X-Request-Id\r\n"
       "%s"
-      "Connection: close\r\n\r\n",
-      status_code,
-      status_text ? status_text : "OK",
-      content_type ? content_type : "application/json",
-      (unsigned long long)(body ? body_len : 0),
-      extra_headers ? extra_headers : "");
+      "Connection: close\r\n\r\n";
+  char hdr[2048];
+  int hlen = snprintf(hdr, sizeof(hdr), fmt, status_code, st_txt, ct, blen, eh);
   if (hlen > 0) {
-    (void)send_all(fd, hdr, (size_t)hlen);
+    if ((size_t)hlen < sizeof(hdr)) {
+      (void)send_all(fd, hdr, (size_t)hlen);
+    } else {
+      char *dyn = (char *)malloc((size_t)hlen + 1U);
+      if (dyn) {
+        int hlen2 = snprintf(dyn, (size_t)hlen + 1U, fmt, status_code, st_txt, ct, blen, eh);
+        if (hlen2 > 0 && hlen2 <= hlen) {
+          (void)send_all(fd, dyn, (size_t)hlen2);
+        }
+        free(dyn);
+      } else {
+        (void)send_all(fd, hdr, sizeof(hdr) - 1U);
+      }
+    }
   }
-  if (body && body_len > 0) {
+  if (body && body_len > 0U) {
     (void)send_all(fd, body, body_len);
   }
 }
