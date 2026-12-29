@@ -118,10 +118,20 @@ inline void refresh_providers(State &s) {
   set_text_view(s.prov_view, body.empty() ? "No response from /api/providers" : pretty_json(body));
   if (!s.prov_cards) return;
   clear_box_children(s.prov_cards);
-  if (body.empty()) return;
+  if (body.empty()) {
+    const auto ec = nflow_studio_cli::tab_empty_state_copy(1, false);
+    gtk_box_pack_start(GTK_BOX(s.prov_cards), ui::make_empty_state(ec.title, ec.description), FALSE, FALSE, 6);
+    gtk_widget_show_all(s.prov_cards);
+    return;
+  }
 
   size_t pos = body.find('[');
-  if (pos == std::string::npos) return;
+  if (pos == std::string::npos) {
+    const auto ec = nflow_studio_cli::tab_empty_state_copy(1, true);
+    gtk_box_pack_start(GTK_BOX(s.prov_cards), ui::make_empty_state(ec.title, ec.description), FALSE, FALSE, 6);
+    gtk_widget_show_all(s.prov_cards);
+    return;
+  }
   pos++;
   int count = 0;
   while (pos < body.size()) {
@@ -198,9 +208,8 @@ inline void refresh_providers(State &s) {
     gtk_box_pack_start(GTK_BOX(s.prov_cards), card, FALSE, FALSE, 0);
   }
   if (count == 0) {
-    GtkWidget *empty = gtk_label_new("No providers configured.");
-    ui::add_class(empty, "nb-muted");
-    gtk_box_pack_start(GTK_BOX(s.prov_cards), empty, FALSE, FALSE, 6);
+    const auto ec = nflow_studio_cli::tab_empty_state_copy(1, true);
+    gtk_box_pack_start(GTK_BOX(s.prov_cards), ui::make_empty_state(ec.title, ec.description), FALSE, FALSE, 6);
   }
   gtk_widget_show_all(s.prov_cards);
 }

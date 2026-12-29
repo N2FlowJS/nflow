@@ -336,7 +336,10 @@ struct State {
     current_items.clear();
     if (!list_items) return;
     SendMessageW(list_items, LB_RESETCONTENT, 0, 0);
-    if (!online) return;
+    if (!online) {
+      ShowWindow(list_items, SW_HIDE);
+      return;
+    }
 
     if (active_tab == 1) {
       for (const auto &obj : split_json_objects(raw_providers)) {
@@ -422,6 +425,7 @@ struct State {
     if (!current_items.empty()) {
       SendMessageW(list_items, LB_SETCURSEL, 0, 0);
     }
+    ShowWindow(list_items, current_items.empty() ? SW_HIDE : SW_SHOW);
   }
 
   bool sync_url_from_edit() {
@@ -787,7 +791,7 @@ inline void layout_controls(HWND hwnd, int w, int h) {
     const bool has_action = (s->active_tab == 1 || s->active_tab == 2 || s->active_tab == 3);
     const int list_h = (card_h - 28) - (has_action ? 36 : 0);
     if (s->list_items) {
-      ShowWindow(s->list_items, SW_SHOW);
+      ShowWindow(s->list_items, s->current_items.empty() ? SW_HIDE : SW_SHOW);
       MoveWindow(s->list_items, 36, card_y + 14, list_w - 28 > 80 ? list_w - 28 : 80, list_h > 60 ? list_h : 60, TRUE);
     }
     if (s->btn_reset_cb) {
@@ -991,6 +995,16 @@ inline void paint_main(HWND hwnd) {
     const int detail_w = cw - list_w - 14;
     ui::draw_card(hdc, 22, list_y, list_w, (cli.bottom - 40) - list_y, s.theme);
     ui::draw_card(hdc, detail_x, list_y, detail_w, (cli.bottom - 40) - list_y, s.theme);
+    if (s.current_items.empty()) {
+      const int eff_list_w = (s.active_tab == 1)
+                                 ? ((cw * 54) / 100)
+                                 : ((s.active_tab == 2) ? ((cw * 50) / 100) : ((cw * 40) / 100));
+      const int box_w = (eff_list_w - 28 > 80) ? (eff_list_w - 28) : 80;
+      const int box_h = ((cli.bottom - 40) - list_y - 64 > 60) ? ((cli.bottom - 40) - list_y - 64) : 60;
+      RECT erc = {36, list_y + 14, 36 + box_w, list_y + 14 + box_h};
+      const auto ec = nflow_studio_cli::tab_empty_state_copy(s.active_tab, s.online);
+      ui::draw_empty_state(hdc, erc, ec.title, ec.description, s.theme);
+    }
   } else {
     ui::draw_card(hdc, 22, 178, cw, (cli.bottom - 40) - 178, s.theme);
   }

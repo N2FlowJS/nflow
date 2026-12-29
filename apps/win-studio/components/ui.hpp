@@ -304,6 +304,51 @@ inline void draw_toast(HDC hdc, const RECT &rc, const char *text, const char *to
 #endif
 }
 
+inline void draw_empty_state(HDC hdc, const RECT &rc, const char *title, const char *description, const Theme &t) {
+#ifdef NFLOW_HAS_NUI
+  wchar_t wtitle[160] = {0};
+  wchar_t wdesc[320] = {0};
+  if (title) {
+    MultiByteToWideChar(CP_UTF8, 0, title, -1, wtitle, static_cast<int>(sizeof(wtitle) / sizeof(wtitle[0])));
+  }
+  if (description) {
+    MultiByteToWideChar(CP_UTF8, 0, description, -1, wdesc, static_cast<int>(sizeof(wdesc) / sizeof(wdesc[0])));
+  }
+  nui::win32::Win32Theme nt;
+  nt.palette = t.nui_palette();
+  nt.dark = t.dark;
+  nt.font_bold = t.font_bold;
+  nt.font_ui = t.font_ui;
+  nui::win32::draw_empty_state(hdc, rc, wtitle, wdesc, nt);
+#else
+  HBRUSH br_fill = CreateSolidBrush(t.white);
+  FillRect(hdc, &rc, br_fill);
+  DeleteObject(br_fill);
+  HPEN pen = CreatePen(PS_DASH, 1, t.border);
+  HGDIOBJ old_pen = SelectObject(hdc, pen);
+  HGDIOBJ old_br = SelectObject(hdc, GetStockObject(NULL_BRUSH));
+  int old_bk = SetBkMode(hdc, TRANSPARENT);
+  Rectangle(hdc, rc.left, rc.top, rc.right, rc.bottom);
+  SelectObject(hdc, old_br);
+  SelectObject(hdc, old_pen);
+  DeleteObject(pen);
+  int mid_y = rc.top + ((rc.bottom - rc.top) / 2);
+  bool has_desc = (description && description[0] != '\0');
+  HGDIOBJ old_font = SelectObject(hdc, t.font_bold);
+  SetTextColor(hdc, t.text);
+  RECT t_rc = {rc.left + 16, has_desc ? (mid_y - 22) : (mid_y - 11), rc.right - 16, has_desc ? (mid_y - 2) : (mid_y + 11)};
+  DrawTextA(hdc, title ? title : "", -1, &t_rc, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+  if (has_desc) {
+    SelectObject(hdc, t.font_ui);
+    SetTextColor(hdc, t.muted);
+    RECT d_rc = {rc.left + 16, mid_y + 2, rc.right - 16, rc.bottom - 10};
+    DrawTextA(hdc, description, -1, &d_rc, DT_CENTER | DT_TOP | DT_WORDBREAK);
+  }
+  SetBkMode(hdc, old_bk);
+  SelectObject(hdc, old_font);
+#endif
+}
+
 inline void draw_progress(HDC hdc, int x, int y, int w, int h, const char *label, double pct, const Theme &t) {
 #ifdef NFLOW_HAS_NUI
   wchar_t wlabel[160] = {0};

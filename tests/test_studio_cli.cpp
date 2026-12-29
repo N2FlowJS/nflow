@@ -430,6 +430,18 @@ static void test_status_and_badge_tone_helpers() {
   CHECK(std::string(nflow_studio_cli::infer_status_tone("Unauthorized (401): provide valid --api-key")) == "err");
   CHECK(std::string(nflow_studio_cli::infer_status_tone("Gateway offline at http://127.0.0.1:8787")) == "err");
   CHECK(std::string(nflow_studio_cli::infer_status_tone("Trace search failed (HTTP 500).")) == "err");
+
+  const nflow_studio_cli::EmptyStateCopy off = nflow_studio_cli::tab_empty_state_copy(1, false);
+  const nflow_studio_cli::EmptyStateCopy p_emp = nflow_studio_cli::tab_empty_state_copy(1, true);
+  const nflow_studio_cli::EmptyStateCopy t_emp = nflow_studio_cli::tab_empty_state_copy(2, true);
+  const nflow_studio_cli::EmptyStateCopy pr_emp = nflow_studio_cli::tab_empty_state_copy(3, true);
+  const nflow_studio_cli::EmptyStateCopy def_emp = nflow_studio_cli::tab_empty_state_copy(99, true);
+  CHECK(std::string(off.title) == "Gateway Offline");
+  CHECK(off.description != nullptr && off.description[0] != '\0');
+  CHECK(std::string(p_emp.title) == "No Providers Configured");
+  CHECK(std::string(t_emp.title) == "No Traces Captured");
+  CHECK(std::string(pr_emp.title) == "No Prompts Saved");
+  CHECK(std::string(def_emp.title) == "No Items Available");
 }
 
 int main() {

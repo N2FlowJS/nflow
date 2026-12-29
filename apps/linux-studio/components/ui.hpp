@@ -252,6 +252,36 @@ inline void set_toast(GtkWidget *slot, const char *msg, const char *tone = "neut
   gtk_widget_show_all(slot);
 }
 
+inline GtkWidget *make_empty_state(
+    const char *title,
+    const char *description = nullptr,
+    GtkWidget *action_widget = nullptr) {
+#ifdef NFLOW_HAS_NUI
+  GtkWidget *box = nui::gtk3::make_empty_state(title, description, action_widget);
+  gtk_widget_show_all(box);
+  return box;
+#else
+  GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
+  add_class(box, "nb-card");
+  GtkWidget *t = gtk_label_new(title ? title : "");
+  gtk_widget_set_halign(t, GTK_ALIGN_CENTER);
+  add_class(t, "nb-card-title");
+  gtk_box_pack_start(GTK_BOX(box), t, FALSE, FALSE, 0);
+  if (description && description[0] != '\0') {
+    GtkWidget *d = gtk_label_new(description);
+    gtk_widget_set_halign(d, GTK_ALIGN_CENTER);
+    add_class(d, "nb-muted");
+    gtk_box_pack_start(GTK_BOX(box), d, FALSE, FALSE, 0);
+  }
+  if (action_widget) {
+    gtk_widget_set_halign(action_widget, GTK_ALIGN_CENTER);
+    gtk_box_pack_start(GTK_BOX(box), action_widget, FALSE, FALSE, 4);
+  }
+  gtk_widget_show_all(box);
+  return box;
+#endif
+}
+
 inline GtkWidget *make_card(const char *title, GtkWidget *header_right = nullptr) {
   GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 10);
   add_class(box, "nb-card");

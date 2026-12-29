@@ -1385,6 +1385,31 @@ inline const char *infer_status_tone(const std::string &msg) {
   return "neutral";
 }
 
+struct EmptyStateCopy {
+  const char *title;
+  const char *description;
+};
+
+inline EmptyStateCopy tab_empty_state_copy(int active_tab, bool online) {
+  if (!online) {
+    return {"Gateway Offline",
+            "Start nflowd or check the gateway URL in Configuration to load live telemetry."};
+  }
+  if (active_tab == 1) {
+    return {"No Providers Configured",
+            "Add an upstream provider URL and model prefix above to route traffic."};
+  }
+  if (active_tab == 2) {
+    return {"No Traces Captured",
+            "Send requests through /v1/chat/completions or adjust the trace filter."};
+  }
+  if (active_tab == 3) {
+    return {"No Prompts Saved",
+            "Create a named system prompt template above to evaluate across models."};
+  }
+  return {"No Items Available", "Refresh to reload data from nflowd."};
+}
+
 }  // namespace nflow_studio_cli
 
 #endif
