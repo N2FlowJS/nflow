@@ -442,6 +442,56 @@ inline void draw_kv_item(
 #endif
 }
 
+inline void draw_code_block(
+    HDC hdc,
+    const RECT &rc,
+    const char *title,
+    const char *code,
+    const Theme &t) {
+#ifdef NFLOW_HAS_NUI
+  auto to_w = [](const char *src) -> std::wstring {
+    if (!src || src[0] == '\0') return std::wstring();
+    int n = MultiByteToWideChar(CP_UTF8, 0, src, -1, nullptr, 0);
+    if (n <= 1) return std::wstring();
+    std::wstring w(static_cast<size_t>(n - 1), L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, src, -1, &w[0], n);
+    return w;
+  };
+  nui::win32::Win32Theme nt;
+  nt.palette = t.nui_palette();
+  nt.dark = t.dark;
+  nt.font_bold = t.font_bold;
+  nt.font_mono = t.font_mono;
+  std::wstring wt = to_w(title);
+  std::wstring wc = to_w(code);
+  nui::win32::draw_code_block(hdc, rc, wt.c_str(), wc.c_str(), nt);
+#else
+  HBRUSH br_fill = CreateSolidBrush(t.dark ? RGB(15, 23, 42) : RGB(248, 250, 252));
+  HBRUSH br_bd = CreateSolidBrush(t.border);
+  FillRect(hdc, &rc, br_fill);
+  FrameRect(hdc, &rc, br_bd);
+  DeleteObject(br_bd);
+  DeleteObject(br_fill);
+  int old_bk = SetBkMode(hdc, TRANSPARENT);
+  HGDIOBJ old_font = SelectObject(hdc, t.font_bold);
+  int top_y = rc.top + 6;
+  if (title && title[0] != '\0') {
+    SetTextColor(hdc, t.muted);
+    RECT trc = {rc.left + 10, rc.top + 4, rc.right - 10, rc.top + 22};
+    DrawTextA(hdc, title, -1, &trc, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+    top_y = rc.top + 24;
+  }
+  if (code && code[0] != '\0' && top_y + 6 < rc.bottom) {
+    SelectObject(hdc, t.font_mono);
+    SetTextColor(hdc, t.text);
+    RECT crc = {rc.left + 10, top_y + 2, rc.right - 10, rc.bottom - 6};
+    DrawTextA(hdc, code, -1, &crc, DT_LEFT | DT_TOP | DT_WORDBREAK | DT_NOPREFIX);
+  }
+  SetBkMode(hdc, old_bk);
+  SelectObject(hdc, old_font);
+#endif
+}
+
 inline void draw_owner_button(const DRAWITEMSTRUCT *dis, bool is_primary, const Theme &t) {
   HDC hdc = dis->hDC;
   RECT rc = dis->rcItem;

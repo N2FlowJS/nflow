@@ -1410,6 +1410,38 @@ inline EmptyStateCopy tab_empty_state_copy(int active_tab, bool online) {
   return {"No Items Available", "Refresh to reload data from nflowd."};
 }
 
+inline std::string build_mcp_config_snippet(
+    const std::string &gateway_url,
+#ifdef _WIN32
+    bool win_exe = true
+#else
+    bool win_exe = false
+#endif
+) {
+  const std::string eff = gateway_url.empty() ? std::string("http://127.0.0.1:8787") : gateway_url;
+  std::string out;
+  if (win_exe) {
+    out = "{\n"
+          "  \"servers\": {\n"
+          "    \"nflow\": {\n"
+          "      \"type\": \"stdio\",\n"
+          "      \"command\": \"nflow-mcp.exe\",\n"
+          "      \"args\": [\"--url\", \"";
+  } else {
+    out = "{\n"
+          "  \"mcpServers\": {\n"
+          "    \"nflow\": {\n"
+          "      \"command\": \"nflow-mcp\",\n"
+          "      \"args\": [\"--url\", \"";
+  }
+  append_json_escaped(out, eff.c_str());
+  out += "\"]\n"
+         "    }\n"
+         "  }\n"
+         "}\n";
+  return out;
+}
+
 }  // namespace nflow_studio_cli
 
 #endif

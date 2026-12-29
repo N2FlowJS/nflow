@@ -384,6 +384,38 @@ inline GtkWidget *make_kv_item(const char *key, const char *value, GtkWidget **o
 #endif
 }
 
+inline GtkWidget *make_code_block(
+    const char *title,
+    const char *code,
+    GtkWidget *action_widget = nullptr,
+    GtkWidget **out_text_view = nullptr) {
+#ifdef NFLOW_HAS_NUI
+  return nui::gtk3::make_code_block(title, code, action_widget, out_text_view);
+#else
+  GtkWidget *wrap = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);
+  add_class(wrap, "nb-card");
+  if ((title && title[0] != '\0') || action_widget) {
+    GtkWidget *head = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+    if (title && title[0] != '\0') {
+      GtkWidget *t = gtk_label_new(title);
+      gtk_widget_set_halign(t, GTK_ALIGN_START);
+      add_class(t, "nb-card-title");
+      gtk_box_pack_start(GTK_BOX(head), t, TRUE, TRUE, 0);
+    }
+    if (action_widget) gtk_box_pack_end(GTK_BOX(head), action_widget, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(wrap), head, FALSE, FALSE, 0);
+  }
+  GtkWidget *tv = gtk_text_view_new();
+  gtk_text_view_set_editable(GTK_TEXT_VIEW(tv), FALSE);
+  gtk_text_view_set_cursor_visible(GTK_TEXT_VIEW(tv), FALSE);
+  add_class(tv, "nb-mono");
+  if (code) gtk_text_buffer_set_text(gtk_text_view_get_buffer(GTK_TEXT_VIEW(tv)), code, -1);
+  gtk_box_pack_start(GTK_BOX(wrap), tv, TRUE, TRUE, 0);
+  if (out_text_view) *out_text_view = tv;
+  return wrap;
+#endif
+}
+
 inline void copy_to_clipboard(const std::string &text) {
   GtkClipboard *cb = gtk_clipboard_get(GDK_SELECTION_CLIPBOARD);
   if (cb) {

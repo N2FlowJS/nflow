@@ -735,14 +735,8 @@ inline void on_clear_traces(GtkButton *, gpointer data) {
 
 inline void on_copy_mcp_cfg(GtkButton *, gpointer data) {
   State *s = static_cast<State *>(data);
-  std::string snippet =
-      "{\n  \"mcpServers\": {\n    \"nflow\": {\n      \"command\": \"nflow-mcp\",\n      \"args\": [\"--url\", \"" +
-      s->url + "\"]\n    }\n  }\n}\n";
-  GtkClipboard *cb = gtk_clipboard_get(GDK_SELECTION_CLIPBOARD);
-  if (cb) {
-    gtk_clipboard_set_text(cb, snippet.c_str(), -1);
-    gtk_clipboard_store(cb);
-  }
+  const std::string snippet = nflow_studio_cli::build_mcp_config_snippet(s->url);
+  ui::copy_to_clipboard(snippet);
   s->set_status("Copied nflow mcp.json snippet to clipboard.");
 }
 
@@ -974,6 +968,9 @@ inline void on_apply_cfg(GtkButton *, gpointer data) {
     return;
   }
   s->cfg_synced = false;
+  if (s->cfg_mcp_tv) {
+    set_text_view(s->cfg_mcp_tv, nflow_studio_cli::build_mcp_config_snippet(s->url));
+  }
   refresh_all(*s);
   s->set_status("Applied config to " + s->url);
 }
@@ -1323,8 +1320,12 @@ inline int run_studio(int argc, char **argv) {
   g_signal_connect(ap_btn, "clicked", G_CALLBACK(on_apply_cfg), &s);
   GtkWidget *mcp_btn = ui::make_button("Copy MCP Config", false);
   g_signal_connect(mcp_btn, "clicked", G_CALLBACK(on_copy_mcp_cfg), &s);
+  GtkWidget *mcp_block = ui::make_code_block(
+      "MCP Client Config (.mcp.json)",
+      nflow_studio_cli::build_mcp_config_snippet(s.url).c_str(),
+      mcp_btn,
+      &s.cfg_mcp_tv);
   gtk_box_pack_start(GTK_BOX(cf_btns), ap_btn, TRUE, TRUE, 0);
-  gtk_box_pack_start(GTK_BOX(cf_btns), mcp_btn, FALSE, FALSE, 0);
   gtk_box_pack_start(GTK_BOX(t_cf), gtk_label_new("nflowd Gateway URL:"), FALSE, FALSE, 0);
   gtk_box_pack_start(GTK_BOX(t_cf), s.cfg_url, FALSE, FALSE, 0);
   gtk_box_pack_start(GTK_BOX(t_cf), s.cfg_exact, FALSE, FALSE, 0);
@@ -1333,6 +1334,7 @@ inline int run_studio(int argc, char **argv) {
   gtk_box_pack_start(GTK_BOX(t_cf), s.cfg_thresh, FALSE, FALSE, 0);
   gtk_box_pack_start(GTK_BOX(t_cf), cf_grid, FALSE, FALSE, 0);
   gtk_box_pack_start(GTK_BOX(t_cf), cf_btns, FALSE, FALSE, 0);
+  gtk_box_pack_start(GTK_BOX(t_cf), mcp_block, FALSE, FALSE, 4);
   gtk_notebook_append_page(GTK_NOTEBOOK(s.notebook), t_cf, gtk_label_new("Configuration"));
 
   /* Footer status toast (matches nbase & nhub Studio) */

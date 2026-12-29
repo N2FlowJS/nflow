@@ -483,15 +483,7 @@ struct State {
   }
 
   std::string mcp_snippet() const {
-    return "{\r\n"
-           "  \"servers\": {\r\n"
-           "    \"nflow\": {\r\n"
-           "      \"type\": \"stdio\",\r\n"
-           "      \"command\": \"nflow-mcp.exe\",\r\n"
-           "      \"args\": [\"--url\", \"" + url + "\"]\r\n"
-           "    }\r\n"
-           "  }\r\n"
-           "}\r\n";
+    return nflow_studio_cli::build_mcp_config_snippet(url, true);
   }
 
   void render_active_tab() {
@@ -521,8 +513,7 @@ struct State {
     } else {
       sync_config_controls();
       set_detail_text("[Active Configuration - GET /api/config]\r\n" +
-                      (raw_config.empty() ? std::string("(config unavailable)") : pretty_json(raw_config)) +
-                      "\r\n\r\n[VS Code / GitHub Copilot .mcp.json]\r\n" + mcp_snippet());
+                      (raw_config.empty() ? std::string("(config unavailable)") : pretty_json(raw_config)));
     }
   }
 
@@ -868,9 +859,10 @@ inline void layout_controls(HWND hwnd, int w, int h) {
     if (s->btn_del_prompt) ShowWindow(s->btn_del_prompt, SW_HIDE);
     if (s->btn_batch_eval) ShowWindow(s->btn_batch_eval, SW_HIDE);
     const int edit_top = is_cfg ? (card_y + 92) : (card_y + 14);
-    const int edit_h = (card_y + card_h - 14) - edit_top;
+    const int mcp_reserve = is_cfg ? 148 : 0;
+    const int edit_h = (card_y + card_h - 14 - mcp_reserve) - edit_top;
     if (s->edit_out) {
-      MoveWindow(s->edit_out, 36, edit_top, cw - 28 > 100 ? cw - 28 : 100, edit_h > 80 ? edit_h : 80, TRUE);
+      MoveWindow(s->edit_out, 36, edit_top, cw - 28 > 100 ? cw - 28 : 100, edit_h > 60 ? edit_h : 60, TRUE);
     }
   }
   (void)hwnd;
@@ -1006,7 +998,14 @@ inline void paint_main(HWND hwnd) {
       ui::draw_empty_state(hdc, erc, ec.title, ec.description, s.theme);
     }
   } else {
-    ui::draw_card(hdc, 22, 178, cw, (cli.bottom - 40) - 178, s.theme);
+    const int cfg_card_h = (cli.bottom - 40) - 178;
+    ui::draw_card(hdc, 22, 178, cw, cfg_card_h, s.theme);
+    if (cfg_card_h >= 290) {
+      const int mcp_top = (cli.bottom - 40) - 152;
+      RECT mcp_rc = {36, mcp_top, 36 + (cw - 28 > 100 ? cw - 28 : 100), (cli.bottom - 40) - 14};
+      const std::string mcp = s.mcp_snippet();
+      ui::draw_code_block(hdc, mcp_rc, "VS CODE / COPILOT .MCP.JSON", mcp.c_str(), s.theme);
+    }
   }
 
   RECT ftr = {0, cli.bottom - 30, cli.right, cli.bottom};

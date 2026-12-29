@@ -442,6 +442,21 @@ static void test_status_and_badge_tone_helpers() {
   CHECK(std::string(t_emp.title) == "No Traces Captured");
   CHECK(std::string(pr_emp.title) == "No Prompts Saved");
   CHECK(std::string(def_emp.title) == "No Items Available");
+
+  const std::string mcp_lin = nflow_studio_cli::build_mcp_config_snippet("http://127.0.0.1:8787", false);
+  CHECK(mcp_lin.find("\"mcpServers\"") != std::string::npos);
+  CHECK(mcp_lin.find("\"nflow-mcp\"") != std::string::npos);
+  CHECK(mcp_lin.find("\"http://127.0.0.1:8787\"") != std::string::npos);
+
+  const std::string mcp_win = nflow_studio_cli::build_mcp_config_snippet("http://127.0.0.1:8787", true);
+  CHECK(mcp_win.find("\"servers\"") != std::string::npos);
+  CHECK(mcp_win.find("\"nflow-mcp.exe\"") != std::string::npos);
+
+  const std::string mcp_esc = nflow_studio_cli::build_mcp_config_snippet("http://host/\"q\"\\p", false);
+  CHECK(mcp_esc.find("\\\"q\\\"\\\\p") != std::string::npos);
+
+  const std::string mcp_def = nflow_studio_cli::build_mcp_config_snippet("", false);
+  CHECK(mcp_def.find("\"http://127.0.0.1:8787\"") != std::string::npos);
 }
 
 int main() {
