@@ -136,6 +136,7 @@ struct State {
   std::string kv_rate_limited = "-";
   std::string kv_tokens_saved = "-";
   std::string kv_latency = "-";
+  nflow_studio_cli::GatewayAlertCopy ov_alert = {"neutral", "Connecting to nflowd", "Polling gateway telemetry..."};
 
   std::vector<ListItem> current_items;
 
@@ -534,6 +535,7 @@ struct State {
       kv_rate_limited = ov.kv_rate_limited;
       kv_tokens_saved = ov.kv_tokens_saved;
       kv_latency = ov.kv_latency;
+      ov_alert = nflow_studio_cli::summarize_gateway_alert(ov);
       status_msg = "Connected to " + url + "  |  Auto-refresh every 10s";
     } else {
       kpi_requests = kpi_cache_hit = kpi_tokens = kpi_providers = "-";
@@ -542,6 +544,7 @@ struct State {
       kpi_cache_bar_label = "Cache Hit Rate";
       kpi_budget_bar_label = "Daily Budget Usage";
       kv_cache_split = kv_rate_limited = kv_tokens_saved = kv_latency = "-";
+      ov_alert = nflow_studio_cli::summarize_gateway_alert(nflow_studio_cli::GatewayOverviewSummary{});
       status_msg = "Gateway offline at " + url + "  |  Start nflowd.exe to connect";
     }
   }
@@ -857,7 +860,7 @@ inline void layout_controls(HWND hwnd, int w, int h) {
     if (s->btn_clear_traces) ShowWindow(s->btn_clear_traces, SW_HIDE);
     if (s->btn_del_prompt) ShowWindow(s->btn_del_prompt, SW_HIDE);
     if (s->btn_batch_eval) ShowWindow(s->btn_batch_eval, SW_HIDE);
-    const int edit_top = is_cfg ? (card_y + 92) : (card_y + 14);
+    const int edit_top = is_ov ? (card_y + 68) : (is_cfg ? (card_y + 92) : (card_y + 14));
     const int mcp_reserve = is_cfg ? 148 : 0;
     const int edit_h = (card_y + card_h - 14 - mcp_reserve) - edit_top;
     if (s->edit_out) {
@@ -973,6 +976,8 @@ inline void paint_main(HWND hwnd) {
     DrawTextA(hdc, "GITHUB RELEASE UPDATES (SHA-256 VERIFIED)", -1, &ruh,
               DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
     ui::draw_card(hdc, 22, 436, cw, (cli.bottom - 40) - 436, s.theme);
+    RECT alert_rc = {36, 446, 36 + (cw - 28 > 100 ? cw - 28 : 100), 500};
+    ui::draw_alert(hdc, alert_rc, s.ov_alert.title.c_str(), s.ov_alert.description.c_str(), s.ov_alert.tone.c_str(), s.theme);
   } else if (s.active_tab == 1 || s.active_tab == 2 || s.active_tab == 3) {
     const int list_y = (s.active_tab == 1 || s.active_tab == 2) ? 236 : 288;
     if (s.active_tab == 1 || s.active_tab == 2) {
@@ -2195,7 +2200,7 @@ inline int run_studio(HINSTANCE hinst, const nflow_studio_cli::StudioCliOptions 
       L"NFlowStudioClass",
       L"nflow Studio v" NFLOW_VERSION_STR L" - " NFLOW_COMPANY_NAME,
       WS_OVERLAPPEDWINDOW,
-      CW_USEDEFAULT, CW_USEDEFAULT, 980, 650,
+      CW_USEDEFAULT, CW_USEDEFAULT, 980, 690,
       nullptr, nullptr, hinst, nullptr);
   if (!s.hwnd) {
     WSACleanup();

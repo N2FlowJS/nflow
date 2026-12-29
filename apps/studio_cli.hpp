@@ -1374,6 +1374,46 @@ inline GatewayOverviewSummary summarize_gateway_overview(
   return s;
 }
 
+struct GatewayAlertCopy {
+  std::string tone = "neutral";
+  std::string title;
+  std::string description;
+};
+
+inline GatewayAlertCopy summarize_gateway_alert(const GatewayOverviewSummary &ov) {
+  GatewayAlertCopy a;
+  if (!ov.online) {
+    a.tone = "err";
+    a.title = "Gateway Disconnected";
+    a.description = "Cannot reach nflowd stats API; click Start Gateway or check URL & API key.";
+    return a;
+  }
+  if (ov.daily_budget_usd > 0.0 && ov.budget_pct >= 90.0) {
+    a.tone = "err";
+    a.title = (ov.budget_pct >= 100.0) ? "Daily Budget Cap Reached" : "Daily Budget Near Cap";
+    a.description = ov.budget_bar_label + " - adjust daily_budget_usd in Configuration or review routing.";
+    return a;
+  }
+  if (ov.rate_limited > 0) {
+    a.tone = "neutral";
+    a.title = "Rate Limiting Observed";
+    a.description = std::to_string(static_cast<long long>(ov.rate_limited)) +
+                    " requests hit rate_limit_rps across " + ov.reqs_text + " total requests.";
+    return a;
+  }
+  if (ov.requests == 0) {
+    a.tone = "neutral";
+    a.title = "Gateway Ready (Idle)";
+    a.description = "Send traffic via /v1/chat/completions or open Prompts & Evals -> Test Chat.";
+    return a;
+  }
+  a.tone = "ok";
+  a.title = "Gateway Healthy";
+  a.description = ov.reqs_text + " requests, " + ov.hit_kpi_text +
+                  " cache hits, latency " + ov.lat_text + ".";
+  return a;
+}
+
 inline const char *gateway_badge_tone(bool checked, bool online) {
   if (!checked) return "neutral";
   return online ? "ok" : "err";

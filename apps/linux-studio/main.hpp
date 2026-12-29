@@ -27,6 +27,10 @@ inline void refresh_overview(State &s) {
     s.gw_online = false;
     s.set_conn_badge("OFFLINE", nflow_studio_cli::gateway_badge_tone(true, false));
     if (s.gw_btn) gtk_button_set_label(GTK_BUTTON(s.gw_btn), "Start Gateway");
+    if (s.ov_alert_slot) {
+      const auto al = nflow_studio_cli::summarize_gateway_alert(nflow_studio_cli::GatewayOverviewSummary{});
+      ui::set_alert(s.ov_alert_slot, al.title.c_str(), al.description.c_str(), al.tone.c_str());
+    }
     set_text_view(s.ov_detail, "Cannot reach nflowd at " + s.url + "\nClick 'Start Gateway' or run: nflowd --port 8787");
     s.set_status("Disconnected from " + s.url, "err");
     return;
@@ -45,6 +49,10 @@ inline void refresh_overview(State &s) {
   if (s.ov_kv_val[1]) gtk_label_set_text(GTK_LABEL(s.ov_kv_val[1]), ov.kv_rate_limited.c_str());
   if (s.ov_kv_val[2]) gtk_label_set_text(GTK_LABEL(s.ov_kv_val[2]), ov.kv_tokens_saved.c_str());
   if (s.ov_kv_val[3]) gtk_label_set_text(GTK_LABEL(s.ov_kv_val[3]), ov.kv_latency.c_str());
+  if (s.ov_alert_slot) {
+    const auto al = nflow_studio_cli::summarize_gateway_alert(ov);
+    ui::set_alert(s.ov_alert_slot, al.title.c_str(), al.description.c_str(), al.tone.c_str());
+  }
 
   set_text_view(s.ov_detail, "Readiness (/api/health/full):\n" + pretty_json(hf) + "\n\nStats (/api/stats):\n" + pretty_json(stats));
   s.set_status("Connected to " + s.url + "  (rate_limited=" + std::to_string(ov.rate_limited) + ")");
@@ -1135,7 +1143,11 @@ inline int run_studio(int argc, char **argv) {
   }
   gtk_box_pack_start(GTK_BOX(t_ov), ov_kv_grid, FALSE, FALSE, 0);
 
-  GtkWidget *ov_sw = make_readonly_text_view(240);
+  s.ov_alert_slot = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
+  ui::set_alert(s.ov_alert_slot, "Connecting to nflowd", ("Polling gateway telemetry at " + s.url + "...").c_str(), "neutral");
+  gtk_box_pack_start(GTK_BOX(t_ov), s.ov_alert_slot, FALSE, FALSE, 0);
+
+  GtkWidget *ov_sw = make_readonly_text_view(200);
   s.ov_detail = gtk_bin_get_child(GTK_BIN(ov_sw));
   gtk_box_pack_start(GTK_BOX(t_ov), ov_sw, TRUE, TRUE, 0);
   GtkWidget *clr_btn = ui::make_button("Clear Exact Cache", false);

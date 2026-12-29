@@ -304,6 +304,57 @@ inline void draw_toast(HDC hdc, const RECT &rc, const char *text, const char *to
 #endif
 }
 
+inline void draw_alert(
+    HDC hdc,
+    const RECT &rc,
+    const char *title,
+    const char *description,
+    const char *tone,
+    const Theme &t) {
+#ifdef NFLOW_HAS_NUI
+  wchar_t wtitle[160] = {0};
+  wchar_t wdesc[320] = {0};
+  if (title) {
+    MultiByteToWideChar(CP_UTF8, 0, title, -1, wtitle, static_cast<int>(sizeof(wtitle) / sizeof(wtitle[0])));
+  }
+  if (description) {
+    MultiByteToWideChar(CP_UTF8, 0, description, -1, wdesc, static_cast<int>(sizeof(wdesc) / sizeof(wdesc[0])));
+  }
+  nui::win32::Win32Theme nt;
+  nt.palette = t.nui_palette();
+  nt.dark = t.dark;
+  nt.font_bold = t.font_bold;
+  nt.font_ui = t.font_ui;
+  nui_tone_t nt_tone = NUI_TONE_NEUTRAL;
+  if (tone && std::strcmp(tone, "ok") == 0) {
+    nt_tone = NUI_TONE_OK;
+  } else if (tone && std::strcmp(tone, "err") == 0) {
+    nt_tone = NUI_TONE_ERR;
+  }
+  nui::win32::draw_alert(hdc, rc, wtitle, wdesc, nt, nt_tone);
+#else
+  (void)tone;
+  HBRUSH br_fill = CreateSolidBrush(t.white);
+  HBRUSH br_bd = CreateSolidBrush(t.border);
+  FillRect(hdc, &rc, br_fill);
+  FrameRect(hdc, &rc, br_bd);
+  DeleteObject(br_bd);
+  DeleteObject(br_fill);
+  RECT bar = {rc.left, rc.top, (rc.left + 4 < rc.right) ? (rc.left + 4) : rc.right, rc.bottom};
+  FillRect(hdc, &bar, t.br_navy);
+  HGDIOBJ old_font = SelectObject(hdc, t.font_bold);
+  SetTextColor(hdc, t.text);
+  RECT trc = {rc.left + 14, rc.top + 8, rc.right - 10, (rc.top + 26 < rc.bottom) ? (rc.top + 26) : rc.bottom};
+  DrawTextA(hdc, title ? title : "", -1, &trc, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+  if (description && description[0] != '\0' && rc.top + 28 < rc.bottom) {
+    SelectObject(hdc, t.font_ui);
+    RECT drc = {rc.left + 14, rc.top + 28, rc.right - 10, rc.bottom - 6};
+    DrawTextA(hdc, description, -1, &drc, DT_LEFT | DT_TOP | DT_WORDBREAK | DT_NOPREFIX);
+  }
+  SelectObject(hdc, old_font);
+#endif
+}
+
 inline void draw_empty_state(HDC hdc, const RECT &rc, const char *title, const char *description, const Theme &t) {
 #ifdef NFLOW_HAS_NUI
   wchar_t wtitle[160] = {0};

@@ -468,6 +468,41 @@ static void test_status_and_badge_tone_helpers() {
   CHECK(nflow_studio_cli::parse_trace_filter_index(2) == nflow_studio_cli::TraceFilterMode::ERRORS);
   CHECK(nflow_studio_cli::parse_trace_filter_index(3) == nflow_studio_cli::TraceFilterMode::OK_2XX);
   CHECK(nflow_studio_cli::parse_trace_filter_index(99) == nflow_studio_cli::TraceFilterMode::ALL);
+
+  /* Gateway overview alert helpers */
+  nflow_studio_cli::GatewayOverviewSummary g_off;
+  auto al_off = nflow_studio_cli::summarize_gateway_alert(g_off);
+  CHECK(al_off.tone == "err" && al_off.title == "Gateway Disconnected");
+
+  nflow_studio_cli::GatewayOverviewSummary g_idle;
+  g_idle.online = true;
+  auto al_idle = nflow_studio_cli::summarize_gateway_alert(g_idle);
+  CHECK(al_idle.tone == "neutral" && al_idle.title == "Gateway Ready (Idle)");
+
+  nflow_studio_cli::GatewayOverviewSummary g_ok;
+  g_ok.online = true;
+  g_ok.requests = 12;
+  g_ok.reqs_text = "12";
+  g_ok.hit_kpi_text = "50.0% (4/2)";
+  g_ok.lat_text = "8.0 / 19.0 ms";
+  auto al_ok = nflow_studio_cli::summarize_gateway_alert(g_ok);
+  CHECK(al_ok.tone == "ok" && al_ok.title == "Gateway Healthy");
+  CHECK(al_ok.description.find("12 requests") != std::string::npos);
+
+  nflow_studio_cli::GatewayOverviewSummary g_rl = g_ok;
+  g_rl.rate_limited = 3;
+  auto al_rl = nflow_studio_cli::summarize_gateway_alert(g_rl);
+  CHECK(al_rl.tone == "neutral" && al_rl.title == "Rate Limiting Observed");
+
+  nflow_studio_cli::GatewayOverviewSummary g_bdg = g_rl;
+  g_bdg.daily_budget_usd = 10.0;
+  g_bdg.budget_pct = 95.0;
+  auto al_near = nflow_studio_cli::summarize_gateway_alert(g_bdg);
+  CHECK(al_near.tone == "err" && al_near.title == "Daily Budget Near Cap");
+
+  g_bdg.budget_pct = 100.0;
+  auto al_cap = nflow_studio_cli::summarize_gateway_alert(g_bdg);
+  CHECK(al_cap.tone == "err" && al_cap.title == "Daily Budget Cap Reached");
 }
 
 int main() {

@@ -252,6 +252,41 @@ inline void set_toast(GtkWidget *slot, const char *msg, const char *tone = "neut
   gtk_widget_show_all(slot);
 }
 
+inline void set_alert(
+    GtkWidget *slot,
+    const char *title,
+    const char *description,
+    const char *tone = "neutral") {
+  if (!slot) return;
+  clear_container(slot);
+#ifdef NFLOW_HAS_NUI
+  nui_tone_t t = NUI_TONE_NEUTRAL;
+  if (tone && std::strcmp(tone, "ok") == 0) {
+    t = NUI_TONE_OK;
+  } else if (tone && std::strcmp(tone, "err") == 0) {
+    t = NUI_TONE_ERR;
+  }
+  GtkWidget *alert = nui::gtk3::make_alert(title ? title : "", description ? description : "", t);
+#else
+  (void)tone;
+  GtkWidget *alert = gtk_box_new(GTK_ORIENTATION_VERTICAL, 2);
+  add_class(alert, "nb-card");
+  GtkWidget *t_lbl = gtk_label_new(title ? title : "");
+  gtk_widget_set_halign(t_lbl, GTK_ALIGN_START);
+  add_class(t_lbl, "nb-card-title");
+  gtk_box_pack_start(GTK_BOX(alert), t_lbl, FALSE, FALSE, 0);
+  if (description && description[0] != '\0') {
+    GtkWidget *d_lbl = gtk_label_new(description);
+    gtk_widget_set_halign(d_lbl, GTK_ALIGN_START);
+    gtk_label_set_line_wrap(GTK_LABEL(d_lbl), TRUE);
+    add_class(d_lbl, "nb-muted");
+    gtk_box_pack_start(GTK_BOX(alert), d_lbl, FALSE, FALSE, 0);
+  }
+#endif
+  gtk_box_pack_start(GTK_BOX(slot), alert, TRUE, TRUE, 0);
+  gtk_widget_show_all(slot);
+}
+
 inline GtkWidget *make_empty_state(
     const char *title,
     const char *description = nullptr,
