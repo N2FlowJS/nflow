@@ -299,6 +299,52 @@ inline void draw_progress(HDC hdc, int x, int y, int w, int h, const char *label
 #endif
 }
 
+inline void draw_kv_item(
+    HDC hdc,
+    int x,
+    int y,
+    int w,
+    int h,
+    const char *key,
+    const char *value,
+    const Theme &t) {
+#ifdef NFLOW_HAS_NUI
+  wchar_t wkey[128] = {0};
+  wchar_t wval[256] = {0};
+  if (key) {
+    MultiByteToWideChar(CP_UTF8, 0, key, -1, wkey, static_cast<int>(sizeof(wkey) / sizeof(wkey[0])));
+  }
+  if (value) {
+    MultiByteToWideChar(CP_UTF8, 0, value, -1, wval, static_cast<int>(sizeof(wval) / sizeof(wval[0])));
+  }
+  nui::win32::Win32Theme nt;
+  nt.palette = t.nui_palette();
+  nt.dark = t.dark;
+  nt.font_bold = t.font_bold;
+  nt.font_mono = t.font_mono;
+  RECT rc = {x, y, x + w, y + h};
+  nui::win32::draw_kv_item(hdc, rc, wkey, wval, nt);
+#else
+  RECT rc = {x, y, x + w, y + h};
+  HBRUSH br_fill = CreateSolidBrush(t.dark ? RGB(15, 23, 42) : RGB(248, 250, 252));
+  HBRUSH br_bd = CreateSolidBrush(t.border);
+  FillRect(hdc, &rc, br_fill);
+  FrameRect(hdc, &rc, br_bd);
+  DeleteObject(br_bd);
+  DeleteObject(br_fill);
+  HGDIOBJ old_font = SelectObject(hdc, t.font_mono);
+  SetTextColor(hdc, t.muted);
+  RECT k_rc = {x + 10, y + 6, x + w - 10, y + 20};
+  DrawTextA(hdc, key ? key : "", -1, &k_rc, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+  SelectObject(hdc, t.font_bold);
+  SetTextColor(hdc, t.text);
+  const char *disp = (value && value[0]) ? value : "-";
+  RECT v_rc = {x + 10, y + 20, x + w - 10, y + h - 4};
+  DrawTextA(hdc, disp, -1, &v_rc, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+  SelectObject(hdc, old_font);
+#endif
+}
+
 inline void draw_owner_button(const DRAWITEMSTRUCT *dis, bool is_primary, const Theme &t) {
   HDC hdc = dis->hDC;
   RECT rc = dis->rcItem;

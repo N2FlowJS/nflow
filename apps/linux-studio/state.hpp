@@ -44,6 +44,7 @@ struct State {
   GtkWidget *ov_cache_val_lbl = nullptr;
   GtkWidget *ov_budget_bar = nullptr;
   GtkWidget *ov_budget_val_lbl = nullptr;
+  GtkWidget *ov_kv_val[4] = {nullptr, nullptr, nullptr, nullptr};
   GtkWidget *ov_detail = nullptr;
 
   /* Providers widgets */

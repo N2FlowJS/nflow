@@ -132,6 +132,10 @@ struct State {
   double kpi_budget_pct = 0.0;
   std::string kpi_cache_bar_label = "Cache Hit Rate";
   std::string kpi_budget_bar_label = "Daily Budget Usage";
+  std::string kv_cache_split = "-";
+  std::string kv_rate_limited = "-";
+  std::string kv_tokens_saved = "-";
+  std::string kv_latency = "-";
 
   std::vector<ListItem> current_items;
 
@@ -532,6 +536,10 @@ struct State {
       kpi_budget_pct = ov.budget_pct;
       kpi_cache_bar_label = ov.cache_bar_label;
       kpi_budget_bar_label = ov.budget_bar_label;
+      kv_cache_split = ov.kv_cache_split;
+      kv_rate_limited = ov.kv_rate_limited;
+      kv_tokens_saved = ov.kv_tokens_saved;
+      kv_latency = ov.kv_latency;
       status_msg = "Connected to " + url + "  |  Auto-refresh every 10s";
     } else {
       kpi_requests = kpi_cache_hit = kpi_tokens = kpi_providers = "-";
@@ -539,6 +547,7 @@ struct State {
       kpi_budget_pct = 0.0;
       kpi_cache_bar_label = "Cache Hit Rate";
       kpi_budget_bar_label = "Daily Budget Usage";
+      kv_cache_split = kv_rate_limited = kv_tokens_saved = kv_latency = "-";
       status_msg = "Gateway offline at " + url + "  |  Start nflowd.exe to connect";
     }
   }
@@ -590,9 +599,9 @@ inline void layout_controls(HWND hwnd, int w, int h) {
   const bool is_list_tab = (s->active_tab == 1 || s->active_tab == 2 || s->active_tab == 3);
   const bool is_cfg = (s->active_tab == 4);
 
-  // Inline GitHub Release Update Card on Overview tab (y=300, h=88)
-  const int upd_y = 300;
-  const int upd_h = 88;
+  // Inline GitHub Release Update Card on Overview tab (y=342, h=84)
+  const int upd_y = 342;
+  const int upd_h = 84;
   if (s->btn_upd_check) {
     ShowWindow(s->btn_upd_check, is_ov ? SW_SHOW : SW_HIDE);
     MoveWindow(s->btn_upd_check, 22 + cw - 144, upd_y + 10, 130, 26, TRUE);
@@ -968,14 +977,20 @@ inline void paint_main(HWND hwnd) {
     const int bar_w = (cw - 24) / 2;
     ui::draw_progress(hdc, 22, 262, bar_w, 28, s.kpi_cache_bar_label.c_str(), s.kpi_cache_hit_pct, s.theme);
     ui::draw_progress(hdc, 22 + bar_w + 24, 262, bar_w, 28, s.kpi_budget_bar_label.c_str(), s.kpi_budget_pct, s.theme);
+    const int kv_gap = 10;
+    const int kv_w = (cw - kv_gap * 3) / 4;
+    ui::draw_kv_item(hdc, 22 + 0 * (kv_w + kv_gap), 296, kv_w, 38, "EXACT / SEMANTIC", s.kv_cache_split.c_str(), s.theme);
+    ui::draw_kv_item(hdc, 22 + 1 * (kv_w + kv_gap), 296, kv_w, 38, "RATE LIMITED", s.kv_rate_limited.c_str(), s.theme);
+    ui::draw_kv_item(hdc, 22 + 2 * (kv_w + kv_gap), 296, kv_w, 38, "TOKENS SAVED", s.kv_tokens_saved.c_str(), s.theme);
+    ui::draw_kv_item(hdc, 22 + 3 * (kv_w + kv_gap), 296, kv_w, 38, "AVG / P95 LATENCY", s.kv_latency.c_str(), s.theme);
     // Inline GitHub Release Update Card (matching nbase Studio Overview)
-    ui::draw_card(hdc, 22, 300, cw, 88, s.theme);
+    ui::draw_card(hdc, 22, 342, cw, 84, s.theme);
     SelectObject(hdc, s.theme.font_bold);
     SetTextColor(hdc, s.theme.muted);
-    RECT ruh = {38, 313, 22 + cw - 256, 333};
+    RECT ruh = {38, 355, 22 + cw - 256, 375};
     DrawTextA(hdc, "GITHUB RELEASE UPDATES (SHA-256 VERIFIED)", -1, &ruh,
               DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
-    ui::draw_card(hdc, 22, 400, cw, (cli.bottom - 40) - 400, s.theme);
+    ui::draw_card(hdc, 22, 436, cw, (cli.bottom - 40) - 436, s.theme);
   } else if (s.active_tab == 1 || s.active_tab == 2 || s.active_tab == 3) {
     const int list_y = (s.active_tab == 1 || s.active_tab == 2) ? 236 : 288;
     if (s.active_tab == 1 || s.active_tab == 2) {
@@ -2178,7 +2193,7 @@ inline int run_studio(HINSTANCE hinst, const nflow_studio_cli::StudioCliOptions 
       L"NFlowStudioClass",
       L"nflow Studio v" NFLOW_VERSION_STR L" - " NFLOW_COMPANY_NAME,
       WS_OVERLAPPEDWINDOW,
-      CW_USEDEFAULT, CW_USEDEFAULT, 980, 620,
+      CW_USEDEFAULT, CW_USEDEFAULT, 980, 650,
       nullptr, nullptr, hinst, nullptr);
   if (!s.hwnd) {
     WSACleanup();

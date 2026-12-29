@@ -1283,6 +1283,10 @@ struct GatewayOverviewSummary {
   std::string providers_text = "-";
   std::string cache_bar_label = "Cache Hit Rate";
   std::string budget_bar_label = "Daily Budget Usage";
+  std::string kv_cache_split = "-";
+  std::string kv_rate_limited = "-";
+  std::string kv_tokens_saved = "-";
+  std::string kv_latency = "-";
 };
 
 inline double clamp_percent_range(double pct) {
@@ -1345,6 +1349,14 @@ inline GatewayOverviewSummary summarize_gateway_overview(
     std::snprintf(buf, sizeof(buf), "Daily Budget ($%.3f, uncapped)", s.daily_spend_usd);
   }
   s.budget_bar_label = buf;
+
+  std::snprintf(buf, sizeof(buf), "%lld / %lld",
+                static_cast<long long>(s.exact_hits),
+                static_cast<long long>(s.semantic_hits));
+  s.kv_cache_split = buf;
+  s.kv_rate_limited = std::to_string(static_cast<long long>(s.rate_limited));
+  s.kv_tokens_saved = s.tokens_text;
+  s.kv_latency = s.lat_text;
   return s;
 }
 

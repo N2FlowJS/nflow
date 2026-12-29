@@ -41,6 +41,10 @@ inline void refresh_overview(State &s) {
   gtk_label_set_text(GTK_LABEL(s.kpi_spend), ov.spend_text.c_str());
   ui::set_progress_bar(s.ov_cache_bar, s.ov_cache_val_lbl, ov.cache_hit_pct);
   ui::set_progress_bar(s.ov_budget_bar, s.ov_budget_val_lbl, ov.budget_pct);
+  if (s.ov_kv_val[0]) gtk_label_set_text(GTK_LABEL(s.ov_kv_val[0]), ov.kv_cache_split.c_str());
+  if (s.ov_kv_val[1]) gtk_label_set_text(GTK_LABEL(s.ov_kv_val[1]), ov.kv_rate_limited.c_str());
+  if (s.ov_kv_val[2]) gtk_label_set_text(GTK_LABEL(s.ov_kv_val[2]), ov.kv_tokens_saved.c_str());
+  if (s.ov_kv_val[3]) gtk_label_set_text(GTK_LABEL(s.ov_kv_val[3]), ov.kv_latency.c_str());
 
   set_text_view(s.ov_detail, "Readiness (/api/health/full):\n" + pretty_json(hf) + "\n\nStats (/api/stats):\n" + pretty_json(stats));
   s.set_status("Connected to " + s.url + "  (rate_limited=" + std::to_string(ov.rate_limited) + ")");
@@ -178,13 +182,13 @@ inline void refresh_providers(State &s) {
     gtk_widget_set_valign(pill, GTK_ALIGN_CENTER);
     gtk_box_pack_start(GTK_BOX(card), pill, FALSE, FALSE, 0);
 
-    GtkWidget *rst = gtk_button_new_with_label("Reset");
+    GtkWidget *rst = ui::make_button("Reset", false);
     gtk_widget_set_valign(rst, GTK_ALIGN_CENTER);
     auto *rctx = new ProvBtnCtx{&s, name};
     g_signal_connect_data(rst, "clicked", G_CALLBACK(on_card_reset_cb), rctx, free_prov_btn_ctx, GConnectFlags(0));
     gtk_box_pack_start(GTK_BOX(card), rst, FALSE, FALSE, 0);
 
-    GtkWidget *del = gtk_button_new_with_label("Delete");
+    GtkWidget *del = ui::make_button("Delete", false);
     ui::add_class(del, "nf-btn-danger");
     gtk_widget_set_valign(del, GTK_ALIGN_CENTER);
     auto *dctx = new ProvBtnCtx{&s, name};
@@ -1117,7 +1121,16 @@ inline int run_studio(int argc, char **argv) {
   gtk_grid_attach(GTK_GRID(ov_bars), ui::make_progress_bar("Daily Budget Usage", 0.0, &s.ov_budget_bar, &s.ov_budget_val_lbl), 1, 0, 1, 1);
   gtk_box_pack_start(GTK_BOX(t_ov), ov_bars, FALSE, FALSE, 0);
 
-  GtkWidget *ov_sw = make_readonly_text_view(300);
+  GtkWidget *ov_kv_grid = gtk_grid_new();
+  gtk_grid_set_column_spacing(GTK_GRID(ov_kv_grid), 10);
+  gtk_grid_set_column_homogeneous(GTK_GRID(ov_kv_grid), TRUE);
+  const char *kv_keys[4] = {"EXACT / SEMANTIC", "RATE LIMITED", "TOKENS SAVED", "AVG / P95 LATENCY"};
+  for (int i = 0; i < 4; i++) {
+    gtk_grid_attach(GTK_GRID(ov_kv_grid), ui::make_kv_item(kv_keys[i], "-", &s.ov_kv_val[i]), i, 0, 1, 1);
+  }
+  gtk_box_pack_start(GTK_BOX(t_ov), ov_kv_grid, FALSE, FALSE, 0);
+
+  GtkWidget *ov_sw = make_readonly_text_view(240);
   s.ov_detail = gtk_bin_get_child(GTK_BIN(ov_sw));
   gtk_box_pack_start(GTK_BOX(t_ov), ov_sw, TRUE, TRUE, 0);
   GtkWidget *clr_btn = ui::make_button("Clear Exact Cache", false);
@@ -1129,13 +1142,13 @@ inline int run_studio(int argc, char **argv) {
   GtkWidget *t_pv = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
   gtk_container_set_border_width(GTK_CONTAINER(t_pv), 14);
   GtkWidget *p_bar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
-  GtkWidget *probe_btn = gtk_button_new_with_label("Probe Health");
+  GtkWidget *probe_btn = ui::make_button("Probe Health", false);
   g_signal_connect(probe_btn, "clicked", G_CALLBACK(on_probe_providers), &s);
-  GtkWidget *save_prov_btn = gtk_button_new_with_label("Save Providers");
+  GtkWidget *save_prov_btn = ui::make_button("Save Providers", false);
   g_signal_connect(save_prov_btn, "clicked", G_CALLBACK(on_save_providers), &s);
   s.reset_name = gtk_entry_new();
   gtk_entry_set_placeholder_text(GTK_ENTRY(s.reset_name), "provider name");
-  GtkWidget *rst_btn = gtk_button_new_with_label("Reset Circuit");
+  GtkWidget *rst_btn = ui::make_button("Reset Circuit", false);
   g_signal_connect(rst_btn, "clicked", G_CALLBACK(on_reset_circuit), &s);
   gtk_box_pack_start(GTK_BOX(p_bar), probe_btn, FALSE, FALSE, 0);
   gtk_box_pack_start(GTK_BOX(p_bar), save_prov_btn, FALSE, FALSE, 0);
@@ -1158,7 +1171,7 @@ inline int run_studio(int argc, char **argv) {
   s.prov_prefix = gtk_entry_new(); gtk_entry_set_placeholder_text(GTK_ENTRY(s.prov_prefix), "prefix");
   s.prov_url = gtk_entry_new(); gtk_entry_set_placeholder_text(GTK_ENTRY(s.prov_url), "http://127.0.0.1:11434/v1");
   s.prov_key = gtk_entry_new(); gtk_entry_set_placeholder_text(GTK_ENTRY(s.prov_key), "api key");
-  GtkWidget *add_btn = gtk_button_new_with_label("Add");
+  GtkWidget *add_btn = ui::make_button("Add", true);
   g_signal_connect(add_btn, "clicked", G_CALLBACK(on_add_provider), &s);
   gtk_box_pack_start(GTK_BOX(add_row), s.prov_name, FALSE, FALSE, 0);
   gtk_box_pack_start(GTK_BOX(add_row), s.prov_prefix, FALSE, FALSE, 0);
@@ -1174,18 +1187,17 @@ inline int run_studio(int argc, char **argv) {
   GtkWidget *qrow = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
   s.trace_query = gtk_entry_new();
   gtk_entry_set_placeholder_text(GTK_ENTRY(s.trace_query), "Search traces or recall agent memory on nbase...");
-  GtkWidget *qbtn = gtk_button_new_with_label("Search nbase");
-  ui::add_class(qbtn, "nb-btn-primary");
+  GtkWidget *qbtn = ui::make_button("Search nbase", true);
   g_signal_connect(qbtn, "clicked", G_CALLBACK(on_search_traces_nbase), &s);
-  GtkWidget *mem_btn = gtk_button_new_with_label("Recall Memory");
+  GtkWidget *mem_btn = ui::make_button("Recall Memory", false);
   g_signal_connect(mem_btn, "clicked", G_CALLBACK(on_recall_memory_nbase), &s);
-  GtkWidget *nb_btn = gtk_button_new_with_label("nbase Status");
+  GtkWidget *nb_btn = ui::make_button("nbase Status", false);
   g_signal_connect(nb_btn, "clicked", G_CALLBACK(on_nbase_status), &s);
-  GtkWidget *tr_exp = gtk_button_new_with_label("Export JSONL");
+  GtkWidget *tr_exp = ui::make_button("Export JSONL", false);
   g_signal_connect(tr_exp, "clicked", G_CALLBACK(on_export_traces_nbase), &s);
-  GtkWidget *tr_save = gtk_button_new_with_label("Save JSONL");
+  GtkWidget *tr_save = ui::make_button("Save JSONL", false);
   g_signal_connect(tr_save, "clicked", G_CALLBACK(on_save_traces_nbase), &s);
-  GtkWidget *tr_clr = gtk_button_new_with_label("Clear Traces");
+  GtkWidget *tr_clr = ui::make_button("Clear Traces", false);
   g_signal_connect(tr_clr, "clicked", G_CALLBACK(on_clear_traces), &s);
   gtk_box_pack_start(GTK_BOX(qrow), s.trace_query, TRUE, TRUE, 0);
   gtk_box_pack_start(GTK_BOX(qrow), qbtn, FALSE, FALSE, 0);
@@ -1205,7 +1217,7 @@ inline int run_studio(int argc, char **argv) {
   gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(s.trace_filter), "2xx OK");
   gtk_combo_box_set_active(GTK_COMBO_BOX(s.trace_filter), 0);
   g_signal_connect(s.trace_filter, "changed", G_CALLBACK(on_filter_traces), &s);
-  GtkWidget *fbtn = gtk_button_new_with_label("Filter Local");
+  GtkWidget *fbtn = ui::make_button("Filter Local", false);
   g_signal_connect(fbtn, "clicked", G_CALLBACK(on_filter_traces), &s);
   s.trace_match_lbl = gtk_label_new("0 / 0 traces");
   ui::add_class(s.trace_match_lbl, "nb-muted");
@@ -1225,11 +1237,11 @@ inline int run_studio(int argc, char **argv) {
   GtkWidget *pr_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
   s.prompt_name = gtk_entry_new(); gtk_entry_set_placeholder_text(GTK_ENTRY(s.prompt_name), "prompt name");
   s.prompt_sys = gtk_entry_new(); gtk_entry_set_placeholder_text(GTK_ENTRY(s.prompt_sys), "system prompt");
-  GtkWidget *ps_btn = gtk_button_new_with_label("Save Prompt");
+  GtkWidget *ps_btn = ui::make_button("Save Prompt", false);
   g_signal_connect(ps_btn, "clicked", G_CALLBACK(on_save_prompt), &s);
-  GtkWidget *pd_btn = gtk_button_new_with_label("Del Prompt");
+  GtkWidget *pd_btn = ui::make_button("Del Prompt", false);
   g_signal_connect(pd_btn, "clicked", G_CALLBACK(on_delete_prompt), &s);
-  GtkWidget *be_btn = gtk_button_new_with_label("Batch Suite");
+  GtkWidget *be_btn = ui::make_button("Batch Suite", false);
   g_signal_connect(be_btn, "clicked", G_CALLBACK(on_batch_eval), &s);
   gtk_box_pack_start(GTK_BOX(pr_row), s.prompt_name, FALSE, FALSE, 0);
   gtk_box_pack_start(GTK_BOX(pr_row), s.prompt_sys, TRUE, TRUE, 0);
@@ -1245,12 +1257,11 @@ inline int run_studio(int argc, char **argv) {
   s.eval_model_b = gtk_entry_new(); gtk_entry_set_placeholder_text(GTK_ENTRY(s.eval_model_b), "model B (compare)");
   s.eval_input = gtk_entry_new(); gtk_entry_set_placeholder_text(GTK_ENTRY(s.eval_input), "eval input");
   s.eval_expect = gtk_entry_new(); gtk_entry_set_placeholder_text(GTK_ENTRY(s.eval_expect), "expected contains");
-  GtkWidget *chat_btn = gtk_button_new_with_label("Test Chat");
-  ui::add_class(chat_btn, "nb-btn-primary");
+  GtkWidget *chat_btn = ui::make_button("Test Chat", true);
   g_signal_connect(chat_btn, "clicked", G_CALLBACK(on_test_chat), &s);
-  GtkWidget *ev_btn = gtk_button_new_with_label("Run Eval");
+  GtkWidget *ev_btn = ui::make_button("Run Eval", false);
   g_signal_connect(ev_btn, "clicked", G_CALLBACK(on_run_eval), &s);
-  GtkWidget *cmp_btn = gtk_button_new_with_label("Compare A/B");
+  GtkWidget *cmp_btn = ui::make_button("Compare A/B", false);
   g_signal_connect(cmp_btn, "clicked", G_CALLBACK(on_compare_eval), &s);
   gtk_box_pack_start(GTK_BOX(ev_row), s.eval_model, FALSE, FALSE, 0);
   gtk_box_pack_start(GTK_BOX(ev_row), s.eval_model_b, FALSE, FALSE, 0);
@@ -1299,10 +1310,9 @@ inline int run_studio(int argc, char **argv) {
   gtk_grid_attach(GTK_GRID(cf_grid), s.cfg_timeout_ms, 1, 1, 1, 1);
   gtk_grid_attach(GTK_GRID(cf_grid), s.cfg_budget_usd, 2, 1, 1, 1);
   GtkWidget *cf_btns = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
-  GtkWidget *ap_btn = gtk_button_new_with_label("Apply Config");
-  ui::add_class(ap_btn, "nb-btn-primary");
+  GtkWidget *ap_btn = ui::make_button("Apply Config", true);
   g_signal_connect(ap_btn, "clicked", G_CALLBACK(on_apply_cfg), &s);
-  GtkWidget *mcp_btn = gtk_button_new_with_label("Copy MCP Config");
+  GtkWidget *mcp_btn = ui::make_button("Copy MCP Config", false);
   g_signal_connect(mcp_btn, "clicked", G_CALLBACK(on_copy_mcp_cfg), &s);
   gtk_box_pack_start(GTK_BOX(cf_btns), ap_btn, TRUE, TRUE, 0);
   gtk_box_pack_start(GTK_BOX(cf_btns), mcp_btn, FALSE, FALSE, 0);

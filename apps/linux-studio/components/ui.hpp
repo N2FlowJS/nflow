@@ -284,6 +284,25 @@ inline void set_progress_bar(GtkWidget *bar, GtkWidget *val_lbl, double percent)
 #endif
 }
 
+inline GtkWidget *make_kv_item(const char *key, const char *value, GtkWidget **out_val_lbl = nullptr) {
+#ifdef NFLOW_HAS_NUI
+  return nui::gtk3::make_kv_item(key, value, out_val_lbl);
+#else
+  GtkWidget *lb = gtk_box_new(GTK_ORIENTATION_VERTICAL, 2);
+  add_class(lb, "nb-card");
+  GtkWidget *ll = gtk_label_new(key ? key : "");
+  gtk_widget_set_halign(ll, GTK_ALIGN_START);
+  add_class(ll, "nb-muted");
+  GtkWidget *vl = gtk_label_new((value && value[0]) ? value : "\xE2\x80\x94");
+  gtk_widget_set_halign(vl, GTK_ALIGN_START);
+  add_class(vl, "nb-mono");
+  gtk_box_pack_start(GTK_BOX(lb), ll, FALSE, FALSE, 0);
+  gtk_box_pack_start(GTK_BOX(lb), vl, FALSE, FALSE, 0);
+  if (out_val_lbl) *out_val_lbl = vl;
+  return lb;
+#endif
+}
+
 inline void copy_to_clipboard(const std::string &text) {
   GtkClipboard *cb = gtk_clipboard_get(GDK_SELECTION_CLIPBOARD);
   if (cb) {

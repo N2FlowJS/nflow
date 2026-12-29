@@ -396,6 +396,10 @@ static void test_provider_and_path_builders() {
   CHECK(ov.budget_pct > 24.9 && ov.budget_pct < 25.1);
   CHECK(ov.hit_kpi_text == "50.0% (18/3)");
   CHECK(ov.budget_bar_label.find("$2.500 / $10.00") != std::string::npos);
+  CHECK(ov.kv_cache_split == "18 / 3");
+  CHECK(ov.kv_rate_limited == "2");
+  CHECK(ov.kv_tokens_saved == "900");
+  CHECK(ov.kv_latency == "12.4 / 48.9 ms");
 
   auto ov_over = summarize_gateway_overview(
       "{\"requests_total\":5,\"prompt_tokens\":120,\"cache_hit_rate\":1.5,"
