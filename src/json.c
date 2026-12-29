@@ -1,7 +1,10 @@
 #include "json.h"
 
 #include <ctype.h>
+#include <errno.h>
+#include <math.h>
 #include <stdarg.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -187,6 +190,11 @@ bool nflow_json_get_string(const char *json, const char *key, char *out, size_t 
   return parse_json_string_at(val, out, out_cap);
 }
 
+static bool is_json_value_end(char c) {
+  return c == '\0' || c == ',' || c == '}' || c == ']' ||
+         c == ' ' || c == '\t' || c == '\r' || c == '\n';
+}
+
 bool nflow_json_get_i64(const char *json, const char *key, int64_t *out) {
   const char *val = find_json_key(json, key, NULL);
   if (!val || !out) {
@@ -195,9 +203,10 @@ bool nflow_json_get_i64(const char *json, const char *key, int64_t *out) {
   if (!(*val == '-' || isdigit((unsigned char)*val))) {
     return false;
   }
+  errno = 0;
   char *end = NULL;
   long long v = strtoll(val, &end, 10);
-  if (end == val) {
+  if (end == val || errno == ERANGE || v < INT64_MIN || v > INT64_MAX || !is_json_value_end(*end)) {
     return false;
   }
   *out = (int64_t)v;
@@ -209,12 +218,17 @@ bool nflow_json_get_double(const char *json, const char *key, double *out) {
   if (!val || !out) {
     return false;
   }
-  if (!(*val == '-' || *val == '+' || isdigit((unsigned char)*val))) {
+  if (!(*val == '-' || isdigit((unsigned char)*val))) {
     return false;
   }
+  if ((val[0] == '0' && (val[1] == 'x' || val[1] == 'X')) ||
+      (val[0] == '-' && val[1] == '0' && (val[2] == 'x' || val[2] == 'X'))) {
+    return false;
+  }
+  errno = 0;
   char *end = NULL;
   double v = strtod(val, &end);
-  if (end == val) {
+  if (end == val || !isfinite(v) || !is_json_value_end(*end)) {
     return false;
   }
   *out = v;
@@ -226,11 +240,11 @@ bool nflow_json_get_bool(const char *json, const char *key, bool *out) {
   if (!val || !out) {
     return false;
   }
-  if (strncmp(val, "true", 4) == 0) {
+  if (strncmp(val, "true", 4) == 0 && is_json_value_end(val[4])) {
     *out = true;
     return true;
   }
-  if (strncmp(val, "false", 5) == 0) {
+  if (strncmp(val, "false", 5) == 0 && is_json_value_end(val[5])) {
     *out = false;
     return true;
   }

@@ -357,6 +357,7 @@ static void test_gateway_bind_host_ipv6_and_invalid(void);
 static void test_parse_http_url_ipv6(void);
 static void test_config_ipv6_save_load_and_env_bounds(void);
 static void test_updater_validators(void);
+static void test_config_file_and_json_number_guards(void);
 
 int main(void) {
   printf("nflow v%s C11 test suite\n", NFLOW_VERSION_STR);
@@ -381,6 +382,7 @@ int main(void) {
   RUN_TEST(test_parse_http_url_ipv6);
   RUN_TEST(test_config_ipv6_save_load_and_env_bounds);
   RUN_TEST(test_updater_validators);
+  RUN_TEST(test_config_file_and_json_number_guards);
   printf("Summary: %d passed, 0 failed\n", g_pass);
   return 0;
 }
@@ -1473,4 +1475,65 @@ static void test_updater_validators(void) {
   snprintf(info.checksums_url, sizeof(info.checksums_url), "https://github.com/N2FlowJS/nflow/releases/download/v1/SHA256SUMS.txt");
   CHECK(!nflow_updater_install(&info, err, sizeof(err)));
   CHECK(strstr(err, "missing valid asset") != NULL);
+}
+
+static void test_config_file_and_json_number_guards(void) {
+  int64_t iv = 0;
+  double dv = 0.0;
+  bool bv = false;
+
+  CHECK(!nflow_json_get_i64("{\"a\":12abc}", "a", &iv));
+  CHECK(!nflow_json_get_i64("{\"a\":12.5}", "a", &iv));
+  CHECK(!nflow_json_get_i64("{\"a\":+12}", "a", &iv));
+  CHECK(!nflow_json_get_i64("{\"a\":99999999999999999999999}", "a", &iv));
+  CHECK(nflow_json_get_i64("{\"a\": -42 }", "a", &iv) && iv == -42);
+
+  CHECK(!nflow_json_get_double("{\"d\":+0.5}", "d", &dv));
+  CHECK(!nflow_json_get_double("{\"d\":0.5xyz}", "d", &dv));
+  CHECK(!nflow_json_get_double("{\"d\":0x10}", "d", &dv));
+  CHECK(!nflow_json_get_double("{\"d\":1e9999}", "d", &dv));
+  CHECK(!nflow_json_get_double("{\"d\":NaN}", "d", &dv));
+  CHECK(nflow_json_get_double("{\"d\": 1.5e-2 }", "d", &dv) && dv > 0.014 && dv < 0.016);
+
+  CHECK(!nflow_json_get_bool("{\"b\":true_ish}", "b", &bv));
+  CHECK(!nflow_json_get_bool("{\"b\":false1}", "b", &bv));
+  CHECK(nflow_json_get_bool("{\"b\": true }", "b", &bv) && bv == true);
+
+  const char *path = "/tmp/test_nflow_config_guards.conf";
+  FILE *fp = fopen(path, "w");
+  CHECK(fp != NULL);
+  fprintf(fp, "|empty|http://127.0.0.1:8080/v1||0|0|0\n");
+  fprintf(fp, "negcost|m|http://127.0.0.1:8080/v1||-1.0|0|0\n");
+  fprintf(fp, "nancost|m|http://127.0.0.1:8080/v1||nan|0|0\n");
+  fprintf(fp, "badcost|m|http://127.0.0.1:8080/v1||0.1|bad|0\n");
+  fprintf(fp, "oversize|");
+  for (int i = 0; i < 1100; i++) {
+    fputc('x', fp);
+  }
+  fputc('\n', fp);
+  fprintf(fp, "good|g-|http://127.0.0.1:8123/v1|key1|0.25|0.75|1\n");
+  fclose(fp);
+
+  nflow_config_t cfg;
+  nflow_config_init_default(&cfg);
+  CHECK(nflow_config_load_file(&cfg, path) == NFLOW_OK);
+  CHECK(cfg.provider_count == 1);
+  CHECK(strcmp(cfg.providers[0].name, "good") == 0);
+  CHECK(cfg.providers[0].cost_per_1k_prompt > 0.24 && cfg.providers[0].cost_per_1k_prompt < 0.26);
+
+  /* Save rejects invalid pipe/newline metadata without clobbering existing file. */
+  nflow_config_t bad_cfg = cfg;
+  snprintf(bad_cfg.providers[0].api_key, sizeof(bad_cfg.providers[0].api_key), "a|b");
+  CHECK(nflow_config_save_file(&bad_cfg, path) == NFLOW_ERR_INVALID);
+  bad_cfg = cfg;
+  bad_cfg.providers[0].cost_per_1k_prompt = -0.5;
+  CHECK(nflow_config_save_file(&bad_cfg, path) == NFLOW_ERR_INVALID);
+  CHECK(nflow_config_save_file(&cfg, "/tmp/nonexistent_nflow_dir_guard/providers.conf") == NFLOW_ERR_IO);
+
+  /* Original file must still be intact after failed save attempts. */
+  nflow_config_t reload;
+  nflow_config_init_default(&reload);
+  CHECK(nflow_config_load_file(&reload, path) == NFLOW_OK);
+  CHECK(reload.provider_count == 1 && strcmp(reload.providers[0].name, "good") == 0);
+  remove(path);
 }
