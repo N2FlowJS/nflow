@@ -2018,7 +2018,7 @@ inline LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         g_state->status_msg = "Copied VS Code / GitHub Copilot .mcp.json snippet.";
         InvalidateRect(hwnd, nullptr, TRUE);
       } else if (id == ID_BTN_OPEN_WEB) {
-        ShellExecuteA(hwnd, "open", g_state->url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+        (void)ui::open_url(hwnd, g_state->url.c_str());
       } else if (id == ID_BTN_CLEAR_CACHE) {
         nflow_http_response_t res;
         std::memset(&res, 0, sizeof(res));

@@ -9,7 +9,7 @@
 #include <windows.h>
 
 #ifdef NFLOW_HAS_NUI
-#include "nui_tokens.h"
+#include "nui_win32.hpp"
 #endif
 
 #include <cstdint>
@@ -24,6 +24,7 @@ struct Theme {
   COLORREF navy = RGB(11, 60, 120);
   COLORREF navy_text = RGB(11, 60, 120);
   COLORREF primary = RGB(11, 60, 120);
+  COLORREF primary_text = RGB(255, 255, 255);
   COLORREF accent = RGB(220, 38, 38);
   COLORREF bg = RGB(243, 245, 248);
   COLORREF border = RGB(213, 220, 230);
@@ -52,6 +53,9 @@ struct Theme {
   }
 
   static bool load_disk_font(const char *filename) {
+#ifdef NFLOW_HAS_NUI
+    return nui::win32::load_disk_font("nflow", filename);
+#else
     char exe_path[512] = {0};
     DWORD elen = GetModuleFileNameA(nullptr, exe_path, static_cast<DWORD>(sizeof(exe_path) - 1));
     char cand[512];
@@ -76,6 +80,7 @@ struct Theme {
     if (try_add_font(cand)) return true;
     std::snprintf(cand, sizeof(cand), "studio\\fonts\\%s", filename);
     return try_add_font(cand);
+#endif
   }
 
   void init() {
@@ -99,6 +104,12 @@ struct Theme {
     br_navy = CreateSolidBrush(navy);
   }
 
+#ifdef NFLOW_HAS_NUI
+  nui::Palette nui_palette() const {
+    return dark ? nui::dark_palette() : nui::light_palette();
+  }
+#endif
+
   void set_dark(bool enable) {
     dark = enable;
 #ifdef NFLOW_HAS_NUI
@@ -110,6 +121,7 @@ struct Theme {
     muted = RGB(p.text_muted.r, p.text_muted.g, p.text_muted.b);
     navy_text = RGB(p.accent_text.r, p.accent_text.g, p.accent_text.b);
     primary = RGB(p.primary.r, p.primary.g, p.primary.b);
+    primary_text = RGB(p.primary_text.r, p.primary_text.g, p.primary_text.b);
     green_bg = RGB(p.ok_bg.r, p.ok_bg.g, p.ok_bg.b);
     green_bd = RGB(p.ok_border.r, p.ok_border.g, p.ok_border.b);
     green_tx = RGB(p.ok_text.r, p.ok_text.g, p.ok_text.b);
@@ -122,6 +134,7 @@ struct Theme {
       muted = RGB(148, 163, 184);
       navy_text = RGB(125, 211, 252);
       primary = RGB(3, 105, 161);
+      primary_text = RGB(255, 255, 255);
       green_bg = RGB(6, 78, 59);
       green_bd = RGB(5, 150, 105);
       green_tx = RGB(110, 231, 183);
@@ -133,6 +146,7 @@ struct Theme {
       muted = RGB(100, 116, 139);
       navy_text = RGB(11, 60, 120);
       primary = RGB(11, 60, 120);
+      primary_text = RGB(255, 255, 255);
       green_bg = RGB(236, 253, 245);
       green_bd = RGB(110, 231, 183);
       green_tx = RGB(4, 120, 87);
@@ -182,16 +196,23 @@ struct ControlGroup {
 };
 
 inline void draw_stripe(HDC hdc, int width, const Theme &t) {
+#ifdef NFLOW_HAS_NUI
+  nui::draw_stripe(hdc, width, t.nui_palette());
+#else
   RECT s1 = {0, 0, (width * 3) / 4, 4};
   RECT s2 = {(width * 3) / 4, 0, width, 4};
   FillRect(hdc, &s1, t.br_navy);
   HBRUSH br_acc = CreateSolidBrush(t.accent);
   FillRect(hdc, &s2, br_acc);
   DeleteObject(br_acc);
+#endif
 }
 
 inline void draw_card(HDC hdc, int x, int y, int w, int h, const Theme &t) {
   RECT rc = {x, y, x + w, y + h};
+#ifdef NFLOW_HAS_NUI
+  nui::win32::draw_card(hdc, rc, t.nui_palette());
+#else
   FillRect(hdc, &rc, t.br_white);
   HPEN pen = CreatePen(PS_SOLID, 1, t.border);
   HGDIOBJ old_pen = SelectObject(hdc, pen);
@@ -202,9 +223,17 @@ inline void draw_card(HDC hdc, int x, int y, int w, int h, const Theme &t) {
   DeleteObject(pen);
   RECT accent = {x, y, x + 4, y + h};
   FillRect(hdc, &accent, t.br_navy);
+#endif
 }
 
 inline void draw_badge(HDC hdc, const RECT &rc, const char *text, const Theme &t) {
+#ifdef NFLOW_HAS_NUI
+  wchar_t wbuf[128] = {0};
+  if (text) {
+    MultiByteToWideChar(CP_UTF8, 0, text, -1, wbuf, static_cast<int>(sizeof(wbuf) / sizeof(wbuf[0])));
+  }
+  nui::win32::draw_badge(hdc, rc, wbuf, t.font_bold, t.nui_palette(), true);
+#else
   HBRUSH br = CreateSolidBrush(t.green_bg);
   HPEN pen = CreatePen(PS_SOLID, 1, t.green_bd);
   FillRect(hdc, &rc, br);
@@ -220,13 +249,14 @@ inline void draw_badge(HDC hdc, const RECT &rc, const char *text, const Theme &t
   RECT copy = rc;
   DrawTextA(hdc, text, -1, &copy, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
   SelectObject(hdc, old_font);
+#endif
 }
 
 inline void draw_owner_button(const DRAWITEMSTRUCT *dis, bool is_primary, const Theme &t) {
   HDC hdc = dis->hDC;
   RECT rc = dis->rcItem;
-  HBRUSH bg = CreateSolidBrush(is_primary ? t.navy : t.white);
-  HPEN bd = CreatePen(PS_SOLID, 1, is_primary ? t.navy : t.border);
+  HBRUSH bg = CreateSolidBrush(is_primary ? t.primary : t.white);
+  HPEN bd = CreatePen(PS_SOLID, 1, is_primary ? t.primary : t.border);
   FillRect(hdc, &rc, bg);
   HGDIOBJ old_pen = SelectObject(hdc, bd);
   HGDIOBJ old_br = SelectObject(hdc, GetStockObject(NULL_BRUSH));
@@ -239,7 +269,7 @@ inline void draw_owner_button(const DRAWITEMSTRUCT *dis, bool is_primary, const 
   char txt[64] = {0};
   GetWindowTextA(dis->hwndItem, txt, static_cast<int>(sizeof(txt)));
   SetBkMode(hdc, TRANSPARENT);
-  SetTextColor(hdc, is_primary ? RGB(255, 255, 255) : t.text);
+  SetTextColor(hdc, is_primary ? t.primary_text : t.text);
   HGDIOBJ old_font = SelectObject(hdc, is_primary ? t.font_bold : t.font_ui);
   DrawTextA(hdc, txt, -1, &rc, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
   SelectObject(hdc, old_font);
@@ -343,12 +373,28 @@ inline void copy_wide_to_clipboard(HWND hwnd, const wchar_t *wtext) {
 }
 
 inline void copy_to_clipboard(HWND hwnd, const char *text) {
+#ifdef NFLOW_HAS_NUI
+  (void)nui::win32::copy_utf8_to_clipboard(hwnd, text);
+#else
   if (!text) return;
   int needed = MultiByteToWideChar(CP_UTF8, 0, text, -1, nullptr, 0);
   if (needed <= 0) return;
   std::vector<wchar_t> wbuf(static_cast<size_t>(needed));
   MultiByteToWideChar(CP_UTF8, 0, text, -1, wbuf.data(), needed);
   copy_wide_to_clipboard(hwnd, wbuf.data());
+#endif
+}
+
+inline bool open_url(HWND hwnd, const char *url) {
+#ifdef NFLOW_HAS_NUI
+  (void)hwnd;
+  return nui::win32::open_url_safe(url);
+#else
+  if (!url || (std::strncmp(url, "https://", 8) != 0 && std::strncmp(url, "http://", 7) != 0)) {
+    return false;
+  }
+  return reinterpret_cast<INT_PTR>(ShellExecuteA(hwnd, "open", url, nullptr, nullptr, SW_SHOWNORMAL)) > 32;
+#endif
 }
 
 inline std::wstring get_window_text_wide(HWND ctrl) {

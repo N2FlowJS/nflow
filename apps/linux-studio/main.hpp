@@ -317,20 +317,14 @@ inline GtkWidget *make_kpi_card(const char *title, GtkWidget **out_val) {
 inline void on_toggle_theme(GtkButton *, gpointer data) {
   State *s = static_cast<State *>(data);
   s->dark_mode = !s->dark_mode;
-  GtkStyleContext *ctx = gtk_widget_get_style_context(s->window);
-  if (s->dark_mode) {
-    gtk_style_context_add_class(ctx, "nb-dark");
-    gtk_button_set_label(GTK_BUTTON(s->theme_btn), "Light");
-  } else {
-    gtk_style_context_remove_class(ctx, "nb-dark");
-    gtk_button_set_label(GTK_BUTTON(s->theme_btn), "Dark");
-  }
+  ui::set_dark_mode(s->window, s->dark_mode);
+  gtk_button_set_label(GTK_BUTTON(s->theme_btn), s->dark_mode ? "Light" : "Dark");
   save_dark_mode_pref(s->dark_mode);
 }
 
 inline void on_open_web(GtkButton *, gpointer data) {
   State *s = static_cast<State *>(data);
-  gtk_show_uri_on_window(GTK_WINDOW(s->window), s->url.c_str(), GDK_CURRENT_TIME, nullptr);
+  ui::open_url(s->url);
 }
 
 inline void on_toggle_gateway(GtkButton *, gpointer data) {
@@ -475,7 +469,7 @@ inline void on_check_update(GtkButton *btn, gpointer data) {
         gint resp = gtk_dialog_run(GTK_DIALOG(dlg));
         gtk_widget_destroy(dlg);
         if (avail && resp == GTK_RESPONSE_YES && url[0] != '\0') {
-          gtk_show_uri_on_window(GTK_WINDOW(r->s->window), url, GDK_CURRENT_TIME, nullptr);
+          ui::open_url(url);
         }
       }
       delete r;
@@ -1004,17 +998,9 @@ inline int run_studio(int argc, char **argv) {
   gtk_window_set_decorated(GTK_WINDOW(splash), FALSE);
   gtk_window_set_position(GTK_WINDOW(splash), GTK_WIN_POS_CENTER);
   gtk_window_set_default_size(GTK_WINDOW(splash), 420, 146);
-  if (s.dark_mode) ui::add_class(splash, "nb-dark");
+  ui::set_dark_mode(splash, s.dark_mode);
   GtkWidget *sroot = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
-  GtkWidget *sstripe = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
-  GtkWidget *ss1 = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
-  GtkWidget *ss2 = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
-  ui::add_class(ss1, "nb-stripe-navy");
-  ui::add_class(ss2, "nb-stripe-red");
-  gtk_widget_set_size_request(ss2, 120, 4);
-  gtk_box_pack_start(GTK_BOX(sstripe), ss1, TRUE, TRUE, 0);
-  gtk_box_pack_end(GTK_BOX(sstripe), ss2, FALSE, FALSE, 0);
-  gtk_box_pack_start(GTK_BOX(sroot), sstripe, FALSE, FALSE, 0);
+  gtk_box_pack_start(GTK_BOX(sroot), ui::make_stripe(), FALSE, FALSE, 0);
   GtkWidget *sbox = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
   gtk_widget_set_margin_start(sbox, 24);
   gtk_widget_set_margin_end(sbox, 24);
@@ -1042,7 +1028,7 @@ inline int run_studio(int argc, char **argv) {
   s.window = gtk_window_new(GTK_WINDOW_TOPLEVEL);
   gtk_window_set_title(GTK_WINDOW(s.window), "nflow Studio v" NFLOW_VERSION_STR " - " NFLOW_COMPANY_NAME);
   gtk_window_set_default_size(GTK_WINDOW(s.window), 980, 680);
-  if (s.dark_mode) ui::add_class(s.window, "nb-dark");
+  ui::set_dark_mode(s.window, s.dark_mode);
   {
     const char *home = std::getenv("HOME");
     std::string local_icon = home ? (std::string(home) + "/.local/share/icons/hicolor/256x256/apps/nflow-studio.png") : "";
@@ -1065,17 +1051,7 @@ inline int run_studio(int argc, char **argv) {
   gtk_container_add(GTK_CONTAINER(s.window), s.root_box);
 
   /* Top N2FlowJS tricolor stripe (matches nbase Studio) */
-  GtkWidget *stripe = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
-  GtkWidget *s_navy = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
-  GtkWidget *s_red = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
-  ui::add_class(s_navy, "nb-stripe-navy");
-  ui::add_class(s_red, "nb-stripe-red");
-  gtk_widget_set_size_request(s_navy, -1, 4);
-  gtk_widget_set_size_request(s_red, -1, 4);
-  gtk_box_pack_start(GTK_BOX(stripe), s_navy, TRUE, TRUE, 0);
-  gtk_box_pack_start(GTK_BOX(stripe), s_red, FALSE, FALSE, 0);
-  gtk_widget_set_size_request(s_red, 240, 4);
-  gtk_box_pack_start(GTK_BOX(s.root_box), stripe, FALSE, FALSE, 0);
+  gtk_box_pack_start(GTK_BOX(s.root_box), ui::make_stripe(), FALSE, FALSE, 0);
 
   /* Header (matching nbase Service Admin style) */
   GtkWidget *hdr = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 12);
