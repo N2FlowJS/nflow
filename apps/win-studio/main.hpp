@@ -128,6 +128,10 @@ struct State {
   std::string kpi_cache_hit = "-";
   std::string kpi_tokens = "-";
   std::string kpi_providers = "-";
+  double kpi_cache_hit_pct = 0.0;
+  double kpi_budget_pct = 0.0;
+  std::string kpi_cache_bar_label = "Cache Hit Rate";
+  std::string kpi_budget_bar_label = "Daily Budget Usage";
 
   std::vector<ListItem> current_items;
 
@@ -514,6 +518,31 @@ struct State {
     }
   }
 
+  void apply_overview_summary(bool is_online) {
+    if (is_online) {
+      const auto ov = nflow_studio_cli::summarize_gateway_overview(
+          raw_stats, split_json_objects(raw_providers).size());
+      kpi_requests = ov.reqs_text;
+      char cbuf[32];
+      std::snprintf(cbuf, sizeof(cbuf), "%.1f%%", ov.cache_hit_pct);
+      kpi_cache_hit = cbuf;
+      kpi_tokens = ov.tokens_text;
+      kpi_providers = ov.providers_text;
+      kpi_cache_hit_pct = ov.cache_hit_pct;
+      kpi_budget_pct = ov.budget_pct;
+      kpi_cache_bar_label = ov.cache_bar_label;
+      kpi_budget_bar_label = ov.budget_bar_label;
+      status_msg = "Connected to " + url + "  |  Auto-refresh every 10s";
+    } else {
+      kpi_requests = kpi_cache_hit = kpi_tokens = kpi_providers = "-";
+      kpi_cache_hit_pct = 0.0;
+      kpi_budget_pct = 0.0;
+      kpi_cache_bar_label = "Cache Hit Rate";
+      kpi_budget_bar_label = "Daily Budget Usage";
+      status_msg = "Gateway offline at " + url + "  |  Start nflowd.exe to connect";
+    }
+  }
+
   void refresh() {
     (void)sync_url_from_edit();
     raw_health = http_get("/api/health/full");
@@ -524,19 +553,8 @@ struct State {
       raw_traces = http_get("/api/traces?limit=40");
       raw_prompts = http_get("/api/prompts");
       raw_config = http_get("/api/config");
-
-      kpi_requests = extract_num_str(raw_stats, "total_requests");
-      if (kpi_requests == "-") kpi_requests = extract_num_str(raw_stats, "requests_total");
-      kpi_cache_hit = extract_num_str(raw_stats, "cache_hit_rate");
-      if (kpi_cache_hit != "-") kpi_cache_hit += "%";
-      kpi_tokens = extract_num_str(raw_stats, "tokens_saved");
-      if (kpi_tokens == "-") kpi_tokens = extract_num_str(raw_stats, "prompt_tokens");
-      kpi_providers = std::to_string(split_json_objects(raw_providers).size());
-      status_msg = "Connected to " + url + "  |  Auto-refresh every 10s";
-    } else {
-      kpi_requests = kpi_cache_hit = kpi_tokens = kpi_providers = "-";
-      status_msg = "Gateway offline at " + url + "  |  Start nflowd.exe to connect";
     }
+    apply_overview_summary(online);
     render_active_tab();
     if (hwnd) InvalidateRect(hwnd, nullptr, TRUE);
   }
@@ -572,8 +590,8 @@ inline void layout_controls(HWND hwnd, int w, int h) {
   const bool is_list_tab = (s->active_tab == 1 || s->active_tab == 2 || s->active_tab == 3);
   const bool is_cfg = (s->active_tab == 4);
 
-  // Inline GitHub Release Update Card on Overview tab (y=268, h=88)
-  const int upd_y = 268;
+  // Inline GitHub Release Update Card on Overview tab (y=300, h=88)
+  const int upd_y = 300;
   const int upd_h = 88;
   if (s->btn_upd_check) {
     ShowWindow(s->btn_upd_check, is_ov ? SW_SHOW : SW_HIDE);
@@ -947,14 +965,17 @@ inline void paint_main(HWND hwnd) {
     paint_kpi_card(hdc, 22 + 1 * (kw + gap), 178, kw, 76, "CACHE HIT", s.kpi_cache_hit.c_str(), s.theme);
     paint_kpi_card(hdc, 22 + 2 * (kw + gap), 178, kw, 76, "TOKENS", s.kpi_tokens.c_str(), s.theme);
     paint_kpi_card(hdc, 22 + 3 * (kw + gap), 178, kw, 76, "PROVIDERS", s.kpi_providers.c_str(), s.theme);
+    const int bar_w = (cw - 24) / 2;
+    ui::draw_progress(hdc, 22, 262, bar_w, 28, s.kpi_cache_bar_label.c_str(), s.kpi_cache_hit_pct, s.theme);
+    ui::draw_progress(hdc, 22 + bar_w + 24, 262, bar_w, 28, s.kpi_budget_bar_label.c_str(), s.kpi_budget_pct, s.theme);
     // Inline GitHub Release Update Card (matching nbase Studio Overview)
-    ui::draw_card(hdc, 22, 268, cw, 88, s.theme);
+    ui::draw_card(hdc, 22, 300, cw, 88, s.theme);
     SelectObject(hdc, s.theme.font_bold);
     SetTextColor(hdc, s.theme.muted);
-    RECT ruh = {38, 281, 22 + cw - 256, 301};
+    RECT ruh = {38, 313, 22 + cw - 256, 333};
     DrawTextA(hdc, "GITHUB RELEASE UPDATES (SHA-256 VERIFIED)", -1, &ruh,
               DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
-    ui::draw_card(hdc, 22, 368, cw, (cli.bottom - 40) - 368, s.theme);
+    ui::draw_card(hdc, 22, 400, cw, (cli.bottom - 40) - 400, s.theme);
   } else if (s.active_tab == 1 || s.active_tab == 2 || s.active_tab == 3) {
     const int list_y = (s.active_tab == 1 || s.active_tab == 2) ? 236 : 288;
     if (s.active_tab == 1 || s.active_tab == 2) {
@@ -1413,18 +1434,8 @@ inline LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
           g_state->raw_traces = std::move(snap->raw_traces);
           g_state->raw_prompts = std::move(snap->raw_prompts);
           g_state->raw_config = std::move(snap->raw_config);
-          g_state->kpi_requests = State::extract_num_str(g_state->raw_stats, "total_requests");
-          if (g_state->kpi_requests == "-") g_state->kpi_requests = State::extract_num_str(g_state->raw_stats, "requests_total");
-          g_state->kpi_cache_hit = State::extract_num_str(g_state->raw_stats, "cache_hit_rate");
-          if (g_state->kpi_cache_hit != "-") g_state->kpi_cache_hit += "%";
-          g_state->kpi_tokens = State::extract_num_str(g_state->raw_stats, "tokens_saved");
-          if (g_state->kpi_tokens == "-") g_state->kpi_tokens = State::extract_num_str(g_state->raw_stats, "prompt_tokens");
-          g_state->kpi_providers = std::to_string(State::split_json_objects(g_state->raw_providers).size());
-          g_state->status_msg = "Connected to " + g_state->url + "  |  Auto-refresh every 10s";
-        } else {
-          g_state->kpi_requests = g_state->kpi_cache_hit = g_state->kpi_tokens = g_state->kpi_providers = "-";
-          g_state->status_msg = "Gateway offline at " + g_state->url + "  |  Start nflowd.exe to connect";
         }
+        g_state->apply_overview_summary(snap->online);
         g_state->render_active_tab();
         InvalidateRect(hwnd, nullptr, TRUE);
       }

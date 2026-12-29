@@ -40,6 +40,10 @@ struct State {
   GtkWidget *kpi_hit = nullptr;
   GtkWidget *kpi_lat = nullptr;
   GtkWidget *kpi_spend = nullptr;
+  GtkWidget *ov_cache_bar = nullptr;
+  GtkWidget *ov_cache_val_lbl = nullptr;
+  GtkWidget *ov_budget_bar = nullptr;
+  GtkWidget *ov_budget_val_lbl = nullptr;
   GtkWidget *ov_detail = nullptr;
 
   /* Providers widgets */

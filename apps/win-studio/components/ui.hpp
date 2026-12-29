@@ -252,6 +252,53 @@ inline void draw_badge(HDC hdc, const RECT &rc, const char *text, const Theme &t
 #endif
 }
 
+inline void draw_progress(HDC hdc, int x, int y, int w, int h, const char *label, double pct, const Theme &t) {
+#ifdef NFLOW_HAS_NUI
+  wchar_t wlabel[160] = {0};
+  if (label) {
+    MultiByteToWideChar(CP_UTF8, 0, label, -1, wlabel, static_cast<int>(sizeof(wlabel) / sizeof(wlabel[0])));
+  }
+  nui::win32::Win32Theme nt;
+  nt.palette = t.nui_palette();
+  nt.dark = t.dark;
+  nt.font_bold = t.font_bold;
+  nt.font_mono = t.font_mono;
+  RECT rc = {x, y, x + w, y + h};
+  nui::win32::draw_progress_bar(hdc, rc, wlabel, pct, nt);
+#else
+  double clamped = pct;
+  if (!(clamped == clamped)) clamped = 0.0;
+  if (clamped < 0.0) clamped = 0.0;
+  if (clamped > 100.0) clamped = 100.0;
+  int pct_int = static_cast<int>(clamped + 0.5);
+  HGDIOBJ old_font = SelectObject(hdc, t.font_ui);
+  SetTextColor(hdc, t.muted);
+  RECT rt = {x, y, x + w - 44, y + 16};
+  DrawTextA(hdc, label ? label : "", -1, &rt, DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS);
+  char pbuf[16];
+  std::snprintf(pbuf, sizeof(pbuf), "%d%%", pct_int);
+  SelectObject(hdc, t.font_mono);
+  RECT rp = {x + w - 44, y, x + w, y + 16};
+  DrawTextA(hdc, pbuf, -1, &rp, DT_RIGHT | DT_SINGLELINE);
+  SelectObject(hdc, old_font);
+  int top = y + 18;
+  int bot = (top + 8 <= y + h) ? (top + 8) : (y + h);
+  if (bot > top) {
+    RECT track = {x, top, x + w, bot};
+    HBRUSH tbr = CreateSolidBrush(t.border);
+    FillRect(hdc, &track, tbr);
+    DeleteObject(tbr);
+    int fw = (w * pct_int) / 100;
+    if (fw > 0) {
+      RECT fill = {x, top, x + fw, bot};
+      HBRUSH fbr = CreateSolidBrush(t.primary);
+      FillRect(hdc, &fill, fbr);
+      DeleteObject(fbr);
+    }
+  }
+#endif
+}
+
 inline void draw_owner_button(const DRAWITEMSTRUCT *dis, bool is_primary, const Theme &t) {
   HDC hdc = dis->hDC;
   RECT rc = dis->rcItem;

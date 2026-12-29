@@ -381,6 +381,36 @@ static void test_provider_and_path_builders() {
 
   auto s_empty = summarize_chat_completion_response("", "gpt-4o", 10.0);
   CHECK(!s_empty.parsed && s_empty.status_line == "Chat completion succeeded (gpt-4o).");
+
+  /* Gateway overview telemetry & clamping */
+  using nflow_studio_cli::summarize_gateway_overview;
+  const std::string stats_full =
+      "{\"total_requests\":42,\"cache_hits_exact\":18,\"cache_hits_semantic\":3,"
+      "\"rate_limited\":2,\"tokens_saved\":900,\"cache_hit_rate\":0.5,"
+      "\"avg_latency_ms\":12.4,\"p95_latency_ms\":48.9,"
+      "\"daily_spend_usd\":2.5,\"daily_budget_usd\":10.0}";
+  auto ov = summarize_gateway_overview(stats_full, 3U);
+  CHECK(ov.online && ov.requests == 42 && ov.rate_limited == 2);
+  CHECK(ov.reqs_text == "42" && ov.providers_text == "3" && ov.tokens_text == "900");
+  CHECK(ov.cache_hit_pct > 49.9 && ov.cache_hit_pct < 50.1);
+  CHECK(ov.budget_pct > 24.9 && ov.budget_pct < 25.1);
+  CHECK(ov.hit_kpi_text == "50.0% (18/3)");
+  CHECK(ov.budget_bar_label.find("$2.500 / $10.00") != std::string::npos);
+
+  auto ov_over = summarize_gateway_overview(
+      "{\"requests_total\":5,\"prompt_tokens\":120,\"cache_hit_rate\":1.5,"
+      "\"daily_spend_usd\":15.0,\"daily_budget_usd\":10.0}",
+      1U);
+  CHECK(ov_over.reqs_text == "5" && ov_over.tokens_text == "120");
+  CHECK(ov_over.cache_hit_pct == 100.0 && ov_over.budget_pct == 100.0);
+
+  auto ov_uncapped = summarize_gateway_overview(
+      "{\"total_requests\":1,\"daily_spend_usd\":0.1,\"daily_budget_usd\":0.0}", 0U);
+  CHECK(ov_uncapped.budget_pct == 0.0);
+  CHECK(ov_uncapped.budget_bar_label.find("uncapped") != std::string::npos);
+
+  auto ov_empty = summarize_gateway_overview("", 2U);
+  CHECK(!ov_empty.online && ov_empty.reqs_text == "-" && ov_empty.budget_pct == 0.0);
 }
 
 int main() {

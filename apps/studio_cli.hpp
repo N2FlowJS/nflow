@@ -1262,6 +1262,92 @@ inline ChatCompletionSummary summarize_chat_completion_response(
   return s;
 }
 
+struct GatewayOverviewSummary {
+  bool online = false;
+  int64_t requests = 0;
+  int64_t exact_hits = 0;
+  int64_t semantic_hits = 0;
+  int64_t rate_limited = 0;
+  int64_t tokens_saved = 0;
+  double cache_hit_pct = 0.0;
+  double avg_latency_ms = 0.0;
+  double p95_latency_ms = 0.0;
+  double daily_spend_usd = 0.0;
+  double daily_budget_usd = 0.0;
+  double budget_pct = 0.0;
+  std::string reqs_text = "-";
+  std::string hit_kpi_text = "-";
+  std::string lat_text = "-";
+  std::string spend_text = "-";
+  std::string tokens_text = "-";
+  std::string providers_text = "-";
+  std::string cache_bar_label = "Cache Hit Rate";
+  std::string budget_bar_label = "Daily Budget Usage";
+};
+
+inline double clamp_percent_range(double pct) {
+  if (!std::isfinite(pct) || pct < 0.0) return 0.0;
+  if (pct > 100.0) return 100.0;
+  return pct;
+}
+
+inline GatewayOverviewSummary summarize_gateway_overview(
+    const std::string &stats_json,
+    size_t provider_count) {
+  GatewayOverviewSummary s;
+  if (stats_json.empty()) return s;
+  s.online = true;
+
+  if (!nflow_json_get_i64(stats_json.c_str(), "total_requests", &s.requests)) {
+    (void)nflow_json_get_i64(stats_json.c_str(), "requests_total", &s.requests);
+  }
+  (void)nflow_json_get_i64(stats_json.c_str(), "cache_hits_exact", &s.exact_hits);
+  (void)nflow_json_get_i64(stats_json.c_str(), "cache_hits_semantic", &s.semantic_hits);
+  (void)nflow_json_get_i64(stats_json.c_str(), "rate_limited", &s.rate_limited);
+  if (!nflow_json_get_i64(stats_json.c_str(), "tokens_saved", &s.tokens_saved)) {
+    (void)nflow_json_get_i64(stats_json.c_str(), "prompt_tokens", &s.tokens_saved);
+  }
+
+  double hit_rate = 0.0;
+  (void)nflow_json_get_double(stats_json.c_str(), "cache_hit_rate", &hit_rate);
+  s.cache_hit_pct = clamp_percent_range(hit_rate * 100.0);
+
+  (void)nflow_json_get_double(stats_json.c_str(), "avg_latency_ms", &s.avg_latency_ms);
+  (void)nflow_json_get_double(stats_json.c_str(), "p95_latency_ms", &s.p95_latency_ms);
+  (void)nflow_json_get_double(stats_json.c_str(), "daily_spend_usd", &s.daily_spend_usd);
+  (void)nflow_json_get_double(stats_json.c_str(), "daily_budget_usd", &s.daily_budget_usd);
+  if (std::isfinite(s.daily_budget_usd) && s.daily_budget_usd > 0.0 && std::isfinite(s.daily_spend_usd)) {
+    s.budget_pct = clamp_percent_range((s.daily_spend_usd / s.daily_budget_usd) * 100.0);
+  }
+
+  char buf[96];
+  s.reqs_text = std::to_string(static_cast<long long>(s.requests));
+  std::snprintf(buf, sizeof(buf), "%.1f%% (%lld/%lld)",
+                s.cache_hit_pct,
+                static_cast<long long>(s.exact_hits),
+                static_cast<long long>(s.semantic_hits));
+  s.hit_kpi_text = buf;
+  std::snprintf(buf, sizeof(buf), "%.1f / %.1f ms", s.avg_latency_ms, s.p95_latency_ms);
+  s.lat_text = buf;
+  std::snprintf(buf, sizeof(buf), "$%.3f / $%.2f", s.daily_spend_usd, s.daily_budget_usd);
+  s.spend_text = buf;
+  s.tokens_text = std::to_string(static_cast<long long>(s.tokens_saved));
+  s.providers_text = std::to_string(static_cast<unsigned long long>(provider_count));
+
+  std::snprintf(buf, sizeof(buf), "Cache Hit Rate (ex=%lld / sem=%lld)",
+                static_cast<long long>(s.exact_hits),
+                static_cast<long long>(s.semantic_hits));
+  s.cache_bar_label = buf;
+
+  if (s.daily_budget_usd > 0.0) {
+    std::snprintf(buf, sizeof(buf), "Daily Budget ($%.3f / $%.2f)", s.daily_spend_usd, s.daily_budget_usd);
+  } else {
+    std::snprintf(buf, sizeof(buf), "Daily Budget ($%.3f, uncapped)", s.daily_spend_usd);
+  }
+  s.budget_bar_label = buf;
+  return s;
+}
+
 }  // namespace nflow_studio_cli
 
 #endif

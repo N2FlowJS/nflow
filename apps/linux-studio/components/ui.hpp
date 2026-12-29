@@ -204,6 +204,9 @@ inline GtkWidget *make_stripe() {
 inline GtkWidget *make_card(const char *title, GtkWidget *header_right = nullptr) {
   GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 10);
   add_class(box, "nb-card");
+#ifdef NFLOW_HAS_NUI
+  add_class(box, "nui-card");
+#endif
   if (title && title[0]) {
     GtkWidget *hdr = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
     GtkWidget *lbl = gtk_label_new(title);
@@ -219,9 +222,66 @@ inline GtkWidget *make_card(const char *title, GtkWidget *header_right = nullptr
 }
 
 inline GtkWidget *make_button(const char *label, bool primary = false) {
+#ifdef NFLOW_HAS_NUI
+  GtkWidget *btn = primary ? nui::gtk3::make_primary_button(label)
+                           : nui::gtk3::make_secondary_button(label);
+#else
   GtkWidget *btn = gtk_button_new_with_label(label);
+#endif
   add_class(btn, primary ? "nb-btn-primary" : "nb-btn");
   return btn;
+}
+
+inline GtkWidget *make_progress_bar(
+    const char *label,
+    double percent,
+    GtkWidget **out_bar,
+    GtkWidget **out_val_lbl) {
+#ifdef NFLOW_HAS_NUI
+  return nui::gtk3::make_progress_bar(label, percent, out_bar, out_val_lbl);
+#else
+  double clamped = percent;
+  if (!(clamped == clamped)) clamped = 0.0;
+  if (clamped < 0.0) clamped = 0.0;
+  if (clamped > 100.0) clamped = 100.0;
+  GtkWidget *wrap = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);
+  GtkWidget *head = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+  GtkWidget *lbl = gtk_label_new(label ? label : "");
+  gtk_widget_set_halign(lbl, GTK_ALIGN_START);
+  add_class(lbl, "nb-muted");
+  char pct_buf[16];
+  std::snprintf(pct_buf, sizeof(pct_buf), "%d%%", static_cast<int>(clamped + 0.5));
+  GtkWidget *val = gtk_label_new(pct_buf);
+  gtk_widget_set_halign(val, GTK_ALIGN_END);
+  add_class(val, "nb-mono");
+  gtk_box_pack_start(GTK_BOX(head), lbl, TRUE, TRUE, 0);
+  gtk_box_pack_end(GTK_BOX(head), val, FALSE, FALSE, 0);
+  GtkWidget *bar = gtk_progress_bar_new();
+  gtk_progress_bar_set_show_text(GTK_PROGRESS_BAR(bar), FALSE);
+  gtk_progress_bar_set_fraction(GTK_PROGRESS_BAR(bar), clamped / 100.0);
+  gtk_box_pack_start(GTK_BOX(wrap), head, FALSE, FALSE, 0);
+  gtk_box_pack_start(GTK_BOX(wrap), bar, FALSE, FALSE, 0);
+  if (out_bar) *out_bar = bar;
+  if (out_val_lbl) *out_val_lbl = val;
+  return wrap;
+#endif
+}
+
+inline void set_progress_bar(GtkWidget *bar, GtkWidget *val_lbl, double percent) {
+#ifdef NFLOW_HAS_NUI
+  nui::gtk3::set_progress_bar(bar, val_lbl, percent);
+#else
+  double clamped = percent;
+  if (!(clamped == clamped)) clamped = 0.0;
+  if (clamped < 0.0) clamped = 0.0;
+  if (clamped > 100.0) clamped = 100.0;
+  if (bar) gtk_progress_bar_set_fraction(GTK_PROGRESS_BAR(bar), clamped / 100.0);
+  if (val_lbl) {
+    char pct_buf[16];
+    std::snprintf(pct_buf, sizeof(pct_buf), "%d%%", static_cast<int>(clamped + 0.5));
+    gtk_label_set_text(GTK_LABEL(val_lbl), pct_buf);
+  }
+#endif
 }
 
 inline void copy_to_clipboard(const std::string &text) {

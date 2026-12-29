@@ -34,30 +34,16 @@ inline void refresh_overview(State &s) {
   s.gw_online = true;
   gtk_label_set_text(GTK_LABEL(s.conn_badge), "GATEWAY RUNNING");
   if (s.gw_btn) gtk_button_set_label(GTK_BUTTON(s.gw_btn), s.gw_pid > 0 ? "Stop Gateway" : "Gateway Active");
-  int64_t reqs = 0, exact = 0, sem = 0, rlim = 0;
-  double hit = 0.0, avg = 0.0, p95 = 0.0, spend = 0.0, budget = 0.0;
-  nflow_json_get_i64(stats.c_str(), "total_requests", &reqs);
-  nflow_json_get_i64(stats.c_str(), "cache_hits_exact", &exact);
-  nflow_json_get_i64(stats.c_str(), "cache_hits_semantic", &sem);
-  nflow_json_get_i64(stats.c_str(), "rate_limited", &rlim);
-  nflow_json_get_double(stats.c_str(), "cache_hit_rate", &hit);
-  nflow_json_get_double(stats.c_str(), "avg_latency_ms", &avg);
-  nflow_json_get_double(stats.c_str(), "p95_latency_ms", &p95);
-  nflow_json_get_double(stats.c_str(), "daily_spend_usd", &spend);
-  nflow_json_get_double(stats.c_str(), "daily_budget_usd", &budget);
-
-  char b1[64], b2[64], b3[64], b4[64];
-  std::snprintf(b1, sizeof(b1), "%lld", (long long)reqs);
-  std::snprintf(b2, sizeof(b2), "%.1f%% (%lld/%lld)", hit * 100.0, (long long)exact, (long long)sem);
-  std::snprintf(b3, sizeof(b3), "%.1f / %.1f ms", avg, p95);
-  std::snprintf(b4, sizeof(b4), "$%.3f / $%.2f", spend, budget);
-  gtk_label_set_text(GTK_LABEL(s.kpi_reqs), b1);
-  gtk_label_set_text(GTK_LABEL(s.kpi_hit), b2);
-  gtk_label_set_text(GTK_LABEL(s.kpi_lat), b3);
-  gtk_label_set_text(GTK_LABEL(s.kpi_spend), b4);
+  const auto ov = nflow_studio_cli::summarize_gateway_overview(stats, 0U);
+  gtk_label_set_text(GTK_LABEL(s.kpi_reqs), ov.reqs_text.c_str());
+  gtk_label_set_text(GTK_LABEL(s.kpi_hit), ov.hit_kpi_text.c_str());
+  gtk_label_set_text(GTK_LABEL(s.kpi_lat), ov.lat_text.c_str());
+  gtk_label_set_text(GTK_LABEL(s.kpi_spend), ov.spend_text.c_str());
+  ui::set_progress_bar(s.ov_cache_bar, s.ov_cache_val_lbl, ov.cache_hit_pct);
+  ui::set_progress_bar(s.ov_budget_bar, s.ov_budget_val_lbl, ov.budget_pct);
 
   set_text_view(s.ov_detail, "Readiness (/api/health/full):\n" + pretty_json(hf) + "\n\nStats (/api/stats):\n" + pretty_json(stats));
-  s.set_status("Connected to " + s.url + "  (rate_limited=" + std::to_string(rlim) + ")");
+  s.set_status("Connected to " + s.url + "  (rate_limited=" + std::to_string(ov.rate_limited) + ")");
 }
 
 inline void clear_box_children(GtkWidget *box) {
@@ -1088,24 +1074,23 @@ inline int run_studio(int argc, char **argv) {
   ui::add_class(s.conn_badge, "nb-badge");
   gtk_box_pack_start(GTK_BOX(hdr), s.conn_badge, FALSE, FALSE, 6);
 
-  s.gw_btn = gtk_button_new_with_label("Start Gateway");
+  s.gw_btn = ui::make_button("Start Gateway", false);
   g_signal_connect(s.gw_btn, "clicked", G_CALLBACK(on_toggle_gateway), &s);
   gtk_box_pack_start(GTK_BOX(hdr), s.gw_btn, FALSE, FALSE, 0);
 
-  GtkWidget *open_btn = gtk_button_new_with_label("Open Web UI");
-  ui::add_class(open_btn, "nb-btn-primary");
+  GtkWidget *open_btn = ui::make_button("Open Web UI", true);
   g_signal_connect(open_btn, "clicked", G_CALLBACK(on_open_web), &s);
   gtk_box_pack_end(GTK_BOX(hdr), open_btn, FALSE, FALSE, 0);
 
-  s.theme_btn = gtk_button_new_with_label(s.dark_mode ? "Light" : "Dark");
+  s.theme_btn = ui::make_button(s.dark_mode ? "Light" : "Dark", false);
   g_signal_connect(s.theme_btn, "clicked", G_CALLBACK(on_toggle_theme), &s);
   gtk_box_pack_end(GTK_BOX(hdr), s.theme_btn, FALSE, FALSE, 0);
 
-  GtkWidget *ref_btn = gtk_button_new_with_label("Refresh");
+  GtkWidget *ref_btn = ui::make_button("Refresh", false);
   g_signal_connect(ref_btn, "clicked", G_CALLBACK(on_refresh_all), &s);
   gtk_box_pack_end(GTK_BOX(hdr), ref_btn, FALSE, FALSE, 0);
 
-  GtkWidget *upd_btn = gtk_button_new_with_label("Check Update");
+  GtkWidget *upd_btn = ui::make_button("Check Update", false);
   g_signal_connect(upd_btn, "clicked", G_CALLBACK(on_check_update), &s);
   gtk_box_pack_end(GTK_BOX(hdr), upd_btn, FALSE, FALSE, 0);
   gtk_box_pack_start(GTK_BOX(s.root_box), hdr, FALSE, FALSE, 0);
@@ -1124,10 +1109,18 @@ inline int run_studio(int argc, char **argv) {
   gtk_grid_attach(GTK_GRID(krow), make_kpi_card("AVG / P95 LATENCY", &s.kpi_lat), 2, 0, 1, 1);
   gtk_grid_attach(GTK_GRID(krow), make_kpi_card("DAILY SPEND / CAP", &s.kpi_spend), 3, 0, 1, 1);
   gtk_box_pack_start(GTK_BOX(t_ov), krow, FALSE, FALSE, 0);
-  GtkWidget *ov_sw = make_readonly_text_view(320);
+
+  GtkWidget *ov_bars = gtk_grid_new();
+  gtk_grid_set_column_spacing(GTK_GRID(ov_bars), 16);
+  gtk_grid_set_column_homogeneous(GTK_GRID(ov_bars), TRUE);
+  gtk_grid_attach(GTK_GRID(ov_bars), ui::make_progress_bar("Cache Hit Rate", 0.0, &s.ov_cache_bar, &s.ov_cache_val_lbl), 0, 0, 1, 1);
+  gtk_grid_attach(GTK_GRID(ov_bars), ui::make_progress_bar("Daily Budget Usage", 0.0, &s.ov_budget_bar, &s.ov_budget_val_lbl), 1, 0, 1, 1);
+  gtk_box_pack_start(GTK_BOX(t_ov), ov_bars, FALSE, FALSE, 0);
+
+  GtkWidget *ov_sw = make_readonly_text_view(300);
   s.ov_detail = gtk_bin_get_child(GTK_BIN(ov_sw));
   gtk_box_pack_start(GTK_BOX(t_ov), ov_sw, TRUE, TRUE, 0);
-  GtkWidget *clr_btn = gtk_button_new_with_label("Clear Exact Cache");
+  GtkWidget *clr_btn = ui::make_button("Clear Exact Cache", false);
   g_signal_connect(clr_btn, "clicked", G_CALLBACK(on_clear_cache), &s);
   gtk_box_pack_start(GTK_BOX(t_ov), clr_btn, FALSE, FALSE, 0);
   gtk_notebook_append_page(GTK_NOTEBOOK(s.notebook), t_ov, gtk_label_new("Overview"));
