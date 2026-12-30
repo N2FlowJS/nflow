@@ -1828,6 +1828,15 @@ inline TraceListItemCopy format_trace_list_item(
   return out;
 }
 
+inline std::string format_config_toggle_status(bool exact_on, bool semantic_on) {
+  return std::string("Cache policy: Exact ") + (exact_on ? "ON" : "OFF") +
+         " | Semantic " + (semantic_on ? "ON" : "OFF") + " (click Apply/Save to persist)";
+}
+
+inline const char *config_toggle_status_tone(bool exact_on, bool semantic_on) {
+  return (!exact_on && !semantic_on) ? "warn" : "ok";
+}
+
 }  // namespace nflow_studio_cli
 
 #endif

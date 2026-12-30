@@ -192,6 +192,8 @@ struct State {
   HWND btn_add_prov = nullptr;
   HWND chk_exact = nullptr;
   HWND chk_semantic = nullptr;
+  bool cfg_exact_on = true;
+  bool cfg_semantic_on = false;
   HWND lbl_thresh = nullptr;
   HWND edit_thresh = nullptr;
   HWND lbl_rps = nullptr;
@@ -482,11 +484,13 @@ struct State {
     bool ex = true, sm = false;
     double th = 0.92, bd = 0.0;
     int64_t rps = 0, tm = 30000;
-    if (chk_exact && nflow_json_get_bool(raw_config.c_str(), "enable_exact_cache", &ex)) {
-      SendMessageW(chk_exact, BM_SETCHECK, ex ? BST_CHECKED : BST_UNCHECKED, 0);
+    if (nflow_json_get_bool(raw_config.c_str(), "enable_exact_cache", &ex)) {
+      cfg_exact_on = ex;
+      if (chk_exact) InvalidateRect(chk_exact, nullptr, FALSE);
     }
-    if (chk_semantic && nflow_json_get_bool(raw_config.c_str(), "enable_semantic_cache", &sm)) {
-      SendMessageW(chk_semantic, BM_SETCHECK, sm ? BST_CHECKED : BST_UNCHECKED, 0);
+    if (nflow_json_get_bool(raw_config.c_str(), "enable_semantic_cache", &sm)) {
+      cfg_semantic_on = sm;
+      if (chk_semantic) InvalidateRect(chk_semantic, nullptr, FALSE);
     }
     HWND focus = GetFocus();
     if (edit_thresh && focus != edit_thresh &&
@@ -792,8 +796,8 @@ inline void layout_controls(HWND hwnd, int w, int h) {
       }
       cx += lw + gap;
     };
-    place(s->chk_exact, 92, 22, 6);
-    place(s->chk_semantic, 112, 22, 8);
+    place(s->chk_exact, 120, 24, 8);
+    place(s->chk_semantic, 144, 24, 10);
     place(s->lbl_thresh, 48, 20, 4);
     place(s->edit_thresh, 52, 24, 10);
     place(s->lbl_rps, 32, 20, 4);
@@ -1213,14 +1217,13 @@ inline LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
       s->btn_copy_mcp = ui::make_button(hwnd, hinst, ID_BTN_COPY_MCP, "Copy MCP", 0, 0, 110, 28, s->theme.font_ui, BS_OWNERDRAW);
 
       s->chk_exact = CreateWindowExW(0, L"BUTTON", L"Exact Cache",
-                                     WS_CHILD | WS_TABSTOP | BS_AUTOCHECKBOX, 0, 0, 92, 22,
+                                     WS_CHILD | WS_TABSTOP | BS_OWNERDRAW, 0, 0, 120, 24,
                                      hwnd, (HMENU)ID_CHK_EXACT, hinst, nullptr);
-      SendMessageW(s->chk_exact, WM_SETFONT, (WPARAM)s->theme.font_ui, TRUE);
-      SendMessageW(s->chk_exact, BM_SETCHECK, BST_CHECKED, 0);
+      s->cfg_exact_on = true;
       s->chk_semantic = CreateWindowExW(0, L"BUTTON", L"Semantic Cache",
-                                        WS_CHILD | WS_TABSTOP | BS_AUTOCHECKBOX, 0, 0, 112, 22,
+                                        WS_CHILD | WS_TABSTOP | BS_OWNERDRAW, 0, 0, 144, 24,
                                         hwnd, (HMENU)ID_CHK_SEMANTIC, hinst, nullptr);
-      SendMessageW(s->chk_semantic, WM_SETFONT, (WPARAM)s->theme.font_ui, TRUE);
+      s->cfg_semantic_on = false;
       auto make_cfg_edit = [&](int cid, const wchar_t *def, int ew) -> HWND {
         HWND e = CreateWindowExW(0, L"EDIT", def, WS_CHILD | WS_TABSTOP | ES_AUTOHSCROLL,
                                  0, 0, ew, 24, hwnd, (HMENU)static_cast<INT_PTR>(cid), hinst, nullptr);
@@ -1408,6 +1411,13 @@ inline LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             selected);
         return TRUE;
       }
+      if (dis->CtlID == ID_CHK_EXACT || dis->CtlID == ID_CHK_SEMANTIC) {
+        FillRect(dis->hDC, &dis->rcItem, g_state->theme.br_white);
+        const bool on = (dis->CtlID == ID_CHK_EXACT) ? g_state->cfg_exact_on : g_state->cfg_semantic_on;
+        const wchar_t *lbl = (dis->CtlID == ID_CHK_EXACT) ? L"Exact Cache" : L"Semantic Cache";
+        ui::draw_switch(dis->hDC, dis->rcItem, lbl, on, g_state->theme, (dis->itemState & ODS_DISABLED) != 0);
+        return TRUE;
+      }
       const bool is_tab = (dis->CtlID >= ID_TAB_0 && dis->CtlID <= ID_TAB_4);
       if (is_tab) {
         const bool is_active = (static_cast<int>(dis->CtlID - ID_TAB_0) == g_state->active_tab);
@@ -1511,6 +1521,17 @@ inline LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
           return 0;
         }
         g_state->refresh();
+      } else if (id == ID_CHK_EXACT || id == ID_CHK_SEMANTIC) {
+        if (id == ID_CHK_EXACT) {
+          g_state->cfg_exact_on = !g_state->cfg_exact_on;
+          if (g_state->chk_exact) InvalidateRect(g_state->chk_exact, nullptr, FALSE);
+        } else {
+          g_state->cfg_semantic_on = !g_state->cfg_semantic_on;
+          if (g_state->chk_semantic) InvalidateRect(g_state->chk_semantic, nullptr, FALSE);
+        }
+        g_state->status_msg = nflow_studio_cli::format_config_toggle_status(
+            g_state->cfg_exact_on, g_state->cfg_semantic_on);
+        InvalidateRect(hwnd, nullptr, FALSE);
       } else if (id == ID_BTN_SAVE_CFG) {
         char th_buf[32] = {0}, rps_buf[32] = {0}, tm_buf[32] = {0}, bd_buf[32] = {0};
         if (g_state->edit_thresh) GetWindowTextA(g_state->edit_thresh, th_buf, static_cast<int>(sizeof(th_buf) - 1));
@@ -1523,8 +1544,8 @@ inline LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
           InvalidateRect(hwnd, nullptr, FALSE);
           return 0;
         }
-        const bool ex = g_state->chk_exact ? (SendMessageW(g_state->chk_exact, BM_GETCHECK, 0, 0) == BST_CHECKED) : true;
-        const bool sm = g_state->chk_semantic ? (SendMessageW(g_state->chk_semantic, BM_GETCHECK, 0, 0) == BST_CHECKED) : false;
+        const bool ex = g_state->cfg_exact_on;
+        const bool sm = g_state->cfg_semantic_on;
         std::string payload, err;
         if (!nflow_studio_cli::build_config_patch_json(ex, sm, thresh_val, rps_buf, tm_buf, bd_buf, &payload, &err)) {
           g_state->status_msg = err.empty() ? "Invalid runtime config values." : err;

@@ -1065,6 +1065,63 @@ inline void draw_chip(
 #endif
 }
 
+inline void draw_switch(
+    HDC hdc,
+    const RECT &rc,
+    const wchar_t *label,
+    bool checked,
+    const Theme &t,
+    bool disabled = false) {
+#ifdef NFLOW_HAS_NUI
+  nui::win32::Win32Theme nt;
+  nt.palette = t.nui_palette();
+  nt.dark = t.dark;
+  nt.font_ui = t.font_ui;
+  nt.font_bold = t.font_bold;
+  nui::win32::draw_switch(hdc, rc, label, checked, nt, disabled);
+#else
+  const int track_w = 38;
+  const int track_h = 20;
+  const int cy = (rc.top + rc.bottom) / 2;
+  RECT trk = {rc.left, cy - track_h / 2, rc.left + track_w, cy + track_h / 2};
+  COLORREF track_bg = disabled ? t.bg : (checked ? t.primary : t.bg);
+  COLORREF track_bd = disabled ? t.border : (checked ? t.primary : t.border);
+  HBRUSH br_t = CreateSolidBrush(track_bg);
+  HPEN pen_t = CreatePen(PS_SOLID, 1, track_bd);
+  HGDIOBJ obr = SelectObject(hdc, br_t);
+  HGDIOBJ op = SelectObject(hdc, pen_t);
+  RoundRect(hdc, trk.left, trk.top, trk.right, trk.bottom, track_h, track_h);
+  SelectObject(hdc, op);
+  SelectObject(hdc, obr);
+  DeleteObject(pen_t);
+  DeleteObject(br_t);
+
+  const int knob_d = 14;
+  const int knob_x = checked ? (trk.right - 3 - knob_d) : (trk.left + 3);
+  const int knob_y = trk.top + (track_h - knob_d) / 2;
+  HBRUSH br_k = CreateSolidBrush(disabled ? t.muted : RGB(255, 255, 255));
+  HPEN pen_k = CreatePen(PS_SOLID, 1, checked ? track_bg : t.border);
+  obr = SelectObject(hdc, br_k);
+  op = SelectObject(hdc, pen_k);
+  Ellipse(hdc, knob_x, knob_y, knob_x + knob_d, knob_y + knob_d);
+  SelectObject(hdc, op);
+  SelectObject(hdc, obr);
+  DeleteObject(pen_k);
+  DeleteObject(br_k);
+
+  if (label && label[0] != L'\0' && rc.right > trk.right + 10) {
+    const int obk = SetBkMode(hdc, TRANSPARENT);
+    HFONT of = t.font_ui ? reinterpret_cast<HFONT>(SelectObject(hdc, t.font_ui)) : nullptr;
+    COLORREF otx = SetTextColor(hdc, disabled ? t.muted : t.text);
+    RECT lrc = {trk.right + 8, rc.top, rc.right, rc.bottom};
+    DrawTextW(hdc, label, -1, &lrc, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+    SetBkMode(hdc, obk);
+    SetTextColor(hdc, otx);
+    if (of) SelectObject(hdc, of);
+  }
+#endif
+}
+
 inline std::wstring get_window_text_wide(HWND ctrl) {
   if (!ctrl) return L"";
   int len = GetWindowTextLengthW(ctrl);

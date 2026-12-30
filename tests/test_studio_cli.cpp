@@ -703,6 +703,16 @@ static void test_count_trace_filter_matches() {
   CHECK(openai_cnt.ok_2xx == 1U);
 }
 
+static void test_config_toggle_status_helpers() {
+  CHECK(nflow_studio_cli::format_config_toggle_status(true, false) ==
+        "Cache policy: Exact ON | Semantic OFF (click Apply/Save to persist)");
+  CHECK(nflow_studio_cli::format_config_toggle_status(false, false) ==
+        "Cache policy: Exact OFF | Semantic OFF (click Apply/Save to persist)");
+  CHECK(std::strcmp(nflow_studio_cli::config_toggle_status_tone(true, false), "ok") == 0);
+  CHECK(std::strcmp(nflow_studio_cli::config_toggle_status_tone(false, true), "ok") == 0);
+  CHECK(std::strcmp(nflow_studio_cli::config_toggle_status_tone(false, false), "warn") == 0);
+}
+
 int main() {
   test_parse_studio_args();
   test_build_config_patch_json();
@@ -719,6 +729,7 @@ int main() {
   test_confirm_copy_helpers();
   test_format_trace_list_item();
   test_count_trace_filter_matches();
+  test_config_toggle_status_helpers();
   if (g_failures > 0) {
     std::fprintf(stderr, "test_studio_cli: %d failure(s)\n", g_failures);
     return 1;

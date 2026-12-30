@@ -278,10 +278,10 @@ inline void refresh_config(State &s) {
   double th = 0.92, budget = 0.0;
   int64_t rps = 0, timeout_ms = 30000;
   if (s.cfg_exact && nflow_json_get_bool(body.c_str(), "enable_exact_cache", &ex)) {
-    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(s.cfg_exact), ex ? TRUE : FALSE);
+    ui::set_switch_active(s.cfg_exact, ex);
   }
   if (s.cfg_semantic && nflow_json_get_bool(body.c_str(), "enable_semantic_cache", &sm)) {
-    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(s.cfg_semantic), sm ? TRUE : FALSE);
+    ui::set_switch_active(s.cfg_semantic, sm);
   }
   if (s.cfg_thresh && nflow_json_get_double(body.c_str(), "semantic_threshold", &th)) {
     gtk_range_set_value(GTK_RANGE(s.cfg_thresh), th);
@@ -1020,8 +1020,8 @@ inline void on_apply_cfg(GtkButton *, gpointer data) {
     s->set_status("Invalid Gateway URL (expected http://host:port)");
     return;
   }
-  bool ex = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(s->cfg_exact));
-  bool sm = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(s->cfg_semantic));
+  bool ex = ui::get_switch_active(s->cfg_exact);
+  bool sm = ui::get_switch_active(s->cfg_semantic);
   double th = gtk_range_get_value(GTK_RANGE(s->cfg_thresh));
   const char *rps_str = s->cfg_rate_limit ? gtk_entry_get_text(GTK_ENTRY(s->cfg_rate_limit)) : "0";
   const char *tmo_str = s->cfg_timeout_ms ? gtk_entry_get_text(GTK_ENTRY(s->cfg_timeout_ms)) : "30000";
@@ -1387,8 +1387,11 @@ inline int run_studio(int argc, char **argv) {
   GtkWidget *t_cf = gtk_box_new(GTK_ORIENTATION_VERTICAL, 10);
   gtk_container_set_border_width(GTK_CONTAINER(t_cf), 14);
   s.cfg_url = ui::make_input(nullptr, s.url.c_str(), true);
-  s.cfg_exact = ui::make_checkbox("Enable Exact In-Memory Cache", true);
-  s.cfg_semantic = ui::make_checkbox("Enable Semantic Cache (nbase)", true);
+  GtkWidget *cfg_ex_row = ui::make_switch("Enable Exact In-Memory Cache", true, &s.cfg_exact);
+  GtkWidget *cfg_sm_row = ui::make_switch("Enable Semantic Cache (nbase)", true, &s.cfg_semantic);
+  GtkWidget *cfg_sw_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 18);
+  gtk_box_pack_start(GTK_BOX(cfg_sw_row), cfg_ex_row, FALSE, FALSE, 0);
+  gtk_box_pack_start(GTK_BOX(cfg_sw_row), cfg_sm_row, FALSE, FALSE, 0);
   s.cfg_thresh = gtk_scale_new_with_range(GTK_ORIENTATION_HORIZONTAL, 0.5, 0.99, 0.01);
   gtk_range_set_value(GTK_RANGE(s.cfg_thresh), 0.92);
   s.cfg_rate_limit = ui::make_input(nullptr, "0", true);
@@ -1423,8 +1426,7 @@ inline int run_studio(int argc, char **argv) {
   gtk_box_pack_start(GTK_BOX(cf_btns), ap_btn, TRUE, TRUE, 0);
   gtk_box_pack_start(GTK_BOX(t_cf), gtk_label_new("nflowd Gateway URL:"), FALSE, FALSE, 0);
   gtk_box_pack_start(GTK_BOX(t_cf), s.cfg_url, FALSE, FALSE, 0);
-  gtk_box_pack_start(GTK_BOX(t_cf), s.cfg_exact, FALSE, FALSE, 0);
-  gtk_box_pack_start(GTK_BOX(t_cf), s.cfg_semantic, FALSE, FALSE, 0);
+  gtk_box_pack_start(GTK_BOX(t_cf), cfg_sw_row, FALSE, FALSE, 0);
   gtk_box_pack_start(GTK_BOX(t_cf), gtk_label_new("Semantic Similarity Threshold:"), FALSE, FALSE, 0);
   gtk_box_pack_start(GTK_BOX(t_cf), s.cfg_thresh, FALSE, FALSE, 0);
   gtk_box_pack_start(GTK_BOX(t_cf), cf_grid, FALSE, FALSE, 0);
