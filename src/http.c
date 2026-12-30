@@ -524,6 +524,9 @@ nflow_status_t nflow_http_stream_proxy(
     int timeout_ms,
     const char *extra_headers,
     int *out_status_code) {
+  if (!host || !method || !path || client_fd < 0) {
+    return NFLOW_ERR_INVALID;
+  }
   if (out_status_code) {
     *out_status_code = 0;
   }
@@ -583,6 +586,11 @@ nflow_status_t nflow_http_stream_proxy(
   if (out_status_code) {
     *out_status_code = status;
   }
+  /* Reject invalid or 5xx responses before sending any headers to client_fd so gateway failover can retry. */
+  if (status <= 0 || status >= 500) {
+    io_close(&io);
+    return NFLOW_ERR_UPSTREAM;
+  }
   char out_hdr[1024];
   int ohlen = snprintf(
       out_hdr,
@@ -594,15 +602,17 @@ nflow_status_t nflow_http_stream_proxy(
       "Access-Control-Expose-Headers: X-NFlow-Cache, X-NFlow-Provider, X-Request-Id\r\n"
       "%s"
       "Connection: close\r\n\r\n",
-      status > 0 ? status : 200,
+      status,
       status == 200 ? "OK" : "Upstream",
       extra_headers ? extra_headers : "");
-  if (ohlen > 0) {
-    (void)send_all(client_fd, out_hdr, (size_t)ohlen);
+  if (ohlen <= 0 || (size_t)ohlen >= sizeof(out_hdr) || !send_all(client_fd, out_hdr, (size_t)ohlen)) {
+    io_close(&io);
+    return NFLOW_ERR_IO;
   }
   size_t after_off = (size_t)(sep + 4 - hbuf);
-  if (hused > after_off) {
-    (void)send_all(client_fd, hbuf + after_off, hused - after_off);
+  if (hused > after_off && !send_all(client_fd, hbuf + after_off, hused - after_off)) {
+    io_close(&io);
+    return NFLOW_ERR_IO;
   }
   char chunk[4096];
   while (1) {

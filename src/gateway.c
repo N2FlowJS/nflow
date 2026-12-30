@@ -260,6 +260,27 @@ static void bump_provider_stat(nflow_gateway_t *gw, const char *name, bool is_er
   nflow_mutex_unlock(&gw->cfg_mu);
 }
 
+static const nflow_provider_t *select_failover_candidate(
+    const nflow_config_t *cfg,
+    const nflow_provider_t *primary,
+    size_t attempt,
+    int64_t now_cb) {
+  if (!cfg || !primary || attempt >= cfg->provider_count) {
+    return NULL;
+  }
+  const nflow_provider_t *cand = (attempt == 0) ? primary : &cfg->providers[attempt - 1];
+  if (attempt > 0 && cand == primary) {
+    cand = &cfg->providers[cfg->provider_count - 1];
+    if (cand == primary) {
+      return NULL;
+    }
+  }
+  if (cfg->provider_count > 1 && cand->open_until_ms > now_cb && attempt + 1 < cfg->provider_count) {
+    return NULL;
+  }
+  return cand;
+}
+
 static bool allow_rate_limit(nflow_gateway_t *gw, uint32_t rps) {
   if (rps == 0) {
     return true;
@@ -355,40 +376,73 @@ static void handle_proxy_chat(
     return;
   }
 
-  /* SSE streaming pass-through: forward upstream chunks with zero buffering. */
+  /* SSE streaming pass-through: honor circuit breakers and failover before headers are written. */
   if (req_stream && is_chat) {
-    char up_path[192];
-    build_upstream_path(primary, "/chat/completions", up_path, sizeof(up_path));
-    uint64_t srid = atomic_fetch_add(&gw->next_req_id, 1);
-    char extra_s[224];
-    snprintf(
-        extra_s,
-        sizeof(extra_s),
-        "X-NFlow-Cache: BYPASS\r\nX-NFlow-Provider: %s\r\nX-Request-Id: req-%llu\r\n",
-        primary->name,
-        (unsigned long long)srid);
+    int64_t now_cb = nflow_now_ms();
+    int timeout_ms = cfg_snap.upstream_timeout_ms > 0 ? (int)cfg_snap.upstream_timeout_ms : 30000;
+    const nflow_provider_t *used = primary;
+    nflow_status_t sst = NFLOW_ERR_UPSTREAM;
     int scode = 0;
-    nflow_status_t sst = nflow_http_stream_proxy(
-        client_fd,
-        primary->host,
-        primary->port,
-        primary->use_tls,
-        "POST",
-        up_path,
-        primary->api_key,
-        body,
-        body_len,
-        cfg_snap.upstream_timeout_ms > 0 ? (int)cfg_snap.upstream_timeout_ms : 30000,
-        extra_s,
-        &scode);
+
+    for (size_t attempt = 0; attempt < cfg_snap.provider_count; attempt++) {
+      const nflow_provider_t *cand =
+          select_failover_candidate(&cfg_snap, primary, attempt, now_cb);
+      if (!cand) {
+        continue;
+      }
+      char up_path[192];
+      if (!build_upstream_path(cand, "/chat/completions", up_path, sizeof(up_path))) {
+        continue;
+      }
+      uint64_t srid = atomic_fetch_add(&gw->next_req_id, 1);
+      char extra_s[224];
+      int elen = snprintf(
+          extra_s,
+          sizeof(extra_s),
+          "X-NFlow-Cache: BYPASS\r\nX-NFlow-Provider: %s\r\nX-Request-Id: req-%llu\r\n",
+          cand->name,
+          (unsigned long long)srid);
+      if (elen <= 0 || (size_t)elen >= sizeof(extra_s)) {
+        extra_s[0] = '\0';
+      }
+      scode = 0;
+      sst = nflow_http_stream_proxy(
+          client_fd,
+          cand->host,
+          cand->port,
+          cand->use_tls,
+          "POST",
+          up_path,
+          cand->api_key,
+          body,
+          body_len,
+          timeout_ms,
+          extra_s,
+          &scode);
+      used = cand;
+      bool failed = (sst != NFLOW_OK || scode >= 500 || scode == 0);
+      bump_provider_stat(gw, cand->name, failed, cfg_snap.cb_cooldown_sec);
+      if (sst == NFLOW_OK) {
+        break;
+      }
+    }
+
+    snprintf(tr.provider, sizeof(tr.provider), "%s", used->name);
     tr.cache_status = NFLOW_CACHE_BYPASS;
-    tr.http_status = sst == NFLOW_OK ? scode : 502;
+    tr.http_status = (sst == NFLOW_OK) ? scode : (scode >= 500 ? scode : 502);
     tr.latency_ms = (double)(nflow_now_ms() - t0);
-    bump_provider_stat(gw, primary->name, sst != NFLOW_OK || scode >= 500, cfg_snap.cb_cooldown_sec);
     nflow_tracer_record(&gw->tracer, &tr);
+    nflow_storage_save_trace(gw->storage, &tr);
     if (sst != NFLOW_OK) {
-      const char *err = "{\"error\":{\"message\":\"Upstream stream unreachable\"}}";
-      nflow_http_send_response(client_fd, 502, "Bad Gateway", "application/json", NULL, err, strlen(err));
+      const char *err = "{\"error\":{\"message\":\"All upstream stream providers unreachable\"}}";
+      nflow_http_send_response(
+          client_fd,
+          tr.http_status,
+          tr.http_status == 502 ? "Bad Gateway" : "Upstream",
+          "application/json",
+          NULL,
+          err,
+          strlen(err));
     }
     return;
   }
@@ -452,18 +506,15 @@ static void handle_proxy_chat(
   int timeout_ms = cfg_snap.upstream_timeout_ms > 0 ? (int)cfg_snap.upstream_timeout_ms : 30000;
 
   for (size_t attempt = 0; attempt < cfg_snap.provider_count; attempt++) {
-    const nflow_provider_t *cand = (attempt == 0) ? primary : &cfg_snap.providers[attempt - 1];
-    if (attempt > 0 && cand == primary) {
-      cand = &cfg_snap.providers[cfg_snap.provider_count - 1];
-      if (cand == primary) {
-        continue;
-      }
-    }
-    if (cfg_snap.provider_count > 1 && cand->open_until_ms > now_cb && attempt + 1 < cfg_snap.provider_count) {
+    const nflow_provider_t *cand =
+        select_failover_candidate(&cfg_snap, primary, attempt, now_cb);
+    if (!cand) {
       continue;
     }
     char up_path[192];
-    build_upstream_path(cand, suffix, up_path, sizeof(up_path));
+    if (!build_upstream_path(cand, suffix, up_path, sizeof(up_path))) {
+      continue;
+    }
     nflow_http_response_free(&res);
     st = nflow_http_request_ex(
         cand->host,

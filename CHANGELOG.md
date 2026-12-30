@@ -8,6 +8,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **SSE Streaming Provider Failover, Circuit-Breaker Parity & Header Bounds (`src/http.c`, `src/gateway.c`, `tests/test_nflow.c`)**:
+  - Updated `nflow_http_stream_proxy()` in `src/http.c` to guard invalid inputs, reject pre-header upstream `<= 0` or `>= 500` responses before sending any bytes to `client_fd` (preserving `out_status_code`), and check header buffer truncation / client `send_all()` errors before streaming chunks.
+  - Extracted shared `select_failover_candidate()` helper in `src/gateway.c` and checked `build_upstream_path()` bounds across both SSE streaming (`stream: true`) and non-streaming requests so streaming chat completions skip open circuit breakers, fail over cleanly on unreachable or pre-header 5xx providers, report `X-NFlow-Provider` / `tr.provider` for the serving backup provider, and persist streaming traces via `nflow_storage_save_trace()`.
+  - Added `test_sse_stream_failover_and_circuit_breaker()` in `tests/test_nflow.c` (`nflow_suite`) verifying 503 pre-header stream failover, circuit-breaker trip after 2 failures, open-circuit primary bypass, and trace recording.
+
 - **Semantic Cache JSON Escaping, Non-Finite Float & NULL Guards (`src/cache.c`, `tests/test_nflow.c`)**:
   - Escaped `model` and expanded `response_body` escape buffer allocation to worst-case `6x + 8` bytes with overflow checks in `nflow_cache_semantic_put()` so quotes, backslashes, and `<0x20` control bytes (`\u00xx`) cannot truncate or break `POST /api/vectors` JSON payloads.
   - Extracted shared `append_json_vector()` validating `isfinite()` vector elements and `24x` buffer sizing across `nflow_cache_semantic_get()` and `nflow_cache_semantic_put()`, plus NULL-pointer guards in `nflow_cache_init()`, `destroy()`, `clear()`, `count()`, and `get_exact()`.

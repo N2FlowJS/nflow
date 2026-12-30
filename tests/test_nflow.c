@@ -359,6 +359,7 @@ static void test_config_ipv6_save_load_and_env_bounds(void);
 static void test_updater_validators(void);
 static void test_config_file_and_json_number_guards(void);
 static void test_cache_hardening(void);
+static void test_sse_stream_failover_and_circuit_breaker(void);
 
 int main(void) {
   printf("nflow v%s C11 test suite\n", NFLOW_VERSION_STR);
@@ -385,6 +386,7 @@ int main(void) {
   RUN_TEST(test_updater_validators);
   RUN_TEST(test_config_file_and_json_number_guards);
   RUN_TEST(test_cache_hardening);
+  RUN_TEST(test_sse_stream_failover_and_circuit_breaker);
   printf("Summary: %d passed, 0 failed\n", g_pass);
   return 0;
 }
@@ -1678,4 +1680,114 @@ static void test_cache_hardening(void) {
   CHECK(cap.hits == 1);
   CHECK(strstr(cap.last_body, "\"model\":\"mod\\\"el\\\\1\"") != NULL);
   CHECK(strstr(cap.last_body, "\"response\":\"a\\u0001\\u0002\\\"b\"") != NULL);
+}
+
+typedef struct {
+  int fd;
+  uint16_t port;
+  int hits;
+  int max_accepts;
+  int status_code;
+} mock_sse_multi_t;
+
+static void *mock_sse_multi_thread(void *raw) {
+  mock_sse_multi_t *m = (mock_sse_multi_t *)raw;
+  for (int i = 0; i < m->max_accepts; i++) {
+    int cfd = accept(m->fd, NULL, NULL);
+    if (cfd < 0) break;
+    char method[16], path[128], *body = NULL;
+    size_t blen = 0;
+    if (nflow_http_read_request(cfd, method, sizeof(method), path, sizeof(path), &body, &blen)) {
+      m->hits++;
+      if (m->status_code >= 500) {
+        const char *err = "HTTP/1.1 503 Service Unavailable\r\nContent-Length: 5\r\nConnection: close\r\n\r\nerror";
+        (void)send(cfd, err, strlen(err), 0);
+      } else {
+        const char *sse =
+            "HTTP/1.1 200 OK\r\n"
+            "Content-Type: text/event-stream\r\n"
+            "Connection: close\r\n\r\n"
+            "data: {\"choices\":[{\"delta\":{\"content\":\"failover-ok\"}}]}\n\n"
+            "data: [DONE]\n\n";
+        (void)send(cfd, sse, strlen(sse), 0);
+      }
+    }
+    free(body);
+    close(cfd);
+  }
+  return NULL;
+}
+
+static void test_sse_stream_failover_and_circuit_breaker(void) {
+  uint16_t bad_port = 0, good_port = 0;
+  mock_sse_multi_t bad_m = {bind_ephemeral(&bad_port), bad_port, 0, 2, 503};
+  mock_sse_multi_t good_m = {bind_ephemeral(&good_port), good_port, 0, 3, 200};
+  nflow_thread_t bt, gt_up;
+  CHECK(nflow_thread_create(&bt, mock_sse_multi_thread, &bad_m) == 0);
+  CHECK(nflow_thread_create(&gt_up, mock_sse_multi_thread, &good_m) == 0);
+
+  nflow_config_t cfg;
+  nflow_config_init_default(&cfg);
+  cfg.listen_port = 18815;
+  cfg.cb_cooldown_sec = 60;
+  snprintf(cfg.providers[0].name, sizeof(cfg.providers[0].name), "primary-sse-bad");
+  cfg.providers[0].port = bad_port;
+
+  nflow_provider_t sec;
+  memset(&sec, 0, sizeof(sec));
+  snprintf(sec.name, sizeof(sec.name), "backup-sse");
+  snprintf(sec.host, sizeof(sec.host), "127.0.0.1");
+  sec.port = good_port;
+  snprintf(sec.base_path, sizeof(sec.base_path), "/v1");
+  CHECK(nflow_config_add_provider(&cfg, &sec) == NFLOW_OK);
+
+  nflow_gateway_t *gw = NULL;
+  CHECK(nflow_gateway_create(&cfg, &gw) == NFLOW_OK);
+  gw_thread_ctx_t gctx = {gw};
+  nflow_thread_t gt;
+  CHECK(nflow_thread_create(&gt, gw_thread, &gctx) == 0);
+  struct timespec nap = {0, 50000000L};
+  nanosleep(&nap, NULL);
+
+  const char *req =
+      "{\"model\":\"qwen3:8b\",\"stream\":true,\"messages\":[{\"role\":\"user\",\"content\":\"stream\"}]}";
+  /* Requests 1 & 2: primary returns 503 pre-headers -> transparent failover to backup-sse; trips circuit after 2 errs */
+  for (int i = 0; i < 2; i++) {
+    nflow_http_response_t r;
+    CHECK(nflow_http_request(
+              "127.0.0.1", 18815, "POST", "/v1/chat/completions", NULL, NULL, "application/json", req, strlen(req), 2000, &r) == NFLOW_OK);
+    CHECK(r.status_code == 200);
+    CHECK(strstr(r.body, "failover-ok") != NULL);
+    nflow_http_response_free(&r);
+  }
+
+  /* Verify /api/providers reports circuit_open:true for primary-sse-bad and backup-sse traces recorded */
+  nflow_http_response_t rp;
+  CHECK(nflow_http_request("127.0.0.1", 18815, "GET", "/api/providers", NULL, NULL, "application/json", NULL, 0, 2000, &rp) == NFLOW_OK);
+  CHECK(rp.status_code == 200);
+  CHECK(strstr(rp.body, "\"circuit_open\":true") != NULL);
+  nflow_http_response_free(&rp);
+
+  /* Request 3: circuit breaker is open -> gateway skips primary directly without touching bad_port */
+  nflow_http_response_t r3;
+  CHECK(nflow_http_request(
+            "127.0.0.1", 18815, "POST", "/v1/chat/completions", NULL, NULL, "application/json", req, strlen(req), 2000, &r3) == NFLOW_OK);
+  CHECK(r3.status_code == 200);
+  CHECK(strstr(r3.body, "failover-ok") != NULL);
+  nflow_http_response_free(&r3);
+
+  nflow_http_response_t rt;
+  CHECK(nflow_http_request("127.0.0.1", 18815, "GET", "/api/traces?limit=5", NULL, NULL, "application/json", NULL, 0, 2000, &rt) == NFLOW_OK);
+  CHECK(rt.status_code == 200 && strstr(rt.body, "\"provider\":\"backup-sse\"") != NULL);
+  nflow_http_response_free(&rt);
+
+  nflow_gateway_stop(gw);
+  nflow_thread_join(gt);
+  nflow_gateway_destroy(gw);
+  nflow_thread_join(bt);
+  nflow_thread_join(gt_up);
+  close(bad_m.fd);
+  close(good_m.fd);
+  CHECK(bad_m.hits == 2);
+  CHECK(good_m.hits == 3);
 }
