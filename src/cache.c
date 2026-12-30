@@ -2,11 +2,15 @@
 #include "http.h"
 #include "json.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 void nflow_cache_init(nflow_cache_t *c, size_t max_entries, uint32_t ttl_sec) {
+  if (!c) {
+    return;
+  }
   memset(c, 0, sizeof(*c));
   c->max_entries = (max_entries > 0 && max_entries <= NFLOW_MAX_CACHE_ENTRIES)
                        ? max_entries
@@ -16,11 +20,17 @@ void nflow_cache_init(nflow_cache_t *c, size_t max_entries, uint32_t ttl_sec) {
 }
 
 void nflow_cache_destroy(nflow_cache_t *c) {
+  if (!c) {
+    return;
+  }
   nflow_cache_clear(c);
   nflow_mutex_destroy(&c->mu);
 }
 
 void nflow_cache_clear(nflow_cache_t *c) {
+  if (!c) {
+    return;
+  }
   nflow_mutex_lock(&c->mu);
   for (size_t i = 0; i < NFLOW_MAX_CACHE_ENTRIES; i++) {
     free(c->entries[i].response_body);
@@ -32,6 +42,9 @@ void nflow_cache_clear(nflow_cache_t *c) {
 }
 
 size_t nflow_cache_count(nflow_cache_t *c) {
+  if (!c) {
+    return 0;
+  }
   size_t count = 0;
   nflow_mutex_lock(&c->mu);
   for (size_t i = 0; i < c->max_entries; i++) {
@@ -57,6 +70,11 @@ bool nflow_cache_get_exact(
     int64_t now_ms,
     char **out_body,
     size_t *out_len) {
+  if (out_body) *out_body = NULL;
+  if (out_len) *out_len = 0;
+  if (!c || !out_body || !out_len) {
+    return false;
+  }
   bool hit = false;
   nflow_mutex_lock(&c->mu);
   for (size_t i = 0; i < c->max_entries; i++) {
@@ -151,6 +169,24 @@ void nflow_cache_put_exact(
   nflow_mutex_unlock(&c->mu);
 }
 
+static bool append_json_vector(
+    char *req,
+    size_t cap,
+    size_t *off,
+    const float *embedding,
+    size_t dim) {
+  for (size_t i = 0; i < dim; i++) {
+    double val = (double)embedding[i];
+    if (!isfinite(val)) {
+      return false;
+    }
+    if (!nflow_buf_append(req, cap, off, "%s%.6g", i > 0 ? "," : "", val)) {
+      return false;
+    }
+  }
+  return true;
+}
+
 bool nflow_cache_semantic_get(
     const nflow_config_t *cfg,
     const float *embedding,
@@ -158,20 +194,27 @@ bool nflow_cache_semantic_get(
     const char *model,
     char **out_body,
     size_t *out_len) {
+  if (out_body) *out_body = NULL;
+  if (out_len) *out_len = 0;
   if (!cfg || !cfg->enable_semantic_cache || !embedding || dim == 0 || !out_body || !out_len) {
     return false;
   }
-  size_t cap = dim * 16 + 512;
+  if (dim > (SIZE_MAX - 512U) / 24U) {
+    return false;
+  }
+  size_t cap = dim * 24U + 512U;
   char *req = (char *)malloc(cap);
   if (!req) {
     return false;
   }
   size_t off = 0;
-  nflow_buf_append(req, cap, &off, "{\"vector\":[");
-  for (size_t i = 0; i < dim; i++) {
-    nflow_buf_append(req, cap, &off, "%s%.6g", i > 0 ? "," : "", (double)embedding[i]);
+  bool built = nflow_buf_append(req, cap, &off, "{\"vector\":[") &&
+               append_json_vector(req, cap, &off, embedding, dim) &&
+               nflow_buf_append(req, cap, &off, "],\"k\":1,\"include_meta\":true}");
+  if (!built) {
+    free(req);
+    return false;
   }
-  nflow_buf_append(req, cap, &off, "],\"k\":1,\"include_meta\":true}");
 
   nflow_http_response_t res;
   nflow_status_t st = nflow_http_request(
@@ -226,32 +269,60 @@ void nflow_cache_semantic_put(
   if (!cfg || !cfg->enable_semantic_cache || !embedding || dim == 0 || !response_body) {
     return;
   }
+  const char *eff_model = model ? model : "";
+  size_t mlen = strlen(eff_model);
   size_t rlen = strlen(response_body);
-  size_t cap = dim * 16 + rlen * 2 + 1024;
-  char *req = (char *)malloc(cap);
-  char *esc_resp = (char *)malloc(rlen * 2 + 8);
+  if (dim > (SIZE_MAX - 1024U) / 24U || mlen > (SIZE_MAX - 1024U) / 6U ||
+      rlen > (SIZE_MAX - 1024U) / 6U) {
+    return;
+  }
+  size_t vec_bytes = dim * 24U;
+  size_t esc_model_cap = mlen * 6U + 8U;
+  size_t esc_resp_cap = rlen * 6U + 8U;
+  char *esc_model = (char *)malloc(esc_model_cap);
+  char *esc_resp = (char *)malloc(esc_resp_cap);
   char esc_prompt[512];
-  if (!req || !esc_resp) {
-    free(req);
+  if (!esc_model || !esc_resp) {
+    free(esc_model);
     free(esc_resp);
     return;
   }
-  nflow_json_escape(response_body, esc_resp, rlen * 2 + 8);
+  nflow_json_escape(eff_model, esc_model, esc_model_cap);
+  nflow_json_escape(response_body, esc_resp, esc_resp_cap);
   nflow_json_escape(prompt_preview ? prompt_preview : "", esc_prompt, sizeof(esc_prompt));
 
-  size_t off = 0;
-  nflow_buf_append(req, cap, &off, "{\"id\":%llu,\"vector\":[", (unsigned long long)doc_id);
-  for (size_t i = 0; i < dim; i++) {
-    nflow_buf_append(req, cap, &off, "%s%.6g", i > 0 ? "," : "", (double)embedding[i]);
+  size_t elen = strlen(esc_model) + strlen(esc_prompt) + strlen(esc_resp);
+  if (vec_bytes > SIZE_MAX - 512U - elen) {
+    free(esc_model);
+    free(esc_resp);
+    return;
   }
-  nflow_buf_append(
-      req,
-      cap,
-      &off,
-      "],\"text\":\"%s\",\"meta\":{\"model\":\"%s\",\"response\":\"%s\"}}",
-      esc_prompt,
-      model ? model : "",
-      esc_resp);
+  size_t cap = vec_bytes + elen + 512U;
+  char *req = (char *)malloc(cap);
+  if (!req) {
+    free(esc_model);
+    free(esc_resp);
+    return;
+  }
+
+  size_t off = 0;
+  bool built =
+      nflow_buf_append(req, cap, &off, "{\"id\":%llu,\"vector\":[", (unsigned long long)doc_id) &&
+      append_json_vector(req, cap, &off, embedding, dim) &&
+      nflow_buf_append(
+          req,
+          cap,
+          &off,
+          "],\"text\":\"%s\",\"meta\":{\"model\":\"%s\",\"response\":\"%s\"}}",
+          esc_prompt,
+          esc_model,
+          esc_resp);
+  free(esc_model);
+  free(esc_resp);
+  if (!built) {
+    free(req);
+    return;
+  }
 
   nflow_http_response_t res;
   (void)nflow_http_request(
@@ -268,5 +339,4 @@ void nflow_cache_semantic_put(
       &res);
   nflow_http_response_free(&res);
   free(req);
-  free(esc_resp);
 }

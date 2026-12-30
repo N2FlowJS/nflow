@@ -8,6 +8,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **Semantic Cache JSON Escaping, Non-Finite Float & NULL Guards (`src/cache.c`, `tests/test_nflow.c`)**:
+  - Escaped `model` and expanded `response_body` escape buffer allocation to worst-case `6x + 8` bytes with overflow checks in `nflow_cache_semantic_put()` so quotes, backslashes, and `<0x20` control bytes (`\u00xx`) cannot truncate or break `POST /api/vectors` JSON payloads.
+  - Extracted shared `append_json_vector()` validating `isfinite()` vector elements and `24x` buffer sizing across `nflow_cache_semantic_get()` and `nflow_cache_semantic_put()`, plus NULL-pointer guards in `nflow_cache_init()`, `destroy()`, `clear()`, `count()`, and `get_exact()`.
+  - Added `test_cache_hardening()` unit and loopback mock-HTTP tests in `tests/test_nflow.c`.
+
 - **JSON-RPC Top-Level Parsing, Escape Buffer & Oversized-Line Hardening in `nflow-mcp` (`apps/nflow_mcp.c`, `tests/test_nflow_mcp.cmake`)**:
   - Replaced substring `strstr` lookups with a string/depth-aware `find_top_level_key()` helper (also reused by `find_key_array_value()`) and `extract_top_level_string()` so nested `"id"`, `"method"`, `"params"`, or `"arguments"` keys inside strings or child objects can no longer spoof JSON-RPC routing or notification suppression.
   - Hardened `extract_id_raw()` to preserve escaped quotes inside string IDs, and rejected non-object `"params"` / `"arguments"` cleanly.

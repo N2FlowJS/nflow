@@ -358,6 +358,7 @@ static void test_parse_http_url_ipv6(void);
 static void test_config_ipv6_save_load_and_env_bounds(void);
 static void test_updater_validators(void);
 static void test_config_file_and_json_number_guards(void);
+static void test_cache_hardening(void);
 
 int main(void) {
   printf("nflow v%s C11 test suite\n", NFLOW_VERSION_STR);
@@ -383,6 +384,7 @@ int main(void) {
   RUN_TEST(test_config_ipv6_save_load_and_env_bounds);
   RUN_TEST(test_updater_validators);
   RUN_TEST(test_config_file_and_json_number_guards);
+  RUN_TEST(test_cache_hardening);
   printf("Summary: %d passed, 0 failed\n", g_pass);
   return 0;
 }
@@ -1603,4 +1605,77 @@ static void test_config_file_and_json_number_guards(void) {
   CHECK(nflow_config_load_file(&reload, path) == NFLOW_OK);
   CHECK(reload.provider_count == 1 && strcmp(reload.providers[0].name, "good") == 0);
   remove(path);
+}
+
+typedef struct {
+  int fd;
+  uint16_t port;
+  int hits;
+  char last_body[1024];
+} mock_vec_capture_t;
+
+static void *mock_nbase_vectors_capture_thread(void *raw) {
+  mock_vec_capture_t *m = (mock_vec_capture_t *)raw;
+  int cfd = accept(m->fd, NULL, NULL);
+  if (cfd >= 0) {
+    char method[16], path[128], *body = NULL;
+    size_t blen = 0;
+    if (nflow_http_read_request(cfd, method, sizeof(method), path, sizeof(path), &body, &blen)) {
+      if (strcmp(path, "/api/vectors") == 0 && body) {
+        m->hits++;
+        snprintf(m->last_body, sizeof(m->last_body), "%s", body);
+      }
+      const char *ok_resp = "{\"ok\":true}";
+      nflow_http_send_response(cfd, 200, "OK", "application/json", NULL, ok_resp, strlen(ok_resp));
+    }
+    free(body);
+    close(cfd);
+  }
+  return NULL;
+}
+
+static void test_cache_hardening(void) {
+  /* 1. NULL guards on exact cache functions must not dereference NULL. */
+  nflow_cache_init(NULL, 4, 60);
+  nflow_cache_clear(NULL);
+  nflow_cache_destroy(NULL);
+  CHECK(nflow_cache_count(NULL) == 0);
+  char *out = (char *)(uintptr_t)0x1;
+  size_t olen = 99;
+  CHECK(!nflow_cache_get_exact(NULL, 1ULL, "m1", 0, &out, &olen));
+  CHECK(out == NULL && olen == 0);
+
+  nflow_cache_t c;
+  nflow_cache_init(&c, 2, 10);
+  CHECK(!nflow_cache_get_exact(&c, 1ULL, "m1", 0, NULL, &olen));
+  CHECK(!nflow_cache_get_exact(&c, 1ULL, "m1", 0, &out, NULL));
+  nflow_cache_destroy(&c);
+
+  /* 2. Non-finite embedding floats must be rejected before issuing HTTP calls. */
+  nflow_config_t cfg;
+  nflow_config_init_default(&cfg);
+  cfg.enable_semantic_cache = true;
+  snprintf(cfg.nbase_host, sizeof(cfg.nbase_host), "127.0.0.1");
+  cfg.nbase_port = 1;
+  float bad_vec[2] = {1.0f, NAN};
+  CHECK(!nflow_cache_semantic_get(&cfg, bad_vec, 2, "m1", &out, &olen));
+  CHECK(out == NULL && olen == 0);
+  float inf_vec[2] = {INFINITY, 0.5f};
+  nflow_cache_semantic_put(&cfg, 1ULL, inf_vec, 2, "m1", "hi", "ok");
+
+  /* 3. Semantic cache put escapes model quotes and control bytes (\u00xx) cleanly. */
+  uint16_t cap_port = 0;
+  mock_vec_capture_t cap = {bind_ephemeral(&cap_port), cap_port, 0, {0}};
+  nflow_thread_t ct;
+  CHECK(nflow_thread_create(&ct, mock_nbase_vectors_capture_thread, &cap) == 0);
+  cfg.nbase_port = cap_port;
+  float good_vec[2] = {0.25f, 0.75f};
+  char ctrl_resp[32] = "a\x01\x02\"b";
+  nflow_cache_semantic_put(&cfg, 42ULL, good_vec, 2, "mod\"el\\1", "pr\"omp", ctrl_resp);
+  nflow_thread_join(ct);
+  close(cap.fd);
+
+  CHECK(cap.hits == 1);
+  CHECK(strstr(cap.last_body, "\"model\":\"mod\\\"el\\\\1\"") != NULL);
+  CHECK(strstr(cap.last_body, "\"response\":\"a\\u0001\\u0002\\\"b\"") != NULL);
 }
