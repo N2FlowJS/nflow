@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **Eval Batch/Compare Parser Guardrails & Runtime Timeout Enforcement (`src/gateway.c`, `tests/test_nflow.c`)**:
+  - Updated `run_single_eval()` to enforce configured `cfg.upstream_timeout_ms`, reject blank eval inputs cleanly (`http_status: 400`) before upstream dispatch, and use exact `nflow_json_escape_exact()` bounds checks instead of silent truncation.
+  - Added string-aware `find_eval_batch_array()` and strict element scanning in `handle_eval_batch()` rejecting `[` inside non-`cases` strings, empty suites (`[]`), unterminated `{` case objects, >32 cases, >4 KiB cases, and malformed commas with HTTP `400 Bad Request`.
+  - Enforced non-blank `input` validation in `handle_eval_compare()` and clamped `snprintf` response lengths in both `handle_eval_compare()` and `handle_eval_batch()` to prevent stack buffer over-reads.
+  - Expanded `test_eval_batch_and_compare_json()` in `tests/test_nflow.c` covering top-level arrays, false `[` strings, empty arrays, unterminated objects, blank eval inputs, and blank compare inputs.
+
 ### Added
 - **Shared `nui` Collapsible Accordion `.mcp.json` Section in `nflow-studio` (`apps/studio_cli.hpp`, `apps/linux-studio/`, `apps/win-studio/`, `tests/test_studio_cli.cpp`)**: Added `McpAccordionCopy` and `format_mcp_accordion_copy()` helpers in `apps/studio_cli.hpp` (tested in `nflow_studio_cli_suite`); added `linux_studio::ui::make_accordion()` (`nui::gtk3::make_accordion()` with `gtk_expander_new()` fallback) wrapping the Configuration `.mcp.json` block with live expand/collapse status feedback; added `win_studio::ui::draw_accordion_header()` (`nui::win32::draw_accordion_header()` with GDI `RoundRect` fallback) and hit-tested `WM_LBUTTONDOWN` toggle support in Win32 Configuration.
 

@@ -1031,6 +1031,96 @@ static void handle_prompts_post(nflow_gateway_t *gw, int fd, const char *body) {
   nflow_http_send_response(fd, 201, "Created", "application/json", NULL, resp, (size_t)n);
 }
 
+static bool eval_input_blank(const char *s) {
+  if (!s) return true;
+  for (size_t i = 0; s[i] != '\0'; i++) {
+    if (s[i] != ' ' && s[i] != '\t' && s[i] != '\r' && s[i] != '\n') {
+      return false;
+    }
+  }
+  return true;
+}
+
+static const char *skip_json_ws(const char *p) {
+  while (p && (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n')) {
+    p++;
+  }
+  return p;
+}
+
+/* Locates the top-level array or top-level "cases":[...] array without matching inside strings. */
+static const char *find_eval_batch_array(const char *body) {
+  const char *cur = skip_json_ws(body);
+  if (!cur || *cur == '\0') return NULL;
+  if (*cur == '[') return cur;
+  if (*cur != '{') return NULL;
+
+  int obj_depth = 0;
+  int arr_depth = 0;
+  bool in_str = false;
+  bool expect_key = false;
+  while (*cur != '\0') {
+    char ch = *cur;
+    if (in_str) {
+      if (ch == '\\' && cur[1] != '\0') {
+        cur += 2;
+        continue;
+      }
+      if (ch == '"') {
+        in_str = false;
+      }
+      cur++;
+      continue;
+    }
+    if (ch == '"') {
+      if (obj_depth == 1 && arr_depth == 0 && expect_key) {
+        const char *kstart = cur + 1;
+        cur++;
+        while (*cur != '\0') {
+          if (*cur == '\\' && cur[1] != '\0') {
+            cur += 2;
+            continue;
+          }
+          if (*cur == '"') break;
+          cur++;
+        }
+        if (*cur != '"') return NULL;
+        size_t klen = (size_t)(cur - kstart);
+        cur++;
+        const char *after = skip_json_ws(cur);
+        if (klen == 5U && memcmp(kstart, "cases", 5U) == 0 && *after == ':') {
+          after = skip_json_ws(after + 1);
+          return (*after == '[') ? after : NULL;
+        }
+        expect_key = false;
+        continue;
+      }
+      in_str = true;
+      cur++;
+      continue;
+    }
+    if (ch == '{') {
+      obj_depth++;
+      if (obj_depth == 1 && arr_depth == 0) {
+        expect_key = true;
+      }
+    } else if (ch == '}') {
+      if (obj_depth > 0) obj_depth--;
+      if (obj_depth == 0) break;
+    } else if (ch == '[') {
+      arr_depth++;
+    } else if (ch == ']') {
+      if (arr_depth > 0) arr_depth--;
+    } else if (ch == ',' && obj_depth == 1 && arr_depth == 0) {
+      expect_key = true;
+    } else if (ch == ':' && obj_depth == 1 && arr_depth == 0) {
+      expect_key = false;
+    }
+    cur++;
+  }
+  return NULL;
+}
+
 static void run_single_eval(nflow_gateway_t *gw, const char *case_json, nflow_eval_result_t *er) {
   nflow_eval_case_t tc;
   memset(&tc, 0, sizeof(tc));
@@ -1044,6 +1134,12 @@ static void run_single_eval(nflow_gateway_t *gw, const char *case_json, nflow_ev
   (void)nflow_json_get_string(case_json, "expected_exact", tc.expected_exact, sizeof(tc.expected_exact));
   (void)nflow_json_get_double(case_json, "max_latency_ms", &tc.max_latency_ms);
 
+  if (eval_input_blank(tc.input)) {
+    nflow_eval_grade(&tc, 400, 0.0, NFLOW_CACHE_BYPASS, "", er);
+    snprintf(er->reason, sizeof(er->reason), "Eval input cannot be blank");
+    return;
+  }
+
   nflow_mutex_lock(&gw->cfg_mu);
   nflow_config_t cfg_snap = gw->cfg;
   nflow_mutex_unlock(&gw->cfg_mu);
@@ -1051,8 +1147,12 @@ static void run_single_eval(nflow_gateway_t *gw, const char *case_json, nflow_ev
 
   char esc_model[384];
   char esc_input[4096];
-  nflow_json_escape(tc.model, esc_model, sizeof(esc_model));
-  nflow_json_escape(tc.input, esc_input, sizeof(esc_input));
+  if (!nflow_json_escape_exact(tc.model, esc_model, sizeof(esc_model)) ||
+      !nflow_json_escape_exact(tc.input, esc_input, sizeof(esc_input))) {
+    nflow_eval_grade(&tc, 400, 0.0, NFLOW_CACHE_BYPASS, "", er);
+    snprintf(er->reason, sizeof(er->reason), "Eval payload too large");
+    return;
+  }
   char req_body[4608];
   int rlen = snprintf(
       req_body,
@@ -1061,9 +1161,12 @@ static void run_single_eval(nflow_gateway_t *gw, const char *case_json, nflow_ev
       esc_model,
       esc_input);
   if (rlen < 0 || (size_t)rlen >= sizeof(req_body)) {
-    rlen = (int)(sizeof(req_body) - 1U);
+    nflow_eval_grade(&tc, 400, 0.0, NFLOW_CACHE_BYPASS, "", er);
+    snprintf(er->reason, sizeof(er->reason), "Eval request payload too large");
+    return;
   }
 
+  const int up_timeout = (cfg_snap.upstream_timeout_ms > 0) ? cfg_snap.upstream_timeout_ms : 30000;
   int64_t t0 = nflow_now_ms();
   char up_path[192] = "/v1/chat/completions";
   if (prov) {
@@ -1081,7 +1184,7 @@ static void run_single_eval(nflow_gateway_t *gw, const char *case_json, nflow_ev
                                  "application/json",
                                  req_body,
                                  (size_t)rlen,
-                                 30000,
+                                 up_timeout,
                                  &up)
                            : NFLOW_ERR_UPSTREAM;
   double lat = (double)(nflow_now_ms() - t0);
@@ -1122,6 +1225,12 @@ static void handle_eval_compare(nflow_gateway_t *gw, int fd, const char *body) {
   (void)nflow_json_get_string(body, "model_b", model_b, sizeof(model_b));
   (void)nflow_json_get_string(body, "input", input, sizeof(input));
   (void)nflow_json_get_string(body, "expected_contains", exp, sizeof(exp));
+
+  if (eval_input_blank(input)) {
+    const char *err = "{\"error\":\"eval compare requires non-empty input\"}";
+    nflow_http_send_response(fd, 400, "Bad Request", "application/json", NULL, err, strlen(err));
+    return;
+  }
 
   char esc_a[384], esc_b[384], esc_in[2048], esc_exp[512];
   if (!nflow_json_escape_exact(model_a, esc_a, sizeof(esc_a)) ||
@@ -1166,6 +1275,9 @@ static void handle_eval_compare(nflow_gateway_t *gw, int fd, const char *body) {
       esc_b,
       eb.passed ? "true" : "false",
       eb.latency_ms);
+  if (n < 0 || (size_t)n >= sizeof(resp)) {
+    n = (int)(sizeof(resp) - 1U);
+  }
   nflow_http_send_response(fd, 200, "OK", "application/json", NULL, resp, (size_t)n);
 }
 
@@ -1180,26 +1292,54 @@ static void handle_eval_run(nflow_gateway_t *gw, int fd, const char *body) {
   nflow_http_send_response(fd, 200, "OK", "application/json", NULL, resp, (size_t)n);
 }
 
-/* Splits top-level objects in {"cases":[{...},{...}]} cleanly. */
+/* Splits top-level objects in [...] or {"cases":[{...},{...}]} cleanly. */
 static void handle_eval_batch(nflow_gateway_t *gw, int fd, const char *body) {
-  const char *arr = strchr(body, '[');
+  const char *arr = find_eval_batch_array(body);
   if (!arr) {
-    const char *err = "{\"error\":\"expected JSON array of eval cases\"}";
+    const char *err = "{\"error\":\"expected JSON array or cases array of eval objects\"}";
     nflow_http_send_response(fd, 400, "Bad Request", "application/json", NULL, err, strlen(err));
     return;
   }
   size_t total = 0;
   size_t passed = 0;
   char results_buf[16384];
+  results_buf[0] = '\0';
   size_t roff = 0;
   const char *p = arr + 1;
-  while (*p != '\0' && total < 32) {
-    while (*p != '\0' && *p != '{' && *p != ']') {
-      p++;
-    }
-    if (*p != '{') {
+  bool seen_comma = false;
+  bool arr_closed = false;
+  while (*p != '\0') {
+    p = skip_json_ws(p);
+    if (*p == ']') {
+      arr_closed = true;
       break;
     }
+    if (*p == ',') {
+      if (total == 0U || seen_comma) {
+        const char *err = "{\"error\":\"malformed comma in eval cases array\"}";
+        nflow_http_send_response(fd, 400, "Bad Request", "application/json", NULL, err, strlen(err));
+        return;
+      }
+      seen_comma = true;
+      p++;
+      continue;
+    }
+    if (*p != '{') {
+      const char *err = "{\"error\":\"eval batch cases must contain JSON objects\"}";
+      nflow_http_send_response(fd, 400, "Bad Request", "application/json", NULL, err, strlen(err));
+      return;
+    }
+    if (total > 0U && !seen_comma) {
+      const char *err = "{\"error\":\"missing comma between eval cases\"}";
+      nflow_http_send_response(fd, 400, "Bad Request", "application/json", NULL, err, strlen(err));
+      return;
+    }
+    if (total >= 32U) {
+      const char *err = "{\"error\":\"too many eval cases (max 32)\"}";
+      nflow_http_send_response(fd, 400, "Bad Request", "application/json", NULL, err, strlen(err));
+      return;
+    }
+    seen_comma = false;
     const char *start = p;
     int depth = 0;
     bool in_str = false;
@@ -1222,10 +1362,17 @@ static void handle_eval_batch(nflow_gateway_t *gw, int fd, const char *body) {
       }
       p++;
     }
+    if (depth != 0 || in_str) {
+      const char *err = "{\"error\":\"unterminated eval case object\"}";
+      nflow_http_send_response(fd, 400, "Bad Request", "application/json", NULL, err, strlen(err));
+      return;
+    }
     size_t clen = (size_t)(p - start);
     char case_buf[4096];
     if (clen >= sizeof(case_buf)) {
-      clen = sizeof(case_buf) - 1;
+      const char *err = "{\"error\":\"eval case payload too large\"}";
+      nflow_http_send_response(fd, 400, "Bad Request", "application/json", NULL, err, strlen(err));
+      return;
     }
     memcpy(case_buf, start, clen);
     case_buf[clen] = '\0';
@@ -1240,7 +1387,12 @@ static void handle_eval_batch(nflow_gateway_t *gw, int fd, const char *body) {
       nflow_buf_append(results_buf, sizeof(results_buf), &roff, "%s%s", total > 1 ? "," : "", item_json);
     }
   }
-  double rate = total > 0 ? ((double)passed / (double)total) : 0.0;
+  if (!arr_closed || total == 0U || seen_comma) {
+    const char *err = "{\"error\":\"eval suite must contain a closed array of 1..32 case objects\"}";
+    nflow_http_send_response(fd, 400, "Bad Request", "application/json", NULL, err, strlen(err));
+    return;
+  }
+  double rate = (double)passed / (double)total;
   char resp[20480];
   int n = snprintf(
       resp,
@@ -1252,6 +1404,9 @@ static void handle_eval_batch(nflow_gateway_t *gw, int fd, const char *body) {
       rate,
       (int)roff,
       results_buf);
+  if (n < 0 || (size_t)n >= sizeof(resp)) {
+    n = (int)(sizeof(resp) - 1U);
+  }
   nflow_http_send_response(fd, 200, "OK", "application/json", NULL, resp, (size_t)n);
 }
 

@@ -1232,6 +1232,45 @@ static void test_eval_batch_and_compare_json(void) {
   CHECK(strstr(r.body, "\"pass_rate\":") != NULL);
   nflow_http_response_free(&r);
 
+  /* Top-level array batch suite is accepted cleanly */
+  const char *top_arr = "[{\"model\":\"m1\",\"input\":\"hello\",\"expected_contains\":\"hello\"}]";
+  CHECK(nflow_http_request("127.0.0.1", 18809, "POST", "/api/evals/batch", NULL, NULL,
+                           "application/json", top_arr, strlen(top_arr), 3000, &r) == NFLOW_OK);
+  CHECK(r.status_code == 200 && r.body && strstr(r.body, "\"total\":1") != NULL);
+  nflow_http_response_free(&r);
+
+  /* Guardrails: bracket inside string, empty cases, unterminated case object, blank compare input */
+  const char *fake_bracket = "{\"meta\":\"[{\\\"model\\\":\\\"m1\\\"}]\"}";
+  CHECK(nflow_http_request("127.0.0.1", 18809, "POST", "/api/evals/batch", NULL, NULL,
+                           "application/json", fake_bracket, strlen(fake_bracket), 3000, &r) == NFLOW_OK);
+  CHECK(r.status_code == 400);
+  nflow_http_response_free(&r);
+
+  const char *empty_cases = "{\"cases\":[]}";
+  CHECK(nflow_http_request("127.0.0.1", 18809, "POST", "/api/evals/batch", NULL, NULL,
+                           "application/json", empty_cases, strlen(empty_cases), 3000, &r) == NFLOW_OK);
+  CHECK(r.status_code == 400);
+  nflow_http_response_free(&r);
+
+  const char *unclosed_case = "{\"cases\":[{\"model\":\"m1\",\"input\":\"hi\"]}";
+  CHECK(nflow_http_request("127.0.0.1", 18809, "POST", "/api/evals/batch", NULL, NULL,
+                           "application/json", unclosed_case, strlen(unclosed_case), 3000, &r) == NFLOW_OK);
+  CHECK(r.status_code == 400);
+  nflow_http_response_free(&r);
+
+  const char *blank_input_case = "{\"case_id\":\"blank-1\",\"model\":\"m1\",\"input\":\"   \"}";
+  CHECK(nflow_http_request("127.0.0.1", 18809, "POST", "/api/evals/run", NULL, NULL,
+                           "application/json", blank_input_case, strlen(blank_input_case), 3000, &r) == NFLOW_OK);
+  CHECK(r.status_code == 200 && r.body && strstr(r.body, "\"passed\":false") != NULL);
+  CHECK(strstr(r.body, "\"http_status\":400") != NULL);
+  nflow_http_response_free(&r);
+
+  const char *cmp_blank = "{\"model_a\":\"m1\",\"model_b\":\"m2\",\"input\":\"  \"}";
+  CHECK(nflow_http_request("127.0.0.1", 18809, "POST", "/api/evals/compare", NULL, NULL,
+                           "application/json", cmp_blank, strlen(cmp_blank), 3000, &r) == NFLOW_OK);
+  CHECK(r.status_code == 400);
+  nflow_http_response_free(&r);
+
   const char *cmp_escaped =
       "{\"model_a\":\"m\\\"1\",\"model_b\":\"m\\\\2\",\"input\":\"hi \\\"there\\\"\",\"expected_contains\":\"hello\"}";
   CHECK(nflow_http_request("127.0.0.1", 18809, "POST", "/api/evals/compare", NULL, NULL,
