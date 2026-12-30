@@ -147,6 +147,7 @@ struct State {
   nflow_update_info_t pending_update = {};
   bool has_update_info = false;
   bool upd_busy = false;
+  bool overview_loaded = false;
   std::string upd_status = "Not checked yet.";
 
   HWND hwnd = nullptr;
@@ -558,6 +559,7 @@ struct State {
   }
 
   void apply_overview_summary(bool is_online) {
+    overview_loaded = true;
     if (is_online) {
       const auto ov = nflow_studio_cli::summarize_gateway_overview(
           raw_stats, split_json_objects(raw_providers).size());
@@ -1043,6 +1045,11 @@ inline void paint_main(HWND hwnd) {
         s.health_status.nbase_tone,
         s.theme);
   }
+  if (nb_dot.left > 560) {
+    const auto bc = nflow_studio_cli::format_studio_breadcrumbs(s.active_tab);
+    RECT bc_rc = {nb_dot.left - 210, 128, nb_dot.left - 12, 152};
+    ui::draw_breadcrumbs(hdc, bc_rc, bc.root, bc.section, s.theme);
+  }
 
   const int cw = cli.right - 44;
   if (s.active_tab == 0) {
@@ -1071,6 +1078,12 @@ inline void paint_main(HWND hwnd) {
     ui::draw_card(hdc, 22, 436, cw, (cli.bottom - 40) - 436, s.theme);
     RECT alert_rc = {36, 446, 36 + (cw - 28 > 100 ? cw - 28 : 100), 500};
     ui::draw_alert(hdc, alert_rc, s.ov_alert.title.c_str(), s.ov_alert.description.c_str(), s.ov_alert.tone.c_str(), s.theme);
+    if (!s.overview_loaded || s.upd_busy) {
+      RECT sk_rc = {36, 508, 36 + (cw - 28 > 100 ? cw - 28 : 100), 542};
+      if (sk_rc.bottom < cli.bottom - 48) {
+        ui::draw_skeleton_lines(hdc, sk_rc, 2U, s.theme, 10, 6);
+      }
+    }
   } else if (s.active_tab == 1 || s.active_tab == 2 || s.active_tab == 3) {
     const int list_y = (s.active_tab == 1) ? 236 : ((s.active_tab == 2) ? 266 : 288);
     if (s.active_tab == 1 || s.active_tab == 2) {

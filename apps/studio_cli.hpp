@@ -1907,6 +1907,15 @@ inline McpAccordionCopy format_mcp_accordion_copy(bool expanded) {
       expanded ? "25 tools  |  Open" : "25 tools  |  Closed"};
 }
 
+struct StudioBreadcrumbCopy {
+  const char *root = "nflow-studio";
+  const char *section = "Overview";
+};
+
+inline StudioBreadcrumbCopy format_studio_breadcrumbs(int active_tab) {
+  return {"nflow-studio", studio_tab_meta(active_tab).gtk_label};
+}
+
 }  // namespace nflow_studio_cli
 
 #endif

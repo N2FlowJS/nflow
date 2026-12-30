@@ -19,11 +19,31 @@
 
 namespace linux_studio {
 
+inline void set_overview_loaded_ui(State &s) {
+  s.overview_loaded = true;
+  if (s.ov_skeleton_slot) {
+    gtk_widget_set_no_show_all(s.ov_skeleton_slot, TRUE);
+    gtk_widget_hide(s.ov_skeleton_slot);
+  }
+}
+
+inline void update_studio_breadcrumbs(State &s, int tab_idx) {
+  if (!s.breadcrumb_slot) return;
+  ui::clear_container(s.breadcrumb_slot);
+  const auto bc = nflow_studio_cli::format_studio_breadcrumbs(tab_idx);
+  gtk_box_pack_start(
+      GTK_BOX(s.breadcrumb_slot),
+      ui::make_breadcrumbs(bc.root, bc.section),
+      FALSE, FALSE, 0);
+  gtk_widget_show_all(s.breadcrumb_slot);
+}
+
 inline void refresh_overview(State &s) {
   int code = 0;
   std::string stats = s.http_call("GET", "/api/stats", "", &code);
   std::string hf = s.http_call("GET", "/api/health/full");
   if (code != 200 || stats.empty()) {
+    set_overview_loaded_ui(s);
     s.gw_online = false;
     s.set_health_indicators(nflow_studio_cli::summarize_health_indicators(true, false, ""));
     if (s.gw_btn) gtk_button_set_label(GTK_BUTTON(s.gw_btn), "Start Gateway");
@@ -35,6 +55,7 @@ inline void refresh_overview(State &s) {
     s.set_status("Disconnected from " + s.url, "err");
     return;
   }
+  set_overview_loaded_ui(s);
   s.gw_online = true;
   s.set_health_indicators(nflow_studio_cli::summarize_health_indicators(true, true, hf));
   if (s.gw_btn) gtk_button_set_label(GTK_BUTTON(s.gw_btn), s.gw_pid > 0 ? "Stop Gateway" : "Gateway Active");
@@ -1184,8 +1205,21 @@ inline int run_studio(int argc, char **argv) {
   gtk_box_pack_end(GTK_BOX(hdr), upd_btn, FALSE, FALSE, 0);
   gtk_box_pack_start(GTK_BOX(s.root_box), hdr, FALSE, FALSE, 0);
 
+  s.breadcrumb_slot = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
+  gtk_container_set_border_width(GTK_CONTAINER(s.breadcrumb_slot), 6);
+  update_studio_breadcrumbs(s, 0);
+  gtk_box_pack_start(GTK_BOX(s.root_box), s.breadcrumb_slot, FALSE, FALSE, 0);
+
   s.notebook = gtk_notebook_new();
-  gtk_box_pack_start(GTK_BOX(s.root_box), s.notebook, TRUE, TRUE, 8);
+  g_signal_connect(
+      s.notebook,
+      "switch-page",
+      G_CALLBACK(+[](GtkNotebook *, GtkWidget *, guint page_num, gpointer data) {
+        auto *st = static_cast<State *>(data);
+        if (st) update_studio_breadcrumbs(*st, static_cast<int>(page_num));
+      }),
+      &s);
+  gtk_box_pack_start(GTK_BOX(s.root_box), s.notebook, TRUE, TRUE, 4);
 
   /* Tab 1: Overview */
   GtkWidget *t_ov = gtk_box_new(GTK_ORIENTATION_VERTICAL, 10);
@@ -1218,6 +1252,10 @@ inline int run_studio(int argc, char **argv) {
   s.ov_alert_slot = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
   ui::set_alert(s.ov_alert_slot, "Connecting to nflowd", ("Polling gateway telemetry at " + s.url + "...").c_str(), "neutral");
   gtk_box_pack_start(GTK_BOX(t_ov), s.ov_alert_slot, FALSE, FALSE, 0);
+
+  s.ov_skeleton_slot = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+  gtk_box_pack_start(GTK_BOX(s.ov_skeleton_slot), ui::make_skeleton_card(2U, 10), FALSE, FALSE, 0);
+  gtk_box_pack_start(GTK_BOX(t_ov), s.ov_skeleton_slot, FALSE, FALSE, 0);
 
   GtkWidget *ov_sw = make_readonly_text_view(200);
   s.ov_detail = gtk_bin_get_child(GTK_BIN(ov_sw));

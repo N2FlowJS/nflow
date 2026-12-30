@@ -49,7 +49,10 @@ struct State {
   GtkWidget *ov_budget_val_lbl = nullptr;
   GtkWidget *ov_kv_val[4] = {nullptr, nullptr, nullptr, nullptr};
   GtkWidget *ov_alert_slot = nullptr;
+  GtkWidget *ov_skeleton_slot = nullptr;
   GtkWidget *ov_detail = nullptr;
+  GtkWidget *breadcrumb_slot = nullptr;
+  bool overview_loaded = false;
 
   /* Providers widgets */
   GtkWidget *prov_cards = nullptr;

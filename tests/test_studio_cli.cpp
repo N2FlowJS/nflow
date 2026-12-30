@@ -766,6 +766,19 @@ static void test_mcp_accordion_copy() {
   CHECK(std::strcmp(closed_ac.summary, "25 tools  |  Closed") == 0);
 }
 
+static void test_studio_breadcrumbs() {
+  const auto bc0 = nflow_studio_cli::format_studio_breadcrumbs(0);
+  CHECK(std::strcmp(bc0.root, "nflow-studio") == 0);
+  CHECK(std::strcmp(bc0.section, "Overview") == 0);
+
+  const auto bc3 = nflow_studio_cli::format_studio_breadcrumbs(3);
+  CHECK(std::strcmp(bc3.root, "nflow-studio") == 0);
+  CHECK(std::strcmp(bc3.section, "Prompts & Evals") == 0);
+
+  const auto bc_oob = nflow_studio_cli::format_studio_breadcrumbs(99);
+  CHECK(std::strcmp(bc_oob.section, "Overview") == 0);
+}
+
 int main() {
   test_parse_studio_args();
   test_build_config_patch_json();
@@ -785,6 +798,7 @@ int main() {
   test_config_toggle_status_helpers();
   test_health_status_indicators();
   test_mcp_accordion_copy();
+  test_studio_breadcrumbs();
   if (g_failures > 0) {
     std::fprintf(stderr, "test_studio_cli: %d failure(s)\n", g_failures);
     return 1;

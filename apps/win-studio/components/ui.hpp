@@ -1216,6 +1216,75 @@ inline void draw_accordion_header(
 #endif
 }
 
+inline void draw_skeleton_lines(
+    HDC hdc,
+    const RECT &rc,
+    size_t line_count,
+    const Theme &t,
+    int line_height = 10,
+    int gap = 6) {
+  if (rc.right <= rc.left || rc.bottom <= rc.top || line_count == 0U) return;
+#ifdef NFLOW_HAS_NUI
+  nui::win32::Win32Theme nt;
+  nt.palette = t.nui_palette();
+  nt.dark = t.dark;
+  nt.font_ui = t.font_ui;
+  nt.font_bold = t.font_bold;
+  nui::win32::draw_skeleton_lines(hdc, rc, line_count, nt, line_height, gap);
+#else
+  HBRUSH br = CreateSolidBrush(t.bg);
+  HPEN pen = CreatePen(PS_SOLID, 1, t.border);
+  HGDIOBJ obr = SelectObject(hdc, br);
+  HGDIOBJ op = SelectObject(hdc, pen);
+  int y = rc.top;
+  const int tw = rc.right - rc.left;
+  for (size_t i = 0U; i < line_count && y + line_height <= rc.bottom; ++i) {
+    int lw = (line_count > 1U && i + 1U == line_count) ? (tw * 65) / 100 : tw;
+    if (lw < 1) lw = 1;
+    RoundRect(hdc, rc.left, y, rc.left + lw, y + line_height, 4, 4);
+    y += line_height + gap;
+  }
+  SelectObject(hdc, op);
+  SelectObject(hdc, obr);
+  DeleteObject(pen);
+  DeleteObject(br);
+#endif
+}
+
+inline void draw_breadcrumbs(
+    HDC hdc,
+    const RECT &rc,
+    const char *root_label,
+    const char *section_label,
+    const Theme &t) {
+  if (rc.right <= rc.left || rc.bottom <= rc.top) return;
+  wchar_t wroot[96] = {0};
+  wchar_t wsec[96] = {0};
+  MultiByteToWideChar(CP_UTF8, 0, root_label ? root_label : "nflow-studio", -1,
+                      wroot, static_cast<int>(sizeof(wroot) / sizeof(wroot[0])));
+  MultiByteToWideChar(CP_UTF8, 0, section_label ? section_label : "Overview", -1,
+                      wsec, static_cast<int>(sizeof(wsec) / sizeof(wsec[0])));
+#ifdef NFLOW_HAS_NUI
+  nui::win32::Win32Theme nt;
+  nt.palette = t.nui_palette();
+  nt.dark = t.dark;
+  nt.font_ui = t.font_ui;
+  nt.font_bold = t.font_bold;
+  const wchar_t *items[2] = {wroot, wsec};
+  nui::win32::draw_breadcrumbs(hdc, rc, items, 2U, nt);
+#else
+  const int obk = SetBkMode(hdc, TRANSPARENT);
+  HFONT of = t.font_ui ? reinterpret_cast<HFONT>(SelectObject(hdc, t.font_ui)) : nullptr;
+  COLORREF otx = SetTextColor(hdc, t.muted);
+  std::wstring line = std::wstring(wroot) + L" / " + wsec;
+  DrawTextW(hdc, line.c_str(), -1, const_cast<RECT *>(&rc),
+            DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+  SetBkMode(hdc, obk);
+  SetTextColor(hdc, otx);
+  if (of) SelectObject(hdc, of);
+#endif
+}
+
 inline std::wstring get_window_text_wide(HWND ctrl) {
   if (!ctrl) return L"";
   int len = GetWindowTextLengthW(ctrl);

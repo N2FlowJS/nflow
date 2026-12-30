@@ -15,6 +15,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Expanded `test_eval_batch_and_compare_json()` in `tests/test_nflow.c` covering top-level arrays, false `[` strings, empty arrays, unterminated objects, blank eval inputs, and blank compare inputs.
 
 ### Added
+- **Shared `nui` Breadcrumbs & Overview Loading Skeletons in `nflow-studio` (`apps/studio_cli.hpp`, `apps/linux-studio/`, `apps/win-studio/`, `tests/test_studio_cli.cpp`)**:
+  - Added `StudioBreadcrumbCopy` and `format_studio_breadcrumbs()` in `apps/studio_cli.hpp` (tested in `nflow_studio_cli_suite`).
+  - Added `ui::make_breadcrumbs()` / `ui::make_skeleton_line()` / `ui::make_skeleton_card()` in `apps/linux-studio/components/ui.hpp` and `ui::draw_breadcrumbs()` / `ui::draw_skeleton_lines()` in `apps/win-studio/components/ui.hpp` (with non-`nui` fallbacks), wired live tab breadcrumbs and initial/update Overview loading skeleton placeholders across both GTK3 and Win32 Studios.
+
 - **Shared `nui` Collapsible Accordion `.mcp.json` Section in `nflow-studio` (`apps/studio_cli.hpp`, `apps/linux-studio/`, `apps/win-studio/`, `tests/test_studio_cli.cpp`)**: Added `McpAccordionCopy` and `format_mcp_accordion_copy()` helpers in `apps/studio_cli.hpp` (tested in `nflow_studio_cli_suite`); added `linux_studio::ui::make_accordion()` (`nui::gtk3::make_accordion()` with `gtk_expander_new()` fallback) wrapping the Configuration `.mcp.json` block with live expand/collapse status feedback; added `win_studio::ui::draw_accordion_header()` (`nui::win32::draw_accordion_header()` with GDI `RoundRect` fallback) and hit-tested `WM_LBUTTONDOWN` toggle support in Win32 Configuration.
 
 ## [2.4.35] - 2026-12-30

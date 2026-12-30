@@ -874,6 +874,44 @@ inline GtkWidget *make_accordion(
 #endif
 }
 
+inline GtkWidget *make_skeleton_line(int height_px = 14, int width_px = -1) {
+#ifdef NFLOW_HAS_NUI
+  return nui::gtk3::make_skeleton_line(height_px, width_px);
+#else
+  GtkWidget *box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
+  gtk_widget_set_size_request(box, width_px > 0 ? width_px : -1, height_px > 4 ? height_px : 4);
+  return box;
+#endif
+}
+
+inline GtkWidget *make_skeleton_card(size_t lines = 3U, int line_height_px = 12) {
+#ifdef NFLOW_HAS_NUI
+  return nui::gtk3::make_skeleton_card(lines, line_height_px);
+#else
+  GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
+  for (size_t i = 0U; i < lines; ++i) {
+    gtk_box_pack_start(GTK_BOX(box), make_skeleton_line(line_height_px, -1), FALSE, FALSE, 0);
+  }
+  return box;
+#endif
+}
+
+inline GtkWidget *make_breadcrumbs(const char *root_label, const char *section_label) {
+#ifdef NFLOW_HAS_NUI
+  const nui::gtk3::BreadcrumbItem items[2] = {
+      {root_label ? root_label : "nflow-studio", false},
+      {section_label ? section_label : "Overview", true},
+  };
+  return nui::gtk3::make_breadcrumbs(items, 2U);
+#else
+  std::string txt = std::string(root_label ? root_label : "nflow-studio") + "  /  " +
+                    (section_label ? section_label : "Overview");
+  GtkWidget *lbl = gtk_label_new(txt.c_str());
+  gtk_widget_set_halign(lbl, GTK_ALIGN_START);
+  return lbl;
+#endif
+}
+
 }  // namespace linux_studio::ui
 
 #endif  // !_WIN32
