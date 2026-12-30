@@ -1,6 +1,7 @@
 #include "trace.h"
 #include "json.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -183,6 +184,11 @@ size_t nflow_tracer_format_prometheus(nflow_tracer_t *t, size_t cache_entries, c
   }
   nflow_stats_t s;
   nflow_tracer_get_stats(t, cache_entries, &s);
+  double safe_cost = isfinite(s.total_cost_usd) ? s.total_cost_usd : 0.0;
+  double safe_avg = isfinite(s.avg_latency_ms) ? s.avg_latency_ms : 0.0;
+  double safe_min = isfinite(s.min_latency_ms) ? s.min_latency_ms : 0.0;
+  double safe_max = isfinite(s.max_latency_ms) ? s.max_latency_ms : 0.0;
+  double safe_p95 = isfinite(s.p95_latency_ms) ? s.p95_latency_ms : 0.0;
   int n = snprintf(
       buf,
       cap,
@@ -232,11 +238,11 @@ size_t nflow_tracer_format_prometheus(nflow_tracer_t *t, size_t cache_entries, c
       (unsigned long long)s.rate_limited,
       (unsigned long long)s.total_prompt_tokens,
       (unsigned long long)s.total_completion_tokens,
-      s.total_cost_usd,
-      s.avg_latency_ms,
-      s.min_latency_ms,
-      s.max_latency_ms,
-      s.p95_latency_ms,
+      safe_cost,
+      safe_avg,
+      safe_min,
+      safe_max,
+      safe_p95,
       (unsigned long long)s.cache_entries);
   if (n <= 0) {
     buf[0] = '\0';

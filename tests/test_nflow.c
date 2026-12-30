@@ -1154,6 +1154,17 @@ static void test_redact_metrics_and_budget_guardrail(void) {
   snprintf(free_p.base_path, sizeof(free_p.base_path), "/v1");
   CHECK(nflow_config_add_provider(&cfg, &free_p) == NFLOW_OK);
 
+  nflow_provider_t comp_p;
+  memset(&comp_p, 0, sizeof(comp_p));
+  snprintf(comp_p.name, sizeof(comp_p.name), "comp-only");
+  snprintf(comp_p.model_prefix, sizeof(comp_p.model_prefix), "comp-");
+  snprintf(comp_p.host, sizeof(comp_p.host), "127.0.0.1");
+  comp_p.port = paid_port;
+  comp_p.cost_per_1k_prompt = 0.0;
+  comp_p.cost_per_1k_completion = 1.0;
+  snprintf(comp_p.base_path, sizeof(comp_p.base_path), "/v1");
+  CHECK(nflow_config_add_provider(&cfg, &comp_p) == NFLOW_OK);
+
   nflow_gateway_t *gw = NULL;
   CHECK(nflow_gateway_create(&cfg, &gw) == NFLOW_OK);
   gw_thread_ctx_t gctx = {gw};
@@ -1181,6 +1192,15 @@ static void test_redact_metrics_and_budget_guardrail(void) {
   CHECK(r.body && strstr(r.body, "daily budget exceeded") != NULL);
   nflow_http_response_free(&r);
 
+  /* Completion-only paid provider is also rejected with 402 after budget is exceeded. */
+  const char *comp_req =
+      "{\"model\":\"comp-m\",\"cache\":false,\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}]}";
+  CHECK(nflow_http_request("127.0.0.1", 18808, "POST", "/v1/chat/completions", NULL, NULL,
+                           "application/json", comp_req, strlen(comp_req), 2000, &r) == NFLOW_OK);
+  CHECK(r.status_code == 402);
+  CHECK(r.body && strstr(r.body, "daily budget exceeded") != NULL);
+  nflow_http_response_free(&r);
+
   /* Free provider remains accessible after daily budget is exceeded. */
   CHECK(nflow_http_request("127.0.0.1", 18808, "POST", "/v1/chat/completions", NULL, NULL,
                            "application/json", free_req, strlen(free_req), 2000, &r) == NFLOW_OK);
@@ -1198,9 +1218,17 @@ static void test_redact_metrics_and_budget_guardrail(void) {
   CHECK(nflow_http_request("127.0.0.1", 18808, "GET", "/metrics", NULL, NULL,
                            "text/plain", NULL, 0, 2000, &r) == NFLOW_OK);
   CHECK(r.status_code == 200);
-  CHECK(strstr(r.body, "nflow_requests_total 3\n") != NULL);
+  CHECK(strstr(r.body, "nflow_requests_total 4\n") != NULL);
   CHECK(strstr(r.body, "nflow_cost_usd_total 0.017000\n") != NULL);
   nflow_http_response_free(&r);
+
+  /* Prometheus formatter NULL / zero-cap safety */
+  char psmall[1];
+  nflow_tracer_t local_tr;
+  nflow_tracer_init(&local_tr, NULL);
+  CHECK(nflow_tracer_format_prometheus(NULL, 0, psmall, sizeof(psmall)) == 0);
+  CHECK(nflow_tracer_format_prometheus(&local_tr, 0, psmall, 0) == 0);
+  nflow_tracer_destroy(&local_tr);
 
   nflow_gateway_stop(gw);
   pthread_join(gt, NULL);

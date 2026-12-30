@@ -8,6 +8,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **Completion-Only Budget Guardrail, UTC Day Rollover & Prometheus Finite Float Safety (`src/gateway.c`, `src/trace.c`, `tests/test_nflow.c`)**:
+  - Updated `handle_proxy_chat()` in `src/gateway.c` to enforce `daily_budget_usd` (`402 Payment Required`) for completion-only paid providers (`cost_per_1k_completion > 0.0` even when `cost_per_1k_prompt == 0.0`) and guard `isfinite(tr.est_cost_usd)` before accumulating daily spend.
+  - Updated `handle_stats()` in `src/gateway.c` to roll over `daily_spend_usd` cleanly across UTC midnight and clamped `snprintf()` response lengths across `handle_stats()`, `handle_prompt_latest()`, `handle_info()`, and `handle_health_full()`.
+  - Sanitized non-finite cost and latency gauges/counters via `isfinite()` in `nflow_tracer_format_prometheus()` (`src/trace.c`).
+  - Expanded budget guardrail and Prometheus formatter guard checks in `tests/test_nflow.c` (`nflow_suite`).
+
 - **SSE Streaming Provider Failover, Circuit-Breaker Parity & Header Bounds (`src/http.c`, `src/gateway.c`, `tests/test_nflow.c`)**:
   - Updated `nflow_http_stream_proxy()` in `src/http.c` to guard invalid inputs, reject pre-header upstream `<= 0` or `>= 500` responses before sending any bytes to `client_fd` (preserving `out_status_code`), and check header buffer truncation / client `send_all()` errors before streaming chunks.
   - Extracted shared `select_failover_candidate()` helper in `src/gateway.c` and checked `build_upstream_path()` bounds across both SSE streaming (`stream: true`) and non-streaming requests so streaming chat completions skip open circuit breakers, fail over cleanly on unreachable or pre-header 5xx providers, report `X-NFlow-Provider` / `tr.provider` for the serving backup provider, and persist streaming traces via `nflow_storage_save_trace()`.

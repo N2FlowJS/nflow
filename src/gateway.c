@@ -344,7 +344,8 @@ static void handle_proxy_chat(
   }
 
   /* Budget guardrail: reject paid requests with 402 when daily cap is reached. */
-  if (cfg_snap.daily_budget_usd > 0.0 && primary && primary->cost_per_1k_prompt > 0.0) {
+  if (cfg_snap.daily_budget_usd > 0.0 && primary &&
+      (primary->cost_per_1k_prompt > 0.0 || primary->cost_per_1k_completion > 0.0)) {
     int64_t day = nflow_now_ms() / 86400000LL;
     bool over = false;
     nflow_mutex_lock(&gw->rl_mu);
@@ -564,7 +565,7 @@ static void handle_proxy_chat(
     }
   }
   free(embed_vec);
-  if (tr.est_cost_usd > 0.0) {
+  if (isfinite(tr.est_cost_usd) && tr.est_cost_usd > 0.0) {
     int64_t day = nflow_now_ms() / 86400000LL;
     nflow_mutex_lock(&gw->rl_mu);
     if (day != gw->spend_day_utc) {
@@ -635,7 +636,12 @@ static void handle_stats(nflow_gateway_t *gw, int fd) {
   double budget = gw->cfg.daily_budget_usd;
   bool pii_on = gw->cfg.enable_pii_redact;
   nflow_mutex_unlock(&gw->cfg_mu);
+  int64_t today_utc = nflow_now_ms() / 86400000LL;
   nflow_mutex_lock(&gw->rl_mu);
+  if (today_utc != gw->spend_day_utc) {
+    gw->spend_day_utc = today_utc;
+    gw->daily_spend_usd = 0.0;
+  }
   double daily_spend = gw->daily_spend_usd;
   nflow_mutex_unlock(&gw->rl_mu);
   bool sql_on = nflow_storage_is_enabled(gw->storage);
@@ -678,7 +684,8 @@ static void handle_stats(nflow_gateway_t *gw, int fd) {
       sem_on ? "true" : "false",
       pii_on ? "true" : "false",
       sql_on ? "true" : "false");
-  nflow_http_send_response(fd, 200, "OK", "application/json", NULL, buf, (size_t)n);
+  size_t blen = (n > 0) ? (((size_t)n >= sizeof(buf)) ? (sizeof(buf) - 1) : (size_t)n) : 0;
+  nflow_http_send_response(fd, 200, "OK", "application/json", NULL, buf, blen);
 }
 
 static void handle_config_get(nflow_gateway_t *gw, int fd) {
@@ -1050,7 +1057,8 @@ static void handle_prompt_latest(nflow_gateway_t *gw, int fd, const char *name) 
   char buf[4608];
   int n = format_prompt_json(&p, buf, sizeof(buf));
   if (n < 0 || (size_t)n >= sizeof(buf)) n = (int)(sizeof(buf) - 1U);
-  nflow_http_send_response(fd, 200, "OK", "application/json", NULL, buf, (size_t)n);
+  size_t blen = (n > 0) ? (((size_t)n >= sizeof(buf)) ? (sizeof(buf) - 1) : (size_t)n) : 0;
+  nflow_http_send_response(fd, 200, "OK", "application/json", NULL, buf, blen);
 }
 
 static void handle_prompts_post(nflow_gateway_t *gw, int fd, const char *body) {
@@ -1723,7 +1731,8 @@ static void handle_info(nflow_gateway_t *gw, int fd) {
       sem_on ? "true" : "false",
       rps,
       cb);
-  nflow_http_send_response(fd, 200, "OK", "application/json", NULL, buf, (size_t)n);
+  size_t blen = (n > 0) ? (((size_t)n >= sizeof(buf)) ? (sizeof(buf) - 1) : (size_t)n) : 0;
+  nflow_http_send_response(fd, 200, "OK", "application/json", NULL, buf, blen);
 }
 
 static void handle_providers_health(nflow_gateway_t *gw, int fd) {
@@ -1890,7 +1899,8 @@ static void handle_health_full(nflow_gateway_t *gw, int fd) {
       sem_on ? "true" : "false",
       nb_ok ? "true" : "false",
       nflow_storage_is_enabled(gw->storage) ? "true" : "false");
-  nflow_http_send_response(fd, 200, "OK", "application/json", NULL, buf, (size_t)n);
+  size_t blen = (n > 0) ? (((size_t)n >= sizeof(buf)) ? (sizeof(buf) - 1) : (size_t)n) : 0;
+  nflow_http_send_response(fd, 200, "OK", "application/json", NULL, buf, blen);
 }
 
 static void handle_provider_reset_circuit(nflow_gateway_t *gw, int fd, const char *name) {
