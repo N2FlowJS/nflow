@@ -94,7 +94,8 @@ enum {
   ID_BTN_TEST_CHAT = 150,
   ID_BTN_TRACE_PREV = 151,
   ID_BTN_TRACE_NEXT = 152,
-  ID_TIMER_STATS = 301
+  ID_TIMER_STATS = 301,
+  ID_TIMER_SPINNER = 302
 };
 
 struct ListItem {
@@ -148,6 +149,7 @@ struct State {
   bool has_update_info = false;
   bool upd_busy = false;
   bool overview_loaded = false;
+  int spinner_phase = 0;
   std::string upd_status = "Not checked yet.";
 
   HWND hwnd = nullptr;
@@ -1084,7 +1086,12 @@ inline void paint_main(HWND hwnd) {
     RECT alert_rc = {36, 446, 36 + (cw - 28 > 100 ? cw - 28 : 100), 500};
     ui::draw_alert(hdc, alert_rc, s.ov_alert.title.c_str(), s.ov_alert.description.c_str(), s.ov_alert.tone.c_str(), s.theme);
     if (!s.overview_loaded || s.upd_busy) {
-      RECT sk_rc = {36, 508, 36 + (cw - 28 > 100 ? cw - 28 : 100), 542};
+      const auto sp = nflow_studio_cli::format_activity_spinner(s.overview_loaded, s.upd_busy, s.upd_status);
+      RECT sp_rc = {36, 506, 36 + (cw - 28 > 100 ? cw - 28 : 100), 530};
+      if (sp_rc.bottom < cli.bottom - 48) {
+        ui::draw_spinner(hdc, sp_rc, s.spinner_phase, sp.label.c_str(), s.theme, 16);
+      }
+      RECT sk_rc = {36, 538, 36 + (cw - 28 > 100 ? cw - 28 : 100), 572};
       if (sk_rc.bottom < cli.bottom - 48) {
         ui::draw_skeleton_lines(hdc, sk_rc, 2U, s.theme, 10, 6);
       }
@@ -1410,6 +1417,7 @@ inline LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         ui::apply_dark_scrollbar(s->list_items, true);
       }
       SetTimer(hwnd, ID_TIMER_STATS, 10000, nullptr);
+      SetTimer(hwnd, ID_TIMER_SPINNER, 80, nullptr);
       return 0;
     }
     case WM_PAINT:
@@ -1544,6 +1552,19 @@ inline LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_TIMER:
       if (wp == ID_TIMER_STATS && g_state && g_state->active_tab == 0) {
         g_state->refresh();
+      } else if (wp == ID_TIMER_SPINNER && g_state) {
+        if (!g_state->overview_loaded || g_state->upd_busy) {
+          g_state->spinner_phase = (g_state->spinner_phase + 24) % 360;
+          if (g_state->active_tab == 0) {
+            RECT cli;
+            GetClientRect(hwnd, &cli);
+            const int cw = cli.right - 44;
+            RECT dirty = {36, 504, 36 + (cw - 28 > 100 ? cw - 28 : 100), 534};
+            InvalidateRect(hwnd, &dirty, FALSE);
+          }
+        } else {
+          KillTimer(hwnd, ID_TIMER_SPINNER);
+        }
       }
       return 0;
     case WM_COMMAND: {
@@ -2205,6 +2226,7 @@ inline LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         }
         std::string req_tag = tag[0] ? std::string(tag) : std::string("latest");
         g_state->upd_busy = true;
+        SetTimer(hwnd, ID_TIMER_SPINNER, 80, nullptr);
         g_state->upd_status = "Checking GitHub releases (" + req_tag + ")...";
         g_state->status_msg = g_state->upd_status;
         if (g_state->lbl_upd_status) SetWindowTextA(g_state->lbl_upd_status, g_state->upd_status.c_str());
@@ -2315,6 +2337,7 @@ inline LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     }
     case WM_DESTROY:
       KillTimer(hwnd, ID_TIMER_STATS);
+      KillTimer(hwnd, ID_TIMER_SPINNER);
       PostQuitMessage(0);
       return 0;
   }

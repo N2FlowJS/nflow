@@ -955,6 +955,50 @@ inline void set_stepper(
   gtk_widget_show_all(slot);
 }
 
+inline GtkWidget *make_spinner(
+    const char *label = nullptr,
+    int size_px = 16,
+    bool spinning = true) {
+#ifdef NFLOW_HAS_NUI
+  return nui::gtk3::make_spinner(label, size_px, spinning);
+#else
+  GtkWidget *box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+  const int sz = (size_px > 0) ? size_px : 16;
+  GtkWidget *sp = gtk_spinner_new();
+  gtk_widget_set_size_request(sp, sz, sz);
+  if (spinning) {
+    gtk_spinner_start(GTK_SPINNER(sp));
+  } else {
+    gtk_spinner_stop(GTK_SPINNER(sp));
+  }
+  gtk_box_pack_start(GTK_BOX(box), sp, FALSE, FALSE, 0);
+  if (label && label[0] != '\0') {
+    GtkWidget *lbl = gtk_label_new(label);
+    add_class(lbl, "nb-muted");
+    gtk_box_pack_start(GTK_BOX(box), lbl, FALSE, FALSE, 0);
+  }
+  return box;
+#endif
+}
+
+inline void set_spinner(
+    GtkWidget *slot,
+    const char *label,
+    bool active,
+    int size_px = 16) {
+  if (!slot) return;
+  clear_container(slot);
+  if (!active) {
+    gtk_widget_set_no_show_all(slot, TRUE);
+    gtk_widget_hide(slot);
+    return;
+  }
+  gtk_widget_set_no_show_all(slot, FALSE);
+  GtkWidget *sp = make_spinner(label, size_px, true);
+  gtk_box_pack_start(GTK_BOX(slot), sp, FALSE, FALSE, 0);
+  gtk_widget_show_all(slot);
+}
+
 }  // namespace linux_studio::ui
 
 #endif  // !_WIN32

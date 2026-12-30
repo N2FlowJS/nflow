@@ -39,9 +39,14 @@ inline void update_studio_breadcrumbs(State &s, int tab_idx) {
 }
 
 inline void update_overview_stepper(State &s) {
-  if (!s.ov_upd_stepper_slot) return;
-  const auto st = nflow_studio_cli::format_update_stepper(s.upd_status, s.upd_busy);
-  ui::set_stepper(s.ov_upd_stepper_slot, st.labels, st.states, 3U);
+  if (s.ov_upd_stepper_slot) {
+    const auto st = nflow_studio_cli::format_update_stepper(s.upd_status, s.upd_busy);
+    ui::set_stepper(s.ov_upd_stepper_slot, st.labels, st.states, 3U);
+  }
+  if (s.ov_upd_spinner_slot) {
+    const auto sp = nflow_studio_cli::format_activity_spinner(true, s.upd_busy, s.upd_status);
+    ui::set_spinner(s.ov_upd_spinner_slot, sp.label.c_str(), sp.active, 14);
+  }
 }
 
 inline void refresh_overview(State &s) {
@@ -1134,13 +1139,8 @@ inline int run_studio(int argc, char **argv) {
   ui::add_class(stitle, "nb-title");
   GtkWidget *ssub = gtk_label_new("v" NFLOW_VERSION_STR "  |  " NFLOW_COMPANY_NAME "  |  C11 AI Gateway");
   ui::add_class(ssub, "nb-sub");
-  GtkWidget *srow = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+  GtkWidget *srow = ui::make_spinner("Connecting to nflowd AI Gateway...", 16, true);
   gtk_widget_set_halign(srow, GTK_ALIGN_CENTER);
-  GtkWidget *sp = gtk_spinner_new();
-  gtk_spinner_start(GTK_SPINNER(sp));
-  GtkWidget *sm = gtk_label_new("Connecting to nflowd AI Gateway...");
-  gtk_box_pack_start(GTK_BOX(srow), sp, FALSE, FALSE, 0);
-  gtk_box_pack_start(GTK_BOX(srow), sm, FALSE, FALSE, 0);
   gtk_box_pack_start(GTK_BOX(sbox), stitle, FALSE, FALSE, 0);
   gtk_box_pack_start(GTK_BOX(sbox), ssub, FALSE, FALSE, 0);
   gtk_box_pack_start(GTK_BOX(sbox), srow, FALSE, FALSE, 4);
@@ -1276,8 +1276,10 @@ inline int run_studio(int argc, char **argv) {
   g_signal_connect(ov_upd_btn, "clicked", G_CALLBACK(on_check_update), &s);
   GtkWidget *ov_upd_card = ui::make_card("GITHUB RELEASE UPDATES (SHA-256 VERIFIED)", ov_upd_btn);
   s.ov_upd_stepper_slot = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
+  s.ov_upd_spinner_slot = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
   update_overview_stepper(s);
   gtk_box_pack_start(GTK_BOX(ov_upd_card), s.ov_upd_stepper_slot, FALSE, FALSE, 0);
+  gtk_box_pack_start(GTK_BOX(ov_upd_card), s.ov_upd_spinner_slot, FALSE, FALSE, 0);
   gtk_box_pack_start(GTK_BOX(t_ov), ov_upd_card, FALSE, FALSE, 0);
 
   GtkWidget *ov_sw = make_readonly_text_view(200);

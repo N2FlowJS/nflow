@@ -27,6 +27,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Expanded `test_eval_batch_and_compare_json()` in `tests/test_nflow.c` covering top-level arrays, false `[` strings, empty arrays, unterminated objects, blank eval inputs, and blank compare inputs.
 
 ### Added
+- **Shared `nui` Activity Spinners in `nflow-studio` (`apps/studio_cli.hpp`, `apps/linux-studio/`, `apps/win-studio/`, `tests/test_studio_cli.cpp`)**:
+  - Added `StudioSpinnerState` and `format_activity_spinner()` in `apps/studio_cli.hpp` (covered by `test_format_activity_spinner()` in `nflow_studio_cli_suite`) unifying initial-connect and GitHub Release update status copy across Linux and Win32 Studios.
+  - Added `linux_studio::ui::make_spinner()` / `ui::set_spinner()` (`nui::gtk3::make_spinner()` with `GtkSpinner`/`GtkLabel` fallback), replacing manual splash `gtk_spinner_new()` construction and rendering live busy spinners inside the Overview Updates card.
+  - Added `win_studio::ui::draw_spinner()` (`nui::win32::draw_spinner()` with GDI `Arc` fallback) driven by `ID_TIMER_SPINNER` (automatically stopped when idle) during initial gateway connect and update checks.
+
 - **Shared `nui` Update Stepper in `nflow-studio` (`apps/studio_cli.hpp`, `apps/linux-studio/`, `apps/win-studio/`, `tests/test_studio_cli.cpp`)**:
   - Added `StudioUpdateStepper` and `format_update_stepper()` in `apps/studio_cli.hpp` (tested in `nflow_studio_cli_suite`) mapping update check/verify/install states to the 3-step `Check -> Verify SHA-256 -> Install` workflow.
   - Added `ui::make_stepper()` / `ui::set_stepper()` in `apps/linux-studio/components/ui.hpp` (`nui::gtk3::make_stepper` with `GtkLabel` fallback) rendered inside the Overview Updates card and refreshed live on update state changes.

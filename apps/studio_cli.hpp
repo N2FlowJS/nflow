@@ -1970,6 +1970,32 @@ inline StudioUpdateStepper format_update_stepper(const std::string &status, bool
   return st;
 }
 
+struct StudioSpinnerState {
+  bool active = false;
+  int size_px = 16;
+  std::string label;
+};
+
+inline StudioSpinnerState format_activity_spinner(
+    bool overview_loaded,
+    bool upd_busy,
+    const std::string &upd_status) {
+  StudioSpinnerState sp;
+  if (upd_busy) {
+    sp.active = true;
+    sp.size_px = 16;
+    sp.label = !upd_status.empty() ? upd_status : "Checking GitHub Releases...";
+    return sp;
+  }
+  if (!overview_loaded) {
+    sp.active = true;
+    sp.size_px = 16;
+    sp.label = "Connecting to nflowd AI Gateway...";
+    return sp;
+  }
+  return sp;
+}
+
 }  // namespace nflow_studio_cli
 
 #endif

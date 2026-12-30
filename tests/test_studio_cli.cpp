@@ -813,6 +813,27 @@ static void test_format_update_stepper() {
   CHECK(err_sha.states[0] == 2 && err_sha.states[1] == 1 && err_sha.states[2] == 0);
 }
 
+static void test_format_activity_spinner() {
+  using nflow_studio_cli::format_activity_spinner;
+
+  const auto loading = format_activity_spinner(false, false, "");
+  CHECK(loading.active);
+  CHECK(loading.size_px == 16);
+  CHECK(loading.label == "Connecting to nflowd AI Gateway...");
+
+  const auto checking = format_activity_spinner(true, true, "Downloading v2.4.36 & verifying SHA-256...");
+  CHECK(checking.active);
+  CHECK(checking.label == "Downloading v2.4.36 & verifying SHA-256...");
+
+  const auto busy_empty = format_activity_spinner(true, true, "");
+  CHECK(busy_empty.active);
+  CHECK(busy_empty.label == "Checking GitHub Releases...");
+
+  const auto idle = format_activity_spinner(true, false, "Up to date");
+  CHECK(!idle.active);
+  CHECK(idle.label.empty());
+}
+
 int main() {
   test_parse_studio_args();
   test_build_config_patch_json();
@@ -834,6 +855,7 @@ int main() {
   test_mcp_accordion_copy();
   test_studio_breadcrumbs();
   test_format_update_stepper();
+  test_format_activity_spinner();
   if (g_failures > 0) {
     std::fprintf(stderr, "test_studio_cli: %d failure(s)\n", g_failures);
     return 1;

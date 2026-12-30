@@ -12,6 +12,7 @@
 #include "nui_win32.hpp"
 #endif
 
+#include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <cwchar>
@@ -1377,6 +1378,77 @@ inline void draw_stepper(
   SetBkMode(hdc, obk);
   SetTextColor(hdc, otx);
   if (of) SelectObject(hdc, of);
+#endif
+}
+
+inline void draw_spinner(
+    HDC hdc,
+    const RECT &rc,
+    int phase_deg,
+    const char *label_utf8,
+    const Theme &t,
+    int size_px = 16) {
+  if (!hdc || rc.right <= rc.left || rc.bottom <= rc.top) return;
+  std::wstring wlabel;
+  if (label_utf8 && label_utf8[0] != '\0') {
+    int needed = MultiByteToWideChar(CP_UTF8, 0, label_utf8, -1, nullptr, 0);
+    if (needed > 1) {
+      wlabel.assign(static_cast<size_t>(needed - 1), L'\0');
+      MultiByteToWideChar(CP_UTF8, 0, label_utf8, -1, &wlabel[0], needed);
+    }
+  }
+#ifdef NFLOW_HAS_NUI
+  nui::win32::Win32Theme nt;
+  nt.palette = t.nui_palette();
+  nt.dark = t.dark;
+  nt.font_ui = t.font_ui;
+  nt.font_bold = t.font_bold;
+  nui::win32::draw_spinner(hdc, rc, phase_deg, wlabel.empty() ? nullptr : wlabel.c_str(), nt, size_px);
+#else
+  const int sz = (size_px > 0) ? size_px : 16;
+  const int avail_h = rc.bottom - rc.top;
+  const int d = (sz < avail_h) ? sz : avail_h;
+  if (d <= 0) return;
+  const int r = d / 2;
+  const int sx = rc.left;
+  const int sy = rc.top + (avail_h - d) / 2;
+  const int cx = sx + r;
+  const int cy = sy + r;
+  HPEN track_pen = CreatePen(PS_SOLID, (d >= 20) ? 3 : 2, t.border);
+  HBRUSH null_br = reinterpret_cast<HBRUSH>(GetStockObject(NULL_BRUSH));
+  HGDIOBJ old_pen = SelectObject(hdc, track_pen);
+  HGDIOBJ old_br = SelectObject(hdc, null_br);
+  Ellipse(hdc, sx, sy, sx + d, sy + d);
+
+  const double pi = 3.14159265358979323846;
+  const int norm_deg = ((phase_deg % 360) + 360) % 360;
+  const double a0 = static_cast<double>(norm_deg) * pi / 180.0;
+  const double a1 = static_cast<double>(norm_deg + 100) * pi / 180.0;
+  const double rad = static_cast<double>((r > 1) ? r : 2);
+  const int x_end = cx + static_cast<int>(std::cos(a0) * rad * 10.0);
+  const int y_end = cy + static_cast<int>(std::sin(a0) * rad * 10.0);
+  const int x_start = cx + static_cast<int>(std::cos(a1) * rad * 10.0);
+  const int y_start = cy + static_cast<int>(std::sin(a1) * rad * 10.0);
+  HPEN arc_pen = CreatePen(PS_SOLID, (d >= 20) ? 3 : 2, t.primary);
+  SelectObject(hdc, arc_pen);
+  Arc(hdc, sx, sy, sx + d, sy + d, x_start, y_start, x_end, y_end);
+
+  SelectObject(hdc, old_br);
+  SelectObject(hdc, old_pen);
+  DeleteObject(track_pen);
+  DeleteObject(arc_pen);
+
+  if (!wlabel.empty() && sx + d + 8 < rc.right) {
+    const int obk = SetBkMode(hdc, TRANSPARENT);
+    HFONT of = t.font_ui ? reinterpret_cast<HFONT>(SelectObject(hdc, t.font_ui)) : nullptr;
+    COLORREF otx = SetTextColor(hdc, t.muted);
+    RECT trc = {sx + d + 8, rc.top, rc.right, rc.bottom};
+    DrawTextW(hdc, wlabel.c_str(), -1, &trc,
+              DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+    SetBkMode(hdc, obk);
+    SetTextColor(hdc, otx);
+    if (of) SelectObject(hdc, of);
+  }
 #endif
 }
 

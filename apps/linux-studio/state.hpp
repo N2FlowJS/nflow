@@ -51,6 +51,7 @@ struct State {
   GtkWidget *ov_alert_slot = nullptr;
   GtkWidget *ov_skeleton_slot = nullptr;
   GtkWidget *ov_upd_stepper_slot = nullptr;
+  GtkWidget *ov_upd_spinner_slot = nullptr;
   GtkWidget *ov_detail = nullptr;
   GtkWidget *breadcrumb_slot = nullptr;
   bool overview_loaded = false;
