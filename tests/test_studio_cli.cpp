@@ -673,6 +673,36 @@ static void test_format_trace_list_item() {
   CHECK(!empty.badge_danger && empty.badge_neutral);
 }
 
+static void test_count_trace_filter_matches() {
+  CHECK(std::strcmp(nflow_studio_cli::trace_filter_chip_short_label(0), "All") == 0);
+  CHECK(std::strcmp(nflow_studio_cli::trace_filter_chip_short_label(1), "Cached") == 0);
+  CHECK(std::strcmp(nflow_studio_cli::trace_filter_chip_short_label(2), "Errors") == 0);
+  CHECK(std::strcmp(nflow_studio_cli::trace_filter_chip_short_label(3), "2xx OK") == 0);
+  CHECK(std::strcmp(nflow_studio_cli::trace_filter_chip_short_label(99), "All") == 0);
+
+  const auto empty = nflow_studio_cli::count_trace_filter_matches("{\"traces\":[]}");
+  CHECK(empty.all == 0U && empty.cached == 0U && empty.errors == 0U && empty.ok_2xx == 0U);
+
+  const std::string raw =
+      "{\"traces\":["
+      "{\"id\":1,\"provider\":\"openai\",\"model\":\"gpt-4o\",\"status\":200,\"cache\":\"HIT-EXACT\"},"
+      "{\"id\":2,\"provider\":\"openai\",\"model\":\"gpt-4o-mini\",\"status\":502,\"cache\":\"MISS\"},"
+      "{\"id\":3,\"provider\":\"anthropic\",\"model\":\"claude-3-5\",\"status\":200,\"cache\":\"HIT-SEMANTIC\"},"
+      "{\"id\":4,\"provider\":\"anthropic\",\"model\":\"claude-3-5\",\"status\":201,\"cache\":\"MISS\"}"
+      "]}";
+  const auto all_cnt = nflow_studio_cli::count_trace_filter_matches(raw);
+  CHECK(all_cnt.all == 4U);
+  CHECK(all_cnt.cached == 2U);
+  CHECK(all_cnt.errors == 1U);
+  CHECK(all_cnt.ok_2xx == 3U);
+
+  const auto openai_cnt = nflow_studio_cli::count_trace_filter_matches(raw, "  OpenAI ");
+  CHECK(openai_cnt.all == 2U);
+  CHECK(openai_cnt.cached == 1U);
+  CHECK(openai_cnt.errors == 1U);
+  CHECK(openai_cnt.ok_2xx == 1U);
+}
+
 int main() {
   test_parse_studio_args();
   test_build_config_patch_json();
@@ -688,6 +718,7 @@ int main() {
   test_paginate_traces_json();
   test_confirm_copy_helpers();
   test_format_trace_list_item();
+  test_count_trace_filter_matches();
   if (g_failures > 0) {
     std::fprintf(stderr, "test_studio_cli: %d failure(s)\n", g_failures);
     return 1;

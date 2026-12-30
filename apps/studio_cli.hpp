@@ -965,6 +965,20 @@ struct TraceFilterResult {
   size_t matched = 0U;
 };
 
+struct TraceFilterCounts {
+  size_t all = 0U;
+  size_t cached = 0U;
+  size_t errors = 0U;
+  size_t ok_2xx = 0U;
+};
+
+inline const char *trace_filter_chip_short_label(int index) {
+  if (index == 1) return "Cached";
+  if (index == 2) return "Errors";
+  if (index == 3) return "2xx OK";
+  return "All";
+}
+
 inline bool contains_ci_ascii(const char *haystack, const std::string &needle_low) {
   if (!haystack || needle_low.empty()) return needle_low.empty();
   std::string hlow;
@@ -1048,7 +1062,59 @@ inline bool next_json_object_span(
   }
   return false;
 }
+
+inline std::string normalize_trace_needle(const char *text_filter) {
+  std::string needle_low;
+  if (!text_filter) return needle_low;
+  const char *s = text_filter;
+  while (*s != '\0' && std::isspace(static_cast<unsigned char>(*s))) s++;
+  const char *e = s + std::strlen(s);
+  while (e > s && std::isspace(static_cast<unsigned char>(e[-1]))) e--;
+  needle_low.reserve(static_cast<size_t>(e - s));
+  for (const char *p = s; p < e; ++p) {
+    needle_low.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(*p))));
+  }
+  return needle_low;
+}
+
+inline bool trace_matches_text(const std::string &obj, const std::string &needle_low) {
+  if (needle_low.empty()) return true;
+  char prov[128] = {0}, model[128] = {0}, ep[128] = {0}, prev[512] = {0};
+  (void)nflow_json_get_string(obj.c_str(), "provider", prov, sizeof(prov));
+  (void)nflow_json_get_string(obj.c_str(), "model", model, sizeof(model));
+  (void)nflow_json_get_string(obj.c_str(), "endpoint", ep, sizeof(ep));
+  (void)nflow_json_get_string(obj.c_str(), "preview", prev, sizeof(prev));
+  return contains_ci_ascii(prov, needle_low) ||
+         contains_ci_ascii(model, needle_low) ||
+         contains_ci_ascii(ep, needle_low) ||
+         contains_ci_ascii(prev, needle_low);
+}
 }  // namespace detail
+
+inline TraceFilterCounts count_trace_filter_matches(
+    const std::string &raw_json,
+    const char *text_filter = nullptr) {
+  TraceFilterCounts counts;
+  const size_t arr_start = detail::find_traces_array_start(raw_json);
+  if (arr_start == std::string::npos) return counts;
+
+  const std::string needle_low = detail::normalize_trace_needle(text_filter);
+  size_t p = arr_start + 1U;
+  size_t obj_start = 0U, obj_end = 0U;
+  while (detail::next_json_object_span(raw_json, p, obj_start, obj_end)) {
+    std::string obj = raw_json.substr(obj_start, obj_end - obj_start);
+    if (!detail::trace_matches_text(obj, needle_low)) continue;
+    counts.all++;
+    int64_t status = 0;
+    const bool has_status = nflow_json_get_i64(obj.c_str(), "status", &status);
+    char cache[32] = {0};
+    const bool has_cache = nflow_json_get_string(obj.c_str(), "cache", cache, sizeof(cache));
+    if (has_cache && contains_ci_ascii(cache, "hit")) counts.cached++;
+    if (has_status && status >= 400) counts.errors++;
+    if (has_status && status >= 200 && status < 300) counts.ok_2xx++;
+  }
+  return counts;
+}
 
 inline TraceFilterResult filter_traces_json(
     const std::string &raw_json,
@@ -1057,18 +1123,7 @@ inline TraceFilterResult filter_traces_json(
   TraceFilterResult res;
   res.filtered_json = "{\"traces\":[]}";
 
-  std::string needle_low;
-  if (text_filter) {
-    const char *s = text_filter;
-    while (*s != '\0' && std::isspace(static_cast<unsigned char>(*s))) s++;
-    const char *e = s + std::strlen(s);
-    while (e > s && std::isspace(static_cast<unsigned char>(e[-1]))) e--;
-    needle_low.reserve(static_cast<size_t>(e - s));
-    for (const char *p = s; p < e; ++p) {
-      needle_low.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(*p))));
-    }
-  }
-
+  const std::string needle_low = detail::normalize_trace_needle(text_filter);
   const size_t arr_start = detail::find_traces_array_start(raw_json);
   if (arr_start == std::string::npos) return res;
 
@@ -1092,16 +1147,8 @@ inline TraceFilterResult filter_traces_json(
         keep = has_status && status >= 200 && status < 300;
       }
     }
-    if (keep && !needle_low.empty()) {
-      char prov[128] = {0}, model[128] = {0}, ep[128] = {0}, prev[512] = {0};
-      (void)nflow_json_get_string(obj.c_str(), "provider", prov, sizeof(prov));
-      (void)nflow_json_get_string(obj.c_str(), "model", model, sizeof(model));
-      (void)nflow_json_get_string(obj.c_str(), "endpoint", ep, sizeof(ep));
-      (void)nflow_json_get_string(obj.c_str(), "preview", prev, sizeof(prev));
-      keep = contains_ci_ascii(prov, needle_low) ||
-             contains_ci_ascii(model, needle_low) ||
-             contains_ci_ascii(ep, needle_low) ||
-             contains_ci_ascii(prev, needle_low);
+    if (keep && !detail::trace_matches_text(obj, needle_low)) {
+      keep = false;
     }
     if (keep) {
       if (res.matched > 0U) out.push_back(',');

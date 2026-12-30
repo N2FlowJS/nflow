@@ -191,10 +191,26 @@ inline void refresh_providers(State &s) {
 inline void on_traces_prev(GtkButton *, gpointer data);
 inline void on_traces_next(GtkButton *, gpointer data);
 
+inline void sync_trace_filter_chips(State &s, int active_idx, const char *text_filter) {
+  const auto counts = s.raw_traces.empty()
+                          ? nflow_studio_cli::TraceFilterCounts{}
+                          : nflow_studio_cli::count_trace_filter_matches(s.raw_traces, text_filter);
+  const size_t cnts[4] = {counts.all, counts.cached, counts.errors, counts.ok_2xx};
+  const size_t clamped = (active_idx >= 0 && active_idx < 4) ? static_cast<size_t>(active_idx) : 0U;
+  for (size_t i = 0U; i < s.trace_chips.size() && i < 4U; i++) {
+    ui::set_chip_text(
+        s.trace_chips[i], nflow_studio_cli::trace_filter_chip_short_label(static_cast<int>(i)), cnts[i]);
+  }
+  if (!s.trace_chips.empty()) {
+    ui::set_active_chip(s.trace_chips.data(), s.trace_chips.size(), clamped);
+  }
+}
+
 inline void apply_trace_filter_view(State &s, bool update_status = false) {
   if (s.raw_traces.empty()) {
     set_text_view(s.trace_view, "No traces yet.");
     if (s.trace_match_lbl) gtk_label_set_text(GTK_LABEL(s.trace_match_lbl), "0 / 0 traces");
+    sync_trace_filter_chips(s, s.trace_filter ? gtk_combo_box_get_active(GTK_COMBO_BOX(s.trace_filter)) : 0, nullptr);
     if (s.trace_pg_slot) {
       ui::set_pagination(
           s.trace_pg_slot,
@@ -210,6 +226,7 @@ inline void apply_trace_filter_view(State &s, bool update_status = false) {
   int fidx = s.trace_filter ? gtk_combo_box_get_active(GTK_COMBO_BOX(s.trace_filter)) : 0;
   auto mode = nflow_studio_cli::parse_trace_filter_index(fidx);
   const char *q = s.trace_query ? gtk_entry_get_text(GTK_ENTRY(s.trace_query)) : "";
+  sync_trace_filter_chips(s, fidx, q);
   auto res = nflow_studio_cli::filter_traces_json(s.raw_traces, mode, q);
   auto pg = nflow_studio_cli::paginate_traces_json(res.filtered_json, s.trace_page, State::kTracePageSize);
   s.trace_page = pg.page;
@@ -564,6 +581,25 @@ inline void on_add_provider(GtkButton *, gpointer data) {
 inline void on_filter_traces(GtkWidget *, gpointer data) {
   State *s = static_cast<State *>(data);
   if (!s) return;
+  s->trace_page = 0U;
+  apply_trace_filter_view(*s, true);
+}
+
+inline void on_trace_chip_clicked(GtkWidget *btn, gpointer data) {
+  State *s = static_cast<State *>(data);
+  if (!s || !btn) return;
+  int picked = -1;
+  for (size_t i = 0U; i < s->trace_chips.size(); i++) {
+    if (s->trace_chips[i] == btn) {
+      picked = static_cast<int>(i);
+      break;
+    }
+  }
+  if (picked < 0) return;
+  if (s->trace_filter && gtk_combo_box_get_active(GTK_COMBO_BOX(s->trace_filter)) != picked) {
+    gtk_combo_box_set_active(GTK_COMBO_BOX(s->trace_filter), picked);
+    return;
+  }
   s->trace_page = 0U;
   apply_trace_filter_view(*s, true);
 }
@@ -1273,7 +1309,18 @@ inline int run_studio(int argc, char **argv) {
   gtk_box_pack_start(GTK_BOX(f_left), flbl, FALSE, FALSE, 0);
   gtk_box_pack_start(GTK_BOX(f_left), s.trace_filter, FALSE, FALSE, 0);
   gtk_box_pack_start(GTK_BOX(f_left), fbtn, FALSE, FALSE, 0);
+  const char *const chip_labels[4] = {
+      nflow_studio_cli::trace_filter_chip_short_label(0),
+      nflow_studio_cli::trace_filter_chip_short_label(1),
+      nflow_studio_cli::trace_filter_chip_short_label(2),
+      nflow_studio_cli::trace_filter_chip_short_label(3)};
+  GtkWidget *chip_group = ui::make_chip_group(chip_labels, 4U, 0U, &s.trace_chips);
+  for (size_t ci = 0U; ci < s.trace_chips.size(); ci++) {
+    g_signal_connect(s.trace_chips[ci], "clicked", G_CALLBACK(on_trace_chip_clicked), &s);
+  }
+  sync_trace_filter_chips(s, 0, nullptr);
   gtk_box_pack_start(GTK_BOX(t_tr), ui::make_toolbar(f_left, s.trace_match_lbl), FALSE, FALSE, 0);
+  gtk_box_pack_start(GTK_BOX(t_tr), chip_group, FALSE, FALSE, 0);
   GtkWidget *tr_sw = make_readonly_text_view(340);
   s.trace_view = gtk_bin_get_child(GTK_BIN(tr_sw));
   gtk_box_pack_start(GTK_BOX(t_tr), tr_sw, TRUE, TRUE, 0);

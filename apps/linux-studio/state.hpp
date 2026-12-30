@@ -62,6 +62,7 @@ struct State {
   /* Traces widgets */
   GtkWidget *trace_query = nullptr;
   GtkWidget *trace_filter = nullptr;
+  std::vector<GtkWidget *> trace_chips;
   GtkWidget *trace_match_lbl = nullptr;
   GtkWidget *trace_pg_slot = nullptr;
   GtkWidget *trace_view = nullptr;

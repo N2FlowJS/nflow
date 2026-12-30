@@ -1013,6 +1013,58 @@ inline bool confirm_dialog(HWND hwnd, const char *title, const char *message, bo
 #endif
 }
 
+inline void draw_chip(
+    HDC hdc,
+    const RECT &rc,
+    const wchar_t *label,
+    bool active,
+    const Theme &t,
+    const wchar_t *count_text = nullptr,
+    bool disabled = false) {
+#ifdef NFLOW_HAS_NUI
+  nui::win32::Win32Theme nt;
+  nt.palette = t.nui_palette();
+  nt.dark = t.dark;
+  nt.font_ui = t.font_ui;
+  nt.font_bold = t.font_bold;
+  nui::win32::draw_chip(hdc, rc, label, active, nt, count_text, disabled);
+#else
+  COLORREF bg = disabled ? t.bg : (active ? t.primary : t.white);
+  COLORREF bd = disabled ? t.border : (active ? t.primary : t.border);
+  COLORREF tx = disabled ? t.muted : (active ? t.primary_text : t.text);
+  const int h = rc.bottom - rc.top;
+  const int rad = (h > 4) ? ((h < 22) ? h : 22) : 4;
+  HBRUSH br = CreateSolidBrush(bg);
+  HPEN pen = CreatePen(PS_SOLID, 1, bd);
+  HGDIOBJ obr = SelectObject(hdc, br);
+  HGDIOBJ op = SelectObject(hdc, pen);
+  RoundRect(hdc, rc.left, rc.top, rc.right, rc.bottom, rad, rad);
+  SelectObject(hdc, op);
+  SelectObject(hdc, obr);
+  DeleteObject(pen);
+  DeleteObject(br);
+
+  std::wstring txt = label ? label : L"";
+  if (count_text && count_text[0] != L'\0') {
+    txt += L" (";
+    txt += count_text;
+    txt += L")";
+  }
+  const int obk = SetBkMode(hdc, TRANSPARENT);
+  HFONT pick = (active && t.font_bold) ? t.font_bold : t.font_ui;
+  HFONT of = pick ? reinterpret_cast<HFONT>(SelectObject(hdc, pick)) : nullptr;
+  COLORREF otx = SetTextColor(hdc, tx);
+  RECT inner = {rc.left + 8, rc.top + 1, rc.right - 8, rc.bottom - 1};
+  if (inner.right > inner.left) {
+    DrawTextW(hdc, txt.c_str(), -1, &inner,
+              DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+  }
+  SetBkMode(hdc, obk);
+  SetTextColor(hdc, otx);
+  if (of) SelectObject(hdc, of);
+#endif
+}
+
 inline std::wstring get_window_text_wide(HWND ctrl) {
   if (!ctrl) return L"";
   int len = GetWindowTextLengthW(ctrl);

@@ -166,6 +166,9 @@ struct State {
   HWND btn_recall_memory = nullptr;
   int trace_filter_idx = 0;
   std::string trace_text_filter;
+  nflow_studio_cli::TraceFilterCounts trace_counts;
+  size_t trace_matched_count = 0U;
+  size_t trace_total_count = 0U;
   HWND btn_export_traces = nullptr;
   HWND btn_save_traces = nullptr;
   HWND btn_nbase_status = nullptr;
@@ -347,6 +350,9 @@ struct State {
     if (!list_items) return;
     SendMessageW(list_items, LB_RESETCONTENT, 0, 0);
     if (!online) {
+      trace_counts = {};
+      trace_matched_count = 0U;
+      trace_total_count = 0U;
       ShowWindow(list_items, SW_HIDE);
       return;
     }
@@ -394,7 +400,10 @@ struct State {
       }
     } else if (active_tab == 2) {
       auto fmode = nflow_studio_cli::parse_trace_filter_index(trace_filter_idx);
+      trace_counts = nflow_studio_cli::count_trace_filter_matches(raw_traces, trace_text_filter.c_str());
       auto fres = nflow_studio_cli::filter_traces_json(raw_traces, fmode, trace_text_filter.c_str());
+      trace_matched_count = fres.matched;
+      trace_total_count = fres.total;
       auto pg = nflow_studio_cli::paginate_traces_json(fres.filtered_json, trace_page, kTracePageSize);
       trace_page = pg.page;
       trace_page_info = pg.info;
@@ -753,7 +762,7 @@ inline void layout_controls(HWND hwnd, int w, int h) {
     }
   }
 
-  const int card_y = is_ov ? (upd_y + upd_h + 12) : ((is_prov || is_trace) ? 236 : (is_prm ? 288 : 178));
+  const int card_y = is_ov ? (upd_y + upd_h + 12) : (is_prov ? 236 : (is_trace ? 266 : (is_prm ? 288 : 178)));
   const int card_h = (h - 40) - card_y;
 
   // Config bar
@@ -926,6 +935,37 @@ inline void paint_kpi_card(HDC hdc, int x, int y, int w, int h, const char *labe
   SelectObject(hdc, old_font);
 }
 
+inline void compute_trace_chip_rects(int cw, RECT out_rc[4]) {
+  const int chip_w = (cw >= 520) ? 106 : ((cw > 180) ? ((cw - 140) / 4) : 44);
+  const int gap = 8;
+  int x = 22;
+  for (int i = 0; i < 4; i++) {
+    out_rc[i] = {x, 232, x + chip_w, 258};
+    x += chip_w + gap;
+  }
+}
+
+inline void apply_trace_filter_change(HWND hwnd) {
+  if (!g_state) return;
+  char qbuf[256] = {0};
+  if (g_state->edit_trace_query) {
+    GetWindowTextA(g_state->edit_trace_query, qbuf, static_cast<int>(sizeof(qbuf) - 1));
+  }
+  g_state->trace_text_filter = qbuf;
+  g_state->trace_page = 0U;
+  g_state->populate_list();
+  if (!g_state->current_items.empty()) {
+    g_state->set_detail_text(g_state->current_items[0].detail);
+  } else {
+    g_state->set_detail_text("No traces match the current filter.");
+  }
+  g_state->status_msg = "Filtered traces: " +
+                        std::to_string(static_cast<unsigned long long>(g_state->trace_matched_count)) + " / " +
+                        std::to_string(static_cast<unsigned long long>(g_state->trace_total_count)) + " matched  |  " +
+                        g_state->trace_page_info;
+  InvalidateRect(hwnd, nullptr, FALSE);
+}
+
 inline void paint_main(HWND hwnd) {
   if (!g_state) return;
   State &s = *g_state;
@@ -1006,9 +1046,31 @@ inline void paint_main(HWND hwnd) {
     RECT alert_rc = {36, 446, 36 + (cw - 28 > 100 ? cw - 28 : 100), 500};
     ui::draw_alert(hdc, alert_rc, s.ov_alert.title.c_str(), s.ov_alert.description.c_str(), s.ov_alert.tone.c_str(), s.theme);
   } else if (s.active_tab == 1 || s.active_tab == 2 || s.active_tab == 3) {
-    const int list_y = (s.active_tab == 1 || s.active_tab == 2) ? 236 : 288;
+    const int list_y = (s.active_tab == 1) ? 236 : ((s.active_tab == 2) ? 266 : 288);
     if (s.active_tab == 1 || s.active_tab == 2) {
       ui::draw_toolbar(hdc, 22, 178, cw, 46, s.theme);
+      if (s.active_tab == 2) {
+        RECT chip_rc[4];
+        compute_trace_chip_rects(cw, chip_rc);
+        const size_t cnts[4] = {
+            s.trace_counts.all, s.trace_counts.cached, s.trace_counts.errors, s.trace_counts.ok_2xx};
+        for (int ci = 0; ci < 4; ci++) {
+          const wchar_t *wlbl = (ci == 0) ? L"All" : (ci == 1) ? L"Cached" : (ci == 2) ? L"Errors" : L"2xx OK";
+          const std::wstring wcnt = std::to_wstring(static_cast<unsigned long long>(cnts[ci]));
+          ui::draw_chip(hdc, chip_rc[ci], wlbl, s.trace_filter_idx == ci, s.theme, wcnt.c_str(), !s.online);
+        }
+        const int summary_left = chip_rc[3].right + 12;
+        if (summary_left < 22 + cw) {
+          const std::string match_txt =
+              std::to_string(static_cast<unsigned long long>(s.trace_matched_count)) + " / " +
+              std::to_string(static_cast<unsigned long long>(s.trace_total_count)) + " traces";
+          SelectObject(hdc, s.theme.font_ui);
+          SetBkMode(hdc, TRANSPARENT);
+          SetTextColor(hdc, s.theme.muted);
+          RECT mrc = {summary_left, 232, 22 + cw, 258};
+          DrawTextA(hdc, match_txt.c_str(), -1, &mrc, DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+        }
+      }
     } else if (s.active_tab == 3) {
       ui::draw_toolbar(hdc, 22, 178, cw, 46, s.theme);
       ui::draw_toolbar(hdc, 22, 232, cw, 46, s.theme);
@@ -1623,25 +1685,7 @@ inline LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
           LRESULT cur = SendMessageW(g_state->combo_trace_filter, CB_GETCURSEL, 0, 0);
           g_state->trace_filter_idx = (cur >= 0 && cur <= 3) ? static_cast<int>(cur) : 0;
         }
-        char qbuf[256] = {0};
-        if (g_state->edit_trace_query) {
-          GetWindowTextA(g_state->edit_trace_query, qbuf, static_cast<int>(sizeof(qbuf) - 1));
-        }
-        g_state->trace_text_filter = qbuf;
-        g_state->trace_page = 0U;
-        g_state->populate_list();
-        auto fmode = nflow_studio_cli::parse_trace_filter_index(g_state->trace_filter_idx);
-        auto fres = nflow_studio_cli::filter_traces_json(g_state->raw_traces, fmode, g_state->trace_text_filter.c_str());
-        if (!g_state->current_items.empty()) {
-          g_state->set_detail_text(g_state->current_items[0].detail);
-        } else {
-          g_state->set_detail_text("No traces match the current filter.");
-        }
-        g_state->status_msg = "Filtered traces: " +
-                              std::to_string(static_cast<unsigned long long>(fres.matched)) + " / " +
-                              std::to_string(static_cast<unsigned long long>(fres.total)) + " matched  |  " +
-                              g_state->trace_page_info;
-        InvalidateRect(hwnd, nullptr, FALSE);
+        apply_trace_filter_change(hwnd);
       } else if (id == ID_BTN_TRACE_PREV || id == ID_BTN_TRACE_NEXT) {
         if (id == ID_BTN_TRACE_PREV && g_state->trace_page > 0U) {
           g_state->trace_page--;
@@ -2165,6 +2209,27 @@ inline LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         SetBkMode(hdc, TRANSPARENT);
       }
       return reinterpret_cast<LRESULT>(g_state->theme.br_white);
+    }
+    case WM_LBUTTONDOWN: {
+      if (g_state && g_state->active_tab == 2) {
+        RECT cli;
+        GetClientRect(hwnd, &cli);
+        const int cw = (cli.right > 44) ? (cli.right - 44) : 100;
+        RECT chip_rc[4];
+        compute_trace_chip_rects(cw, chip_rc);
+        POINT pt = {static_cast<short>(LOWORD(lp)), static_cast<short>(HIWORD(lp))};
+        for (int ci = 0; ci < 4; ci++) {
+          if (PtInRect(&chip_rc[ci], pt)) {
+            g_state->trace_filter_idx = ci;
+            if (g_state->combo_trace_filter) {
+              SendMessageW(g_state->combo_trace_filter, CB_SETCURSEL, ci, 0);
+            }
+            apply_trace_filter_change(hwnd);
+            return 0;
+          }
+        }
+      }
+      break;
     }
     case WM_DESTROY:
       KillTimer(hwnd, ID_TIMER_STATS);

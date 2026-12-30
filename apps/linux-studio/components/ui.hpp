@@ -744,6 +744,51 @@ inline void open_url(const std::string &target) {
 #endif
 }
 
+inline GtkWidget *make_chip_group(
+    const char *const *labels,
+    size_t count,
+    size_t active_idx,
+    std::vector<GtkWidget *> *out_chips) {
+#ifdef NFLOW_HAS_NUI
+  return nui::gtk3::make_chip_group(labels, count, active_idx, out_chips);
+#else
+  GtkWidget *bar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
+  if (out_chips) out_chips->clear();
+  for (size_t i = 0U; i < count; i++) {
+    GtkWidget *chip = make_button((labels && labels[i]) ? labels[i] : "", i == active_idx);
+    gtk_box_pack_start(GTK_BOX(bar), chip, FALSE, FALSE, 0);
+    if (out_chips) out_chips->push_back(chip);
+  }
+  return bar;
+#endif
+}
+
+inline void set_active_chip(GtkWidget *const *chips, size_t count, size_t active_idx) {
+#ifdef NFLOW_HAS_NUI
+  nui::gtk3::set_active_chip(chips, count, active_idx);
+#else
+  if (!chips) return;
+  for (size_t i = 0U; i < count; i++) {
+    if (!chips[i]) continue;
+    GtkStyleContext *ctx = gtk_widget_get_style_context(chips[i]);
+    if (i == active_idx) {
+      gtk_style_context_add_class(ctx, "nb-btn-primary");
+    } else {
+      gtk_style_context_remove_class(ctx, "nb-btn-primary");
+    }
+  }
+#endif
+}
+
+inline void set_chip_text(GtkWidget *chip, const char *label, size_t count) {
+  if (!chip) return;
+  std::string text = (label && label[0] != '\0') ? label : "";
+  text += "  (";
+  text += std::to_string(static_cast<unsigned long long>(count));
+  text += ")";
+  gtk_button_set_label(GTK_BUTTON(chip), text.c_str());
+}
+
 }  // namespace linux_studio::ui
 
 #endif  // !_WIN32
