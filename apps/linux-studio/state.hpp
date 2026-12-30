@@ -33,6 +33,7 @@ struct State {
   GtkWidget *theme_btn = nullptr;
   GtkWidget *status_toast_slot = nullptr;
   GtkWidget *conn_badge_slot = nullptr;
+  GtkWidget *nbase_dot_slot = nullptr;
   GtkWidget *gw_btn = nullptr;
   GPid gw_pid = 0;
   bool gw_online = false;
@@ -114,6 +115,11 @@ struct State {
 
   void set_conn_badge(const char *label, const char *tone = "neutral") {
     if (conn_badge_slot) ui::set_badge(conn_badge_slot, label, tone);
+  }
+
+  void set_health_indicators(const nflow_studio_cli::HealthStatusIndicators &hs) {
+    set_conn_badge(hs.gateway_label.c_str(), hs.gateway_tone);
+    if (nbase_dot_slot) ui::set_status_dot(nbase_dot_slot, hs.nbase_label.c_str(), hs.nbase_tone);
   }
 
   void set_status(const std::string &msg, const char *tone = nullptr) {

@@ -139,6 +139,8 @@ struct State {
   std::string kv_tokens_saved = "-";
   std::string kv_latency = "-";
   nflow_studio_cli::GatewayAlertCopy ov_alert = {"neutral", "Connecting to nflowd", "Polling gateway telemetry..."};
+  nflow_studio_cli::HealthStatusIndicators health_status =
+      nflow_studio_cli::summarize_health_indicators(false, false, "");
 
   std::vector<ListItem> current_items;
 
@@ -573,6 +575,7 @@ struct State {
       kv_tokens_saved = ov.kv_tokens_saved;
       kv_latency = ov.kv_latency;
       ov_alert = nflow_studio_cli::summarize_gateway_alert(ov);
+      health_status = nflow_studio_cli::summarize_health_indicators(true, true, raw_health);
       status_msg = "Connected to " + url + "  |  Auto-refresh every 10s";
     } else {
       kpi_requests = kpi_cache_hit = kpi_tokens = kpi_providers = "-";
@@ -582,6 +585,7 @@ struct State {
       kpi_budget_bar_label = "Daily Budget Usage";
       kv_cache_split = kv_rate_limited = kv_tokens_saved = kv_latency = "-";
       ov_alert = nflow_studio_cli::summarize_gateway_alert(nflow_studio_cli::GatewayOverviewSummary{});
+      health_status = nflow_studio_cli::summarize_health_indicators(true, false, "");
       status_msg = "Gateway offline at " + url + "  |  Start nflowd.exe to connect";
     }
   }
@@ -1009,8 +1013,8 @@ inline void paint_main(HWND hwnd) {
   if (badge.left > 290) {
     ui::draw_badge_tone(
         hdc, badge,
-        s.online ? "GATEWAY RUNNING" : "OFFLINE",
-        nflow_studio_cli::gateway_badge_tone(true, s.online),
+        s.health_status.gateway_label.c_str(),
+        s.health_status.gateway_tone,
         s.theme);
   }
 
@@ -1021,6 +1025,15 @@ inline void paint_main(HWND hwnd) {
   SelectObject(hdc, s.theme.font_ui);
   SetTextColor(hdc, s.theme.muted);
   TextOutA(hdc, 22, 150, tab_meta.subtitle, static_cast<int>(std::strlen(tab_meta.subtitle)));
+
+  RECT nb_dot = {cli.right - 188, 128, cli.right - 22, 152};
+  if (nb_dot.left > 360) {
+    ui::draw_status_dot(
+        hdc, nb_dot,
+        s.health_status.nbase_label.c_str(),
+        s.health_status.nbase_tone,
+        s.theme);
+  }
 
   const int cw = cli.right - 44;
   if (s.active_tab == 0) {

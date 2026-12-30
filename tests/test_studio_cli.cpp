@@ -713,6 +713,48 @@ static void test_config_toggle_status_helpers() {
   CHECK(std::strcmp(nflow_studio_cli::config_toggle_status_tone(false, false), "warn") == 0);
 }
 
+static void test_health_status_indicators() {
+  using nflow_studio_cli::summarize_health_indicators;
+
+  const auto init_st = summarize_health_indicators(false, false, "");
+  CHECK(init_st.gateway_label == "CHECKING...");
+  CHECK(std::strcmp(init_st.gateway_tone, "neutral") == 0);
+  CHECK(init_st.nbase_label == "nbase: ...");
+  CHECK(std::strcmp(init_st.nbase_tone, "neutral") == 0);
+
+  const auto off_st = summarize_health_indicators(true, false, "");
+  CHECK(off_st.gateway_label == "OFFLINE");
+  CHECK(std::strcmp(off_st.gateway_tone, "err") == 0);
+  CHECK(off_st.nbase_label == "nbase: OFFLINE");
+  CHECK(std::strcmp(off_st.nbase_tone, "neutral") == 0);
+
+  const auto ok_st = summarize_health_indicators(
+      true, true,
+      "{\"status\":\"ok\",\"open_circuits\":0,\"semantic_cache\":true,\"nbase_reachable\":true}");
+  CHECK(ok_st.gateway_label == "GATEWAY RUNNING");
+  CHECK(std::strcmp(ok_st.gateway_tone, "ok") == 0);
+  CHECK(ok_st.nbase_label == "nbase: ONLINE");
+  CHECK(std::strcmp(ok_st.nbase_tone, "ok") == 0);
+  CHECK(ok_st.nbase_reachable && ok_st.semantic_cache && ok_st.open_circuits == 0);
+
+  const auto warn_st = summarize_health_indicators(
+      true, true,
+      "{\"status\":\"ok\",\"open_circuits\":2,\"semantic_cache\":true,\"nbase_reachable\":false}");
+  CHECK(warn_st.gateway_label == "DEGRADED (2 open)");
+  CHECK(std::strcmp(warn_st.gateway_tone, "warn") == 0);
+  CHECK(warn_st.nbase_label == "nbase: UNREACHABLE");
+  CHECK(std::strcmp(warn_st.nbase_tone, "warn") == 0);
+  CHECK(!warn_st.nbase_reachable && warn_st.semantic_cache && warn_st.open_circuits == 2);
+
+  const auto standby_st = summarize_health_indicators(
+      true, true,
+      "{\"status\":\"ok\",\"open_circuits\":0,\"semantic_cache\":false,\"nbase_reachable\":false}");
+  CHECK(standby_st.gateway_label == "GATEWAY RUNNING");
+  CHECK(std::strcmp(standby_st.gateway_tone, "ok") == 0);
+  CHECK(standby_st.nbase_label == "nbase: STANDBY");
+  CHECK(std::strcmp(standby_st.nbase_tone, "neutral") == 0);
+}
+
 int main() {
   test_parse_studio_args();
   test_build_config_patch_json();
@@ -730,6 +772,7 @@ int main() {
   test_format_trace_list_item();
   test_count_trace_filter_matches();
   test_config_toggle_status_helpers();
+  test_health_status_indicators();
   if (g_failures > 0) {
     std::fprintf(stderr, "test_studio_cli: %d failure(s)\n", g_failures);
     return 1;

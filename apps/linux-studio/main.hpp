@@ -25,7 +25,7 @@ inline void refresh_overview(State &s) {
   std::string hf = s.http_call("GET", "/api/health/full");
   if (code != 200 || stats.empty()) {
     s.gw_online = false;
-    s.set_conn_badge("OFFLINE", nflow_studio_cli::gateway_badge_tone(true, false));
+    s.set_health_indicators(nflow_studio_cli::summarize_health_indicators(true, false, ""));
     if (s.gw_btn) gtk_button_set_label(GTK_BUTTON(s.gw_btn), "Start Gateway");
     if (s.ov_alert_slot) {
       const auto al = nflow_studio_cli::summarize_gateway_alert(nflow_studio_cli::GatewayOverviewSummary{});
@@ -36,7 +36,7 @@ inline void refresh_overview(State &s) {
     return;
   }
   s.gw_online = true;
-  s.set_conn_badge("GATEWAY RUNNING", nflow_studio_cli::gateway_badge_tone(true, true));
+  s.set_health_indicators(nflow_studio_cli::summarize_health_indicators(true, true, hf));
   if (s.gw_btn) gtk_button_set_label(GTK_BUTTON(s.gw_btn), s.gw_pid > 0 ? "Stop Gateway" : "Gateway Active");
   const auto ov = nflow_studio_cli::summarize_gateway_overview(stats, 0U);
   gtk_label_set_text(GTK_LABEL(s.kpi_reqs), ov.reqs_text.c_str());
@@ -407,7 +407,7 @@ inline void on_toggle_gateway(GtkButton *, gpointer data) {
         st->gw_pid = 0;
         st->gw_online = false;
         if (st->gw_btn) gtk_button_set_label(GTK_BUTTON(st->gw_btn), "Start Gateway");
-        st->set_conn_badge("OFFLINE", nflow_studio_cli::gateway_badge_tone(true, false));
+        st->set_health_indicators(nflow_studio_cli::summarize_health_indicators(true, false, ""));
         char msg[96];
         std::snprintf(msg, sizeof(msg), "nflowd exited (status=%d).", status);
         st->set_status(msg, "err");
@@ -1157,8 +1157,11 @@ inline int run_studio(int argc, char **argv) {
 
   s.conn_badge_slot = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
   gtk_widget_set_valign(s.conn_badge_slot, GTK_ALIGN_CENTER);
-  s.set_conn_badge("CHECKING...", nflow_studio_cli::gateway_badge_tone(false, false));
+  s.nbase_dot_slot = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
+  gtk_widget_set_valign(s.nbase_dot_slot, GTK_ALIGN_CENTER);
+  s.set_health_indicators(nflow_studio_cli::summarize_health_indicators(false, false, ""));
   gtk_box_pack_start(GTK_BOX(hdr), s.conn_badge_slot, FALSE, FALSE, 6);
+  gtk_box_pack_start(GTK_BOX(hdr), s.nbase_dot_slot, FALSE, FALSE, 4);
 
   s.gw_btn = ui::make_button("Start Gateway", false);
   g_signal_connect(s.gw_btn, "clicked", G_CALLBACK(on_toggle_gateway), &s);

@@ -1122,6 +1122,54 @@ inline void draw_switch(
 #endif
 }
 
+inline void draw_status_dot(
+    HDC hdc,
+    const RECT &rc,
+    const char *text,
+    const char *tone,
+    const Theme &t) {
+  wchar_t wbuf[128] = {0};
+  if (text) {
+    MultiByteToWideChar(CP_UTF8, 0, text, -1, wbuf, static_cast<int>(sizeof(wbuf) / sizeof(wbuf[0])));
+  }
+#ifdef NFLOW_HAS_NUI
+  nui::win32::Win32Theme nt;
+  nt.palette = t.nui_palette();
+  nt.dark = t.dark;
+  nt.font_ui = t.font_ui;
+  nt.font_bold = t.font_bold;
+  nui::win32::draw_status_dot(hdc, rc, wbuf, to_nui_tone(tone), nt);
+#else
+  const int dot_d = 8;
+  const int cy = (rc.top + rc.bottom) / 2;
+  const int dx = rc.left + 2;
+  const int dy = cy - dot_d / 2;
+  COLORREF fill = t.muted;
+  if (tone && std::strcmp(tone, "ok") == 0) fill = t.green_tx;
+  else if (tone && std::strcmp(tone, "warn") == 0) fill = RGB(180, 83, 9);
+  else if (tone && std::strcmp(tone, "err") == 0) fill = t.accent;
+  HBRUSH br = CreateSolidBrush(fill);
+  HPEN pen = CreatePen(PS_SOLID, 1, fill);
+  HGDIOBJ obr = SelectObject(hdc, br);
+  HGDIOBJ op = SelectObject(hdc, pen);
+  Ellipse(hdc, dx, dy, dx + dot_d, dy + dot_d);
+  SelectObject(hdc, op);
+  SelectObject(hdc, obr);
+  DeleteObject(pen);
+  DeleteObject(br);
+  if (wbuf[0] != L'\0' && rc.right > dx + dot_d + 6) {
+    const int obk = SetBkMode(hdc, TRANSPARENT);
+    HFONT of = t.font_ui ? reinterpret_cast<HFONT>(SelectObject(hdc, t.font_ui)) : nullptr;
+    COLORREF otx = SetTextColor(hdc, t.text);
+    RECT lrc = {dx + dot_d + 6, rc.top, rc.right, rc.bottom};
+    DrawTextW(hdc, wbuf, -1, &lrc, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+    SetBkMode(hdc, obk);
+    SetTextColor(hdc, otx);
+    if (of) SelectObject(hdc, of);
+  }
+#endif
+}
+
 inline std::wstring get_window_text_wide(HWND ctrl) {
   if (!ctrl) return L"";
   int len = GetWindowTextLengthW(ctrl);

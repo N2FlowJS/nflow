@@ -1837,6 +1837,63 @@ inline const char *config_toggle_status_tone(bool exact_on, bool semantic_on) {
   return (!exact_on && !semantic_on) ? "warn" : "ok";
 }
 
+struct HealthStatusIndicators {
+  std::string gateway_label = "CHECKING...";
+  const char *gateway_tone = "neutral";
+  std::string nbase_label = "nbase: ...";
+  const char *nbase_tone = "neutral";
+  bool nbase_reachable = false;
+  bool semantic_cache = false;
+  int64_t open_circuits = 0;
+};
+
+inline HealthStatusIndicators summarize_health_indicators(
+    bool checked,
+    bool online,
+    const std::string &health_full_json) {
+  HealthStatusIndicators out;
+  if (!checked) return out;
+  if (!online) {
+    out.gateway_label = "OFFLINE";
+    out.gateway_tone = "err";
+    out.nbase_label = "nbase: OFFLINE";
+    out.nbase_tone = "neutral";
+    return out;
+  }
+
+  bool nb_ok = false;
+  bool sem_on = false;
+  int64_t open_cb = 0;
+  if (!health_full_json.empty()) {
+    (void)nflow_json_get_bool(health_full_json.c_str(), "nbase_reachable", &nb_ok);
+    (void)nflow_json_get_bool(health_full_json.c_str(), "semantic_cache", &sem_on);
+    (void)nflow_json_get_i64(health_full_json.c_str(), "open_circuits", &open_cb);
+  }
+  out.nbase_reachable = nb_ok;
+  out.semantic_cache = sem_on;
+  out.open_circuits = open_cb > 0 ? open_cb : 0;
+
+  if (out.open_circuits > 0) {
+    out.gateway_label = "DEGRADED (" + std::to_string(static_cast<long long>(out.open_circuits)) + " open)";
+    out.gateway_tone = "warn";
+  } else {
+    out.gateway_label = "GATEWAY RUNNING";
+    out.gateway_tone = "ok";
+  }
+
+  if (nb_ok) {
+    out.nbase_label = "nbase: ONLINE";
+    out.nbase_tone = "ok";
+  } else if (sem_on) {
+    out.nbase_label = "nbase: UNREACHABLE";
+    out.nbase_tone = "warn";
+  } else {
+    out.nbase_label = "nbase: STANDBY";
+    out.nbase_tone = "neutral";
+  }
+  return out;
+}
+
 }  // namespace nflow_studio_cli
 
 #endif
