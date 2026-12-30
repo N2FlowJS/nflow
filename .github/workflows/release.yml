@@ -87,7 +87,9 @@ jobs:
           node-version: "20"
       - name: Validate and package .vsix
         run: |
+          PKG_VER=$(grep '^VERSION=' project.conf | cut -d= -f2 | tr -d '\r')
           cd editors/vscode
+          npm version "$PKG_VER" --no-git-tag-version --allow-same-version
           node --check extension.js
           npx --yes @vscode/vsce package --no-dependencies
           ls -lh *.vsix

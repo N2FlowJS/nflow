@@ -206,6 +206,10 @@ if(NFLOW_BUILD_TESTS)
       )
     endif()
   endif()
+  find_program(NFLOW_NODE_EXE node)
+  if(NFLOW_NODE_EXE)
+    add_test(NAME nflow_vscode_ext COMMAND ${NFLOW_NODE_EXE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_vscode_extension.js)
+  endif()
 endif()
 
 install(TARGETS nflowd nflow-cli nflow-mcp nflow_static
