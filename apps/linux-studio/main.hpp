@@ -1426,6 +1426,22 @@ inline int run_studio(int argc, char **argv) {
       nflow_studio_cli::build_mcp_config_snippet(s.url).c_str(),
       mcp_btn,
       &s.cfg_mcp_tv);
+  GtkWidget *mcp_acc = ui::make_accordion(
+      nflow_studio_cli::format_mcp_accordion_copy(true).gtk_title,
+      mcp_block,
+      true);
+  g_signal_connect(
+      mcp_acc,
+      "notify::expanded",
+      G_CALLBACK(+[](GObject *obj, GParamSpec *, gpointer data) {
+        auto *st = static_cast<State *>(data);
+        if (!st || !obj) return;
+        const bool exp = gtk_expander_get_expanded(GTK_EXPANDER(obj)) != FALSE;
+        st->set_status(exp ? "Expanded .mcp.json client configuration."
+                           : "Collapsed .mcp.json client configuration.",
+                       "neutral");
+      }),
+      &s);
   gtk_box_pack_start(GTK_BOX(cf_btns), ap_btn, TRUE, TRUE, 0);
   gtk_box_pack_start(GTK_BOX(t_cf), gtk_label_new("nflowd Gateway URL:"), FALSE, FALSE, 0);
   gtk_box_pack_start(GTK_BOX(t_cf), s.cfg_url, FALSE, FALSE, 0);
@@ -1437,7 +1453,7 @@ inline int run_studio(int argc, char **argv) {
   gtk_box_pack_start(GTK_BOX(t_cf),
                      ui::make_divider(nflow_studio_cli::studio_section_copy().mcp_divider),
                      FALSE, FALSE, 2);
-  gtk_box_pack_start(GTK_BOX(t_cf), mcp_block, FALSE, FALSE, 2);
+  gtk_box_pack_start(GTK_BOX(t_cf), mcp_acc, FALSE, FALSE, 2);
   gtk_notebook_append_page(GTK_NOTEBOOK(s.notebook), t_cf,
                            gtk_label_new(nflow_studio_cli::studio_tab_meta(4).gtk_label));
 

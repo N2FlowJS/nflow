@@ -196,6 +196,7 @@ struct State {
   HWND chk_semantic = nullptr;
   bool cfg_exact_on = true;
   bool cfg_semantic_on = false;
+  bool cfg_mcp_expanded = true;
   HWND lbl_thresh = nullptr;
   HWND edit_thresh = nullptr;
   HWND lbl_rps = nullptr;
@@ -943,6 +944,14 @@ inline void paint_kpi_card(HDC hdc, int x, int y, int w, int h, const char *labe
   SelectObject(hdc, old_font);
 }
 
+inline RECT win_mcp_accordion_rect(const RECT &cli) {
+  const int w = (cli.right > cli.left) ? (cli.right - cli.left) : 960;
+  const int cw = w - 44;
+  const int mcp_w = (cw - 28 > 100) ? (cw - 28) : 100;
+  const int hdr_top = (cli.bottom - 40) - 186;
+  return RECT{36, hdr_top, 36 + mcp_w, hdr_top + 30};
+}
+
 inline void compute_trace_chip_rects(int cw, RECT out_rc[4]) {
   const int chip_w = (cw >= 520) ? 106 : ((cw > 180) ? ((cw - 140) / 4) : 44);
   const int gap = 8;
@@ -1119,16 +1128,21 @@ inline void paint_main(HWND hwnd) {
     const int cfg_card_h = (cli.bottom - 40) - 178;
     ui::draw_card(hdc, 22, 178, cw, cfg_card_h, s.theme);
     if (cfg_card_h >= 290) {
-      const int mcp_top = (cli.bottom - 40) - 152;
-      const int mcp_w = cw - 28 > 100 ? cw - 28 : 100;
-      if (cfg_card_h >= 312) {
+      const RECT acc_rc = win_mcp_accordion_rect(cli);
+      const int mcp_w = acc_rc.right - acc_rc.left;
+      if (cfg_card_h >= 340) {
         const auto sec = nflow_studio_cli::studio_section_copy();
-        RECT div_rc = {36, mcp_top - 22, 36 + mcp_w, mcp_top - 4};
+        RECT div_rc = {36, acc_rc.top - 22, 36 + mcp_w, acc_rc.top - 4};
         ui::draw_divider(hdc, div_rc, sec.mcp_divider, s.theme);
       }
-      RECT mcp_rc = {36, mcp_top, 36 + mcp_w, (cli.bottom - 40) - 14};
-      const std::string mcp = s.mcp_snippet();
-      ui::draw_code_block(hdc, mcp_rc, "VS CODE / COPILOT .MCP.JSON", mcp.c_str(), s.theme);
+      const auto ac = nflow_studio_cli::format_mcp_accordion_copy(s.cfg_mcp_expanded);
+      ui::draw_accordion_header(hdc, acc_rc, ac.title, s.cfg_mcp_expanded, s.theme, ac.summary);
+      if (s.cfg_mcp_expanded) {
+        const int mcp_top = acc_rc.bottom + 6;
+        RECT mcp_rc = {36, mcp_top, 36 + mcp_w, (cli.bottom - 40) - 14};
+        const std::string mcp = s.mcp_snippet();
+        ui::draw_code_block(hdc, mcp_rc, nullptr, mcp.c_str(), s.theme);
+      }
     }
   }
 
@@ -2259,6 +2273,22 @@ inline LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
               SendMessageW(g_state->combo_trace_filter, CB_SETCURSEL, ci, 0);
             }
             apply_trace_filter_change(hwnd);
+            return 0;
+          }
+        }
+      } else if (g_state && g_state->active_tab == 4) {
+        RECT cli;
+        GetClientRect(hwnd, &cli);
+        const int cfg_card_h = (cli.bottom - 40) - 178;
+        if (cfg_card_h >= 290) {
+          RECT acc_rc = win_mcp_accordion_rect(cli);
+          POINT pt = {static_cast<short>(LOWORD(lp)), static_cast<short>(HIWORD(lp))};
+          if (PtInRect(&acc_rc, pt)) {
+            g_state->cfg_mcp_expanded = !g_state->cfg_mcp_expanded;
+            g_state->status_msg = g_state->cfg_mcp_expanded
+                                      ? "Expanded .mcp.json client configuration."
+                                      : "Collapsed .mcp.json client configuration.";
+            InvalidateRect(hwnd, nullptr, TRUE);
             return 0;
           }
         }

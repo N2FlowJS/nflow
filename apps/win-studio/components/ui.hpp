@@ -1170,6 +1170,52 @@ inline void draw_status_dot(
 #endif
 }
 
+inline void draw_accordion_header(
+    HDC hdc,
+    const RECT &rc,
+    const char *title,
+    bool expanded,
+    const Theme &t,
+    const char *summary = nullptr) {
+  if (rc.right <= rc.left || rc.bottom <= rc.top) return;
+  wchar_t wtitle[160] = {0};
+  wchar_t wsum[128] = {0};
+  if (title) {
+    MultiByteToWideChar(CP_UTF8, 0, title, -1, wtitle, static_cast<int>(sizeof(wtitle) / sizeof(wtitle[0])));
+  }
+  if (summary) {
+    MultiByteToWideChar(CP_UTF8, 0, summary, -1, wsum, static_cast<int>(sizeof(wsum) / sizeof(wsum[0])));
+  }
+#ifdef NFLOW_HAS_NUI
+  nui::win32::Win32Theme nt;
+  nt.palette = t.nui_palette();
+  nt.dark = t.dark;
+  nt.font_ui = t.font_ui;
+  nt.font_bold = t.font_bold;
+  nui::win32::draw_accordion_header(
+      hdc, rc, wtitle, expanded, nt, (wsum[0] != L'\0') ? wsum : nullptr);
+#else
+  HBRUSH br = CreateSolidBrush(t.bg);
+  HPEN pen = CreatePen(PS_SOLID, 1, t.border);
+  HGDIOBJ obr = SelectObject(hdc, br);
+  HGDIOBJ op = SelectObject(hdc, pen);
+  RoundRect(hdc, rc.left, rc.top, rc.right, rc.bottom, 6, 6);
+  SelectObject(hdc, op);
+  SelectObject(hdc, obr);
+  DeleteObject(pen);
+  DeleteObject(br);
+  const int obk = SetBkMode(hdc, TRANSPARENT);
+  HFONT of = t.font_bold ? reinterpret_cast<HFONT>(SelectObject(hdc, t.font_bold)) : nullptr;
+  COLORREF otx = SetTextColor(hdc, t.text);
+  std::wstring txt = std::wstring(expanded ? L"\x25BC  " : L"\x25B6  ") + wtitle;
+  RECT trc = {rc.left + 10, rc.top, rc.right - 10, rc.bottom};
+  DrawTextW(hdc, txt.c_str(), -1, &trc, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+  SetBkMode(hdc, obk);
+  SetTextColor(hdc, otx);
+  if (of) SelectObject(hdc, of);
+#endif
+}
+
 inline std::wstring get_window_text_wide(HWND ctrl) {
   if (!ctrl) return L"";
   int len = GetWindowTextLengthW(ctrl);

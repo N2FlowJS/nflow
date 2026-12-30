@@ -755,6 +755,17 @@ static void test_health_status_indicators() {
   CHECK(std::strcmp(standby_st.nbase_tone, "neutral") == 0);
 }
 
+static void test_mcp_accordion_copy() {
+  const auto open_ac = nflow_studio_cli::format_mcp_accordion_copy(true);
+  CHECK(std::strcmp(open_ac.title, "VS Code / Copilot .mcp.json") == 0);
+  CHECK(std::strcmp(open_ac.gtk_title, "VS Code / Copilot .mcp.json  (25 MCP tools)") == 0);
+  CHECK(std::strcmp(open_ac.summary, "25 tools  |  Open") == 0);
+
+  const auto closed_ac = nflow_studio_cli::format_mcp_accordion_copy(false);
+  CHECK(std::strcmp(closed_ac.title, open_ac.title) == 0);
+  CHECK(std::strcmp(closed_ac.summary, "25 tools  |  Closed") == 0);
+}
+
 int main() {
   test_parse_studio_args();
   test_build_config_patch_json();
@@ -773,6 +784,7 @@ int main() {
   test_count_trace_filter_matches();
   test_config_toggle_status_helpers();
   test_health_status_indicators();
+  test_mcp_accordion_copy();
   if (g_failures > 0) {
     std::fprintf(stderr, "test_studio_cli: %d failure(s)\n", g_failures);
     return 1;

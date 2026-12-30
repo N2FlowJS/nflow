@@ -858,6 +858,22 @@ inline void set_status_dot(GtkWidget *slot, const char *label, const char *tone 
   gtk_widget_show_all(slot);
 }
 
+inline GtkWidget *make_accordion(
+    const char *title,
+    GtkWidget *child = nullptr,
+    bool expanded = false) {
+#ifdef NFLOW_HAS_NUI
+  return nui::gtk3::make_accordion(title, child, expanded);
+#else
+  GtkWidget *exp = gtk_expander_new(title ? title : "");
+  gtk_expander_set_expanded(GTK_EXPANDER(exp), expanded ? TRUE : FALSE);
+  if (child) {
+    gtk_container_add(GTK_CONTAINER(exp), child);
+  }
+  return exp;
+#endif
+}
+
 }  // namespace linux_studio::ui
 
 #endif  // !_WIN32

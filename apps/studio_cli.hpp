@@ -1894,6 +1894,19 @@ inline HealthStatusIndicators summarize_health_indicators(
   return out;
 }
 
+struct McpAccordionCopy {
+  const char *title = "VS Code / Copilot .mcp.json";
+  const char *gtk_title = "VS Code / Copilot .mcp.json  (25 MCP tools)";
+  const char *summary = "25 tools  |  Open";
+};
+
+inline McpAccordionCopy format_mcp_accordion_copy(bool expanded) {
+  return {
+      "VS Code / Copilot .mcp.json",
+      "VS Code / Copilot .mcp.json  (25 MCP tools)",
+      expanded ? "25 tools  |  Open" : "25 tools  |  Closed"};
+}
+
 }  // namespace nflow_studio_cli
 
 #endif
