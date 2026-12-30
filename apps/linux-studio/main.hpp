@@ -4,6 +4,7 @@
 #ifndef _WIN32
 
 #include <gtk/gtk.h>
+#include <gdk/gdkkeysyms.h>
 #include <csignal>
 #include <atomic>
 #include <chrono>
@@ -1170,6 +1171,38 @@ inline int run_studio(int argc, char **argv) {
     }
   }
   g_signal_connect(s.window, "destroy", G_CALLBACK(gtk_main_quit), nullptr);
+  g_signal_connect(
+      s.window,
+      "key-press-event",
+      G_CALLBACK(+[](GtkWidget *, GdkEventKey *ev, gpointer data) -> gboolean {
+        auto *st = static_cast<State *>(data);
+        if (!st || !ev) return FALSE;
+        const bool ctrl = (ev->state & GDK_CONTROL_MASK) != 0;
+        const bool is_f5 = (ev->keyval == GDK_KEY_F5);
+        if (!ctrl && !is_f5) return FALSE;
+        const unsigned int code = static_cast<unsigned int>(gdk_keyval_to_unicode(ev->keyval));
+        const auto act = nflow_studio_cli::resolve_studio_shortcut(ctrl, code, is_f5);
+        if (act == nflow_studio_cli::StudioShortcutAction::NONE) return FALSE;
+        const int tab = nflow_studio_cli::shortcut_target_tab(act);
+        if (tab >= 0) {
+          if (st->notebook) gtk_notebook_set_current_page(GTK_NOTEBOOK(st->notebook), tab);
+          if (act == nflow_studio_cli::StudioShortcutAction::FOCUS_TRACE_SEARCH && st->trace_query) {
+            gtk_widget_grab_focus(st->trace_query);
+            gtk_editable_select_region(GTK_EDITABLE(st->trace_query), 0, -1);
+          }
+          return TRUE;
+        }
+        if (act == nflow_studio_cli::StudioShortcutAction::REFRESH) {
+          refresh_all(*st);
+          return TRUE;
+        }
+        if (act == nflow_studio_cli::StudioShortcutAction::TOGGLE_THEME) {
+          on_toggle_theme(nullptr, st);
+          return TRUE;
+        }
+        return FALSE;
+      }),
+      &s);
 
   s.root_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
   gtk_container_add(GTK_CONTAINER(s.window), s.root_box);
@@ -1220,10 +1253,27 @@ inline int run_studio(int argc, char **argv) {
   gtk_box_pack_end(GTK_BOX(hdr), upd_btn, FALSE, FALSE, 0);
   gtk_box_pack_start(GTK_BOX(s.root_box), hdr, FALSE, FALSE, 0);
 
+  GtkWidget *bc_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 12);
+  gtk_container_set_border_width(GTK_CONTAINER(bc_row), 6);
   s.breadcrumb_slot = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
-  gtk_container_set_border_width(GTK_CONTAINER(s.breadcrumb_slot), 6);
   update_studio_breadcrumbs(s, 0);
-  gtk_box_pack_start(GTK_BOX(s.root_box), s.breadcrumb_slot, FALSE, FALSE, 0);
+  gtk_box_pack_start(GTK_BOX(bc_row), s.breadcrumb_slot, FALSE, FALSE, 0);
+
+  GtkWidget *kbd_bar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 10);
+  const auto *kbd_hints = nflow_studio_cli::studio_shortcut_hints();
+  const size_t n_kbd = nflow_studio_cli::studio_shortcut_hint_count();
+  for (size_t i = 0U; i < n_kbd; ++i) {
+    GtkWidget *item = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
+    gtk_box_pack_start(GTK_BOX(item),
+                       ui::make_kbd_group(kbd_hints[i].keys, kbd_hints[i].key_count, "+"),
+                       FALSE, FALSE, 0);
+    GtkWidget *hlbl = gtk_label_new(kbd_hints[i].label);
+    ui::add_class(hlbl, "nb-muted");
+    gtk_box_pack_start(GTK_BOX(item), hlbl, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(kbd_bar), item, FALSE, FALSE, 0);
+  }
+  gtk_box_pack_end(GTK_BOX(bc_row), kbd_bar, FALSE, FALSE, 0);
+  gtk_box_pack_start(GTK_BOX(s.root_box), bc_row, FALSE, FALSE, 0);
 
   s.notebook = gtk_notebook_new();
   g_signal_connect(

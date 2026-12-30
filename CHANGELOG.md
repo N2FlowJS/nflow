@@ -32,6 +32,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Expanded `test_eval_batch_and_compare_json()` in `tests/test_nflow.c` covering top-level arrays, false `[` strings, empty arrays, unterminated objects, blank eval inputs, and blank compare inputs.
 
 ### Added
+- **Shared `nui` Keyboard Shortcut (`Kbd`) Hints & Accelerators in `nflow-studio` (`apps/studio_cli.hpp`, `apps/linux-studio/`, `apps/win-studio/`, `tests/test_studio_cli.cpp`)**:
+  - Added `StudioShortcutAction`, `StudioShortcutHint`, `studio_shortcut_hints()`, `resolve_studio_shortcut()`, and `shortcut_target_tab()` in `apps/studio_cli.hpp` (verified in `nflow_studio_cli_suite`) supporting `Ctrl+1..5` (switch tabs), `Ctrl+R` / `F5` (refresh gateway telemetry), `Ctrl+F` (jump to and focus Trace Search), and `Ctrl+D` (toggle Light/Dark theme).
+  - Added `linux_studio::ui::make_kbd_group()` (`nui::gtk3::make_kbd_group()` with GTK label fallback) rendered on the breadcrumb header bar alongside window `"key-press-event"` handling in `apps/linux-studio/main.hpp`.
+  - Added `win_studio::ui::draw_kbd()` (`nui::win32::draw_kbd()` with pure-GDI `RoundRect` fallback) and non-overlapping right-aligned shortcut hints beside tab subtitles plus global `WM_KEYDOWN` shortcut dispatch and shared `apply_theme_toggle()` in `apps/win-studio/main.hpp`.
+
 - **Shared `nui` Activity Spinners in `nflow-studio` (`apps/studio_cli.hpp`, `apps/linux-studio/`, `apps/win-studio/`, `tests/test_studio_cli.cpp`)**:
   - Added `StudioSpinnerState` and `format_activity_spinner()` in `apps/studio_cli.hpp` (covered by `test_format_activity_spinner()` in `nflow_studio_cli_suite`) unifying initial-connect and GitHub Release update status copy across Linux and Win32 Studios.
   - Added `linux_studio::ui::make_spinner()` / `ui::set_spinner()` (`nui::gtk3::make_spinner()` with `GtkSpinner`/`GtkLabel` fallback), replacing manual splash `gtk_spinner_new()` construction and rendering live busy spinners inside the Overview Updates card.

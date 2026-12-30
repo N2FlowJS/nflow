@@ -1052,6 +1052,33 @@ inline void paint_main(HWND hwnd) {
     RECT bc_rc = {nb_dot.left - 210, 128, nb_dot.left - 12, 152};
     ui::draw_breadcrumbs(hdc, bc_rc, bc.root, bc.section, s.theme);
   }
+  {
+    SelectObject(hdc, s.theme.font_ui);
+    RECT sub_meas = {0, 0, 0, 0};
+    DrawTextA(hdc, tab_meta.subtitle, -1, &sub_meas, DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX);
+    const int kbd_min_left = 22 + (sub_meas.right - sub_meas.left) + 18;
+    int right_x = cli.right - 22;
+    const auto *hints = nflow_studio_cli::studio_shortcut_hints();
+    const size_t nhints = nflow_studio_cli::studio_shortcut_hint_count();
+    for (size_t idx = nhints; idx > 0U; --idx) {
+      const auto &h = hints[idx - 1U];
+      SelectObject(hdc, s.theme.font_ui);
+      RECT lmeas = {0, 0, 0, 0};
+      DrawTextA(hdc, h.label, -1, &lmeas, DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX);
+      const int lbl_w = lmeas.right - lmeas.left;
+      const int kbd_w = ui::measure_kbd_group_width(hdc, h.keys, h.key_count, s.theme, "+");
+      const int total_w = kbd_w + 5 + lbl_w;
+      if (right_x - total_w < kbd_min_left) break;
+      RECT krc = {right_x - total_w, 150, right_x - total_w + kbd_w, 172};
+      ui::draw_kbd(hdc, krc, h.keys, h.key_count, s.theme, "+");
+      SelectObject(hdc, s.theme.font_ui);
+      SetBkMode(hdc, TRANSPARENT);
+      SetTextColor(hdc, s.theme.muted);
+      RECT lrc = {right_x - lbl_w, 150, right_x, 172};
+      DrawTextA(hdc, h.label, -1, &lrc, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+      right_x -= (total_w + 12);
+    }
+  }
 
   const int cw = cli.right - 44;
   if (s.active_tab == 0) {
@@ -1215,6 +1242,29 @@ inline void switch_tab(int tab) {
     if (g_state->tab_btns[i]) InvalidateRect(g_state->tab_btns[i], nullptr, TRUE);
   }
   InvalidateRect(g_state->hwnd, nullptr, TRUE);
+}
+
+inline void apply_theme_toggle(HWND hwnd) {
+  if (!g_state) return;
+  g_state->dark = !g_state->dark;
+  g_state->theme.set_dark(g_state->dark);
+  HKEY hk = nullptr;
+  if (RegCreateKeyExA(HKEY_CURRENT_USER, "Software\\nflow", 0, nullptr, 0,
+                      KEY_WRITE, nullptr, &hk, nullptr) == ERROR_SUCCESS) {
+    DWORD val = g_state->dark ? 1U : 0U;
+    RegSetValueExA(hk, "DarkMode", 0, REG_DWORD, reinterpret_cast<const BYTE *>(&val), sizeof(val));
+    RegCloseKey(hk);
+  }
+  SetWindowTextA(g_state->btn_theme, g_state->dark ? "Light" : "Dark");
+  ui::apply_dark_scrollbar(g_state->edit_out, g_state->dark);
+  ui::apply_dark_scrollbar(g_state->list_items, g_state->dark);
+  InvalidateRect(hwnd, nullptr, TRUE);
+  if (g_state->list_items) InvalidateRect(g_state->list_items, nullptr, TRUE);
+  if (g_state->edit_out) InvalidateRect(g_state->edit_out, nullptr, TRUE);
+  if (g_state->edit_url) InvalidateRect(g_state->edit_url, nullptr, TRUE);
+  for (int i = 0; i < 5; i++) {
+    if (g_state->tab_btns[i]) InvalidateRect(g_state->tab_btns[i], nullptr, TRUE);
+  }
 }
 
 inline bool load_dark_pref() {
@@ -2265,19 +2315,7 @@ inline LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
           PostMessageW(target, WM_APP_UPD_CHECK_DONE, iok ? 1 : 0, reinterpret_cast<LPARAM>(final_msg));
         }).detach();
       } else if (id == ID_BTN_THEME) {
-        g_state->dark = !g_state->dark;
-        g_state->theme.set_dark(g_state->dark);
-        save_dark_pref(g_state->dark);
-        SetWindowTextA(g_state->btn_theme, g_state->dark ? "Light" : "Dark");
-        ui::apply_dark_scrollbar(g_state->edit_out, g_state->dark);
-        ui::apply_dark_scrollbar(g_state->list_items, g_state->dark);
-        InvalidateRect(hwnd, nullptr, TRUE);
-        if (g_state->list_items) InvalidateRect(g_state->list_items, nullptr, TRUE);
-        if (g_state->edit_out) InvalidateRect(g_state->edit_out, nullptr, TRUE);
-        if (g_state->edit_url) InvalidateRect(g_state->edit_url, nullptr, TRUE);
-        for (int i = 0; i < 5; i++) {
-          if (g_state->tab_btns[i]) InvalidateRect(g_state->tab_btns[i], nullptr, TRUE);
-        }
+        apply_theme_toggle(hwnd);
       }
       return 0;
     }
@@ -2499,16 +2537,40 @@ inline int run_studio(HINSTANCE hinst, const nflow_studio_cli::StudioCliOptions 
   }
   MSG msg;
   while (GetMessageW(&msg, nullptr, 0, 0)) {
-    if (msg.message == WM_KEYDOWN && (GetKeyState(VK_CONTROL) & 0x8000) != 0) {
-      HWND focus = GetFocus();
-      if (focus) {
-        char cls[32] = {0};
-        GetClassNameA(focus, cls, static_cast<int>(sizeof(cls)));
-        if (std::strcmp(cls, "Edit") == 0) {
-          if (msg.wParam == 'V') { SendMessageW(focus, WM_PASTE, 0, 0); continue; }
-          if (msg.wParam == 'C') { SendMessageW(focus, WM_COPY, 0, 0); continue; }
-          if (msg.wParam == 'X') { SendMessageW(focus, WM_CUT, 0, 0); continue; }
-          if (msg.wParam == 'A') { SendMessageW(focus, EM_SETSEL, 0, -1); continue; }
+    if (msg.message == WM_KEYDOWN) {
+      const bool ctrl = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
+      const bool is_f5 = (msg.wParam == VK_F5);
+      if (ctrl) {
+        HWND focus = GetFocus();
+        if (focus) {
+          char cls[32] = {0};
+          GetClassNameA(focus, cls, static_cast<int>(sizeof(cls)));
+          if (std::strcmp(cls, "Edit") == 0) {
+            if (msg.wParam == 'V') { SendMessageW(focus, WM_PASTE, 0, 0); continue; }
+            if (msg.wParam == 'C') { SendMessageW(focus, WM_COPY, 0, 0); continue; }
+            if (msg.wParam == 'X') { SendMessageW(focus, WM_CUT, 0, 0); continue; }
+            if (msg.wParam == 'A') { SendMessageW(focus, EM_SETSEL, 0, -1); continue; }
+          }
+        }
+      }
+      if (ctrl || is_f5) {
+        const unsigned int key_code =
+            (msg.wParam >= '0' && msg.wParam <= 'Z') ? static_cast<unsigned int>(msg.wParam) : 0U;
+        const auto act = nflow_studio_cli::resolve_studio_shortcut(ctrl, key_code, is_f5);
+        if (act != nflow_studio_cli::StudioShortcutAction::NONE) {
+          const int tab = nflow_studio_cli::shortcut_target_tab(act);
+          if (tab >= 0) {
+            switch_tab(tab);
+            if (act == nflow_studio_cli::StudioShortcutAction::FOCUS_TRACE_SEARCH && s.edit_trace_query) {
+              SetFocus(s.edit_trace_query);
+              SendMessageW(s.edit_trace_query, EM_SETSEL, 0, -1);
+            }
+          } else if (act == nflow_studio_cli::StudioShortcutAction::REFRESH) {
+            s.refresh();
+          } else if (act == nflow_studio_cli::StudioShortcutAction::TOGGLE_THEME) {
+            apply_theme_toggle(s.hwnd);
+          }
+          continue;
         }
       }
     }

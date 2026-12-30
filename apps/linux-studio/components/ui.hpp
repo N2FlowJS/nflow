@@ -999,6 +999,31 @@ inline void set_spinner(
   gtk_widget_show_all(slot);
 }
 
+inline GtkWidget *make_kbd_group(
+    const char *const *keys,
+    size_t count,
+    const char *sep = "+") {
+#ifdef NFLOW_HAS_NUI
+  return nui::gtk3::make_kbd_group(keys, count, sep);
+#else
+  GtkWidget *box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
+  if (!keys || count == 0U) return box;
+  const char *separator = (sep && sep[0] != '\0') ? sep : "+";
+  for (size_t i = 0U; i < count; ++i) {
+    if (i > 0U) {
+      GtkWidget *s = gtk_label_new(separator);
+      add_class(s, "nb-muted");
+      gtk_box_pack_start(GTK_BOX(box), s, FALSE, FALSE, 0);
+    }
+    const std::string txt = std::string("[") + (keys[i] ? keys[i] : "") + "]";
+    GtkWidget *k = gtk_label_new(txt.c_str());
+    add_class(k, "nb-sub");
+    gtk_box_pack_start(GTK_BOX(box), k, FALSE, FALSE, 0);
+  }
+  return box;
+#endif
+}
+
 }  // namespace linux_studio::ui
 
 #endif  // !_WIN32
