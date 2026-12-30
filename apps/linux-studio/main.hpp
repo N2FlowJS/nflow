@@ -38,6 +38,12 @@ inline void update_studio_breadcrumbs(State &s, int tab_idx) {
   gtk_widget_show_all(s.breadcrumb_slot);
 }
 
+inline void update_overview_stepper(State &s) {
+  if (!s.ov_upd_stepper_slot) return;
+  const auto st = nflow_studio_cli::format_update_stepper(s.upd_status, s.upd_busy);
+  ui::set_stepper(s.ov_upd_stepper_slot, st.labels, st.states, 3U);
+}
+
 inline void refresh_overview(State &s) {
   int code = 0;
   std::string stats = s.http_call("GET", "/api/stats", "", &code);
@@ -455,7 +461,10 @@ inline void on_check_update(GtkButton *btn, gpointer data) {
   if (busy.exchange(true)) return;
   State *s = static_cast<State *>(data);
   if (btn) gtk_widget_set_sensitive(GTK_WIDGET(btn), FALSE);
-  s->set_status("Checking GitHub Releases...");
+  s->upd_busy = true;
+  s->upd_status = "Checking GitHub Releases...";
+  update_overview_stepper(*s);
+  s->set_status(s->upd_status);
 
   struct CheckRes {
     State *s;
@@ -482,9 +491,12 @@ inline void on_check_update(GtkButton *btn, gpointer data) {
     g_idle_add([](gpointer ptr) -> gboolean {
       auto *r = static_cast<CheckRes *>(ptr);
       busy.store(false);
+      r->s->upd_busy = false;
       if (r->btn) gtk_widget_set_sensitive(GTK_WIDGET(r->btn), TRUE);
       if (r->code != 200 || r->body.empty()) {
-        r->s->set_status("Update check failed (cannot reach GitHub Releases).");
+        r->s->upd_status = "Update check failed (cannot reach GitHub Releases).";
+        update_overview_stepper(*r->s);
+        r->s->set_status(r->s->upd_status);
         GtkWidget *dlg = gtk_message_dialog_new(
             GTK_WINDOW(r->s->window), GTK_DIALOG_MODAL, GTK_MESSAGE_WARNING, GTK_BUTTONS_OK,
             "Could not check GitHub Releases.\nMake sure nflowd is running and online.");
@@ -499,7 +511,10 @@ inline void on_check_update(GtkButton *btn, gpointer data) {
             ? ("Update available: v" NFLOW_VERSION_STR " -> v" + std::string(latest) +
                "\n\nOpen GitHub Releases to download the new package?")
             : ("You are up to date (v" NFLOW_VERSION_STR ", latest: v" + std::string(latest) + ").");
-        r->s->set_status(avail ? ("Update available: v" + std::string(latest)) : ("Up to date (v" NFLOW_VERSION_STR ")"));
+        r->s->upd_status = avail ? ("Update available: v" + std::string(latest))
+                                 : ("Up to date (v" NFLOW_VERSION_STR ")");
+        update_overview_stepper(*r->s);
+        r->s->set_status(r->s->upd_status);
         GtkWidget *dlg = gtk_message_dialog_new(
             GTK_WINDOW(r->s->window), GTK_DIALOG_MODAL, GTK_MESSAGE_INFO,
             avail ? GTK_BUTTONS_YES_NO : GTK_BUTTONS_OK, "%s", msg.c_str());
@@ -1256,6 +1271,14 @@ inline int run_studio(int argc, char **argv) {
   s.ov_skeleton_slot = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
   gtk_box_pack_start(GTK_BOX(s.ov_skeleton_slot), ui::make_skeleton_card(2U, 10), FALSE, FALSE, 0);
   gtk_box_pack_start(GTK_BOX(t_ov), s.ov_skeleton_slot, FALSE, FALSE, 0);
+
+  GtkWidget *ov_upd_btn = ui::make_button("Check Update", false);
+  g_signal_connect(ov_upd_btn, "clicked", G_CALLBACK(on_check_update), &s);
+  GtkWidget *ov_upd_card = ui::make_card("GITHUB RELEASE UPDATES (SHA-256 VERIFIED)", ov_upd_btn);
+  s.ov_upd_stepper_slot = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
+  update_overview_stepper(s);
+  gtk_box_pack_start(GTK_BOX(ov_upd_card), s.ov_upd_stepper_slot, FALSE, FALSE, 0);
+  gtk_box_pack_start(GTK_BOX(t_ov), ov_upd_card, FALSE, FALSE, 0);
 
   GtkWidget *ov_sw = make_readonly_text_view(200);
   s.ov_detail = gtk_bin_get_child(GTK_BIN(ov_sw));

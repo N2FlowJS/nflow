@@ -22,6 +22,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Expanded `test_eval_batch_and_compare_json()` in `tests/test_nflow.c` covering top-level arrays, false `[` strings, empty arrays, unterminated objects, blank eval inputs, and blank compare inputs.
 
 ### Added
+- **Shared `nui` Update Stepper in `nflow-studio` (`apps/studio_cli.hpp`, `apps/linux-studio/`, `apps/win-studio/`, `tests/test_studio_cli.cpp`)**:
+  - Added `StudioUpdateStepper` and `format_update_stepper()` in `apps/studio_cli.hpp` (tested in `nflow_studio_cli_suite`) mapping update check/verify/install states to the 3-step `Check -> Verify SHA-256 -> Install` workflow.
+  - Added `ui::make_stepper()` / `ui::set_stepper()` in `apps/linux-studio/components/ui.hpp` (`nui::gtk3::make_stepper` with `GtkLabel` fallback) rendered inside the Overview Updates card and refreshed live on update state changes.
+  - Added `ui::draw_stepper()` in `apps/win-studio/components/ui.hpp` (`nui::win32::draw_stepper` with GDI fallback) rendered in the Overview Updates card header row without overlapping existing controls.
+
 - **Shared `nui` Breadcrumbs & Overview Loading Skeletons in `nflow-studio` (`apps/studio_cli.hpp`, `apps/linux-studio/`, `apps/win-studio/`, `tests/test_studio_cli.cpp`)**:
   - Added `StudioBreadcrumbCopy` and `format_studio_breadcrumbs()` in `apps/studio_cli.hpp` (tested in `nflow_studio_cli_suite`).
   - Added `ui::make_breadcrumbs()` / `ui::make_skeleton_line()` / `ui::make_skeleton_card()` in `apps/linux-studio/components/ui.hpp` and `ui::draw_breadcrumbs()` / `ui::draw_skeleton_lines()` in `apps/win-studio/components/ui.hpp` (with non-`nui` fallbacks), wired live tab breadcrumbs and initial/update Overview loading skeleton placeholders across both GTK3 and Win32 Studios.

@@ -50,9 +50,12 @@ struct State {
   GtkWidget *ov_kv_val[4] = {nullptr, nullptr, nullptr, nullptr};
   GtkWidget *ov_alert_slot = nullptr;
   GtkWidget *ov_skeleton_slot = nullptr;
+  GtkWidget *ov_upd_stepper_slot = nullptr;
   GtkWidget *ov_detail = nullptr;
   GtkWidget *breadcrumb_slot = nullptr;
   bool overview_loaded = false;
+  bool upd_busy = false;
+  std::string upd_status = "Not checked yet.";
 
   /* Providers widgets */
   GtkWidget *prov_cards = nullptr;

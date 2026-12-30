@@ -1072,9 +1072,14 @@ inline void paint_main(HWND hwnd) {
     ui::draw_card(hdc, 22, 342, cw, 84, s.theme);
     SelectObject(hdc, s.theme.font_bold);
     SetTextColor(hdc, s.theme.muted);
-    RECT ruh = {38, 355, 22 + cw - 256, 375};
-    DrawTextA(hdc, "GITHUB RELEASE UPDATES (SHA-256 VERIFIED)", -1, &ruh,
+    RECT ruh = {38, 353, 240, 377};
+    DrawTextA(hdc, "GITHUB RELEASE UPDATES", -1, &ruh,
               DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+    if (cw > 420) {
+      const auto upd_step = nflow_studio_cli::format_update_stepper(s.upd_status, s.upd_busy);
+      RECT step_rc = {248, 353, 22 + cw - 156, 377};
+      ui::draw_stepper(hdc, step_rc, upd_step.labels, upd_step.states, 3U, s.theme);
+    }
     ui::draw_card(hdc, 22, 436, cw, (cli.bottom - 40) - 436, s.theme);
     RECT alert_rc = {36, 446, 36 + (cw - 28 > 100 ? cw - 28 : 100), 500};
     ui::draw_alert(hdc, alert_rc, s.ov_alert.title.c_str(), s.ov_alert.description.c_str(), s.ov_alert.tone.c_str(), s.theme);

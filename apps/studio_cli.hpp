@@ -1916,6 +1916,60 @@ inline StudioBreadcrumbCopy format_studio_breadcrumbs(int active_tab) {
   return {"nflow-studio", studio_tab_meta(active_tab).gtk_label};
 }
 
+struct StudioUpdateStepper {
+  const char *labels[3] = {"Check", "Verify SHA-256", "Install"};
+  int states[3] = {0, 0, 0};  // 0=pending, 1=active, 2=done
+};
+
+inline StudioUpdateStepper format_update_stepper(const std::string &status, bool busy) {
+  StudioUpdateStepper st;
+  const char *m = status.c_str();
+  if (busy) {
+    if (contains_ci_ascii(m, "download") || contains_ci_ascii(m, "verif") ||
+        contains_ci_ascii(m, "sha-256") || contains_ci_ascii(m, "sha256")) {
+      st.states[0] = 2;
+      st.states[1] = 1;
+      st.states[2] = 0;
+    } else if (contains_ci_ascii(m, "install") || contains_ci_ascii(m, "launch")) {
+      st.states[0] = 2;
+      st.states[1] = 2;
+      st.states[2] = 1;
+    } else {
+      st.states[0] = 1;
+      st.states[1] = 0;
+      st.states[2] = 0;
+    }
+    return st;
+  }
+  if (contains_ci_ascii(m, "verified & launched") || contains_ci_ascii(m, "launched") ||
+      contains_ci_ascii(m, "installed")) {
+    st.states[0] = 2;
+    st.states[1] = 2;
+    st.states[2] = 2;
+  } else if (contains_ci_ascii(m, "up to date")) {
+    st.states[0] = 2;
+    st.states[1] = 0;
+    st.states[2] = 0;
+  } else if (contains_ci_ascii(m, "update available")) {
+    st.states[0] = 2;
+    st.states[1] = 1;
+    st.states[2] = 0;
+  } else if (contains_ci_ascii(m, "failed") || contains_ci_ascii(m, "error") ||
+             contains_ci_ascii(m, "could not")) {
+    if (contains_ci_ascii(m, "sha-256") || contains_ci_ascii(m, "sha256") ||
+        contains_ci_ascii(m, "verif") || contains_ci_ascii(m, "download")) {
+      st.states[0] = 2;
+      st.states[1] = 1;
+      st.states[2] = 0;
+    } else {
+      st.states[0] = 1;
+      st.states[1] = 0;
+      st.states[2] = 0;
+    }
+  }
+  return st;
+}
+
 }  // namespace nflow_studio_cli
 
 #endif

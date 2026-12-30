@@ -779,6 +779,40 @@ static void test_studio_breadcrumbs() {
   CHECK(std::strcmp(bc_oob.section, "Overview") == 0);
 }
 
+static void test_format_update_stepper() {
+  using nflow_studio_cli::format_update_stepper;
+
+  const auto idle = format_update_stepper("Not checked yet.", false);
+  CHECK(std::strcmp(idle.labels[0], "Check") == 0);
+  CHECK(std::strcmp(idle.labels[1], "Verify SHA-256") == 0);
+  CHECK(std::strcmp(idle.labels[2], "Install") == 0);
+  CHECK(idle.states[0] == 0 && idle.states[1] == 0 && idle.states[2] == 0);
+
+  const auto checking = format_update_stepper("Checking GitHub Releases...", true);
+  CHECK(checking.states[0] == 1 && checking.states[1] == 0 && checking.states[2] == 0);
+
+  const auto verifying = format_update_stepper("Downloading v2.4.36 & verifying SHA-256...", true);
+  CHECK(verifying.states[0] == 2 && verifying.states[1] == 1 && verifying.states[2] == 0);
+
+  const auto installing = format_update_stepper("Installing update package...", true);
+  CHECK(installing.states[0] == 2 && installing.states[1] == 2 && installing.states[2] == 1);
+
+  const auto done = format_update_stepper("Verified & launched: nflow-2.4.36-setup.exe", false);
+  CHECK(done.states[0] == 2 && done.states[1] == 2 && done.states[2] == 2);
+
+  const auto up_to_date = format_update_stepper("Up to date: v2.4.35 (latest: v2.4.35)", false);
+  CHECK(up_to_date.states[0] == 2 && up_to_date.states[1] == 0 && up_to_date.states[2] == 0);
+
+  const auto available = format_update_stepper("Update available: v2.4.36", false);
+  CHECK(available.states[0] == 2 && available.states[1] == 1 && available.states[2] == 0);
+
+  const auto err_chk = format_update_stepper("Update check failed (cannot reach GitHub Releases).", false);
+  CHECK(err_chk.states[0] == 1 && err_chk.states[1] == 0 && err_chk.states[2] == 0);
+
+  const auto err_sha = format_update_stepper("Update failed: SHA-256 mismatch", false);
+  CHECK(err_sha.states[0] == 2 && err_sha.states[1] == 1 && err_sha.states[2] == 0);
+}
+
 int main() {
   test_parse_studio_args();
   test_build_config_patch_json();
@@ -799,6 +833,7 @@ int main() {
   test_health_status_indicators();
   test_mcp_accordion_copy();
   test_studio_breadcrumbs();
+  test_format_update_stepper();
   if (g_failures > 0) {
     std::fprintf(stderr, "test_studio_cli: %d failure(s)\n", g_failures);
     return 1;

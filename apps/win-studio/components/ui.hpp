@@ -1285,6 +1285,101 @@ inline void draw_breadcrumbs(
 #endif
 }
 
+inline void draw_stepper(
+    HDC hdc,
+    const RECT &rc,
+    const char *const *labels,
+    const int *states,
+    size_t count,
+    const Theme &t) {
+  if (!hdc || rc.right <= rc.left || rc.bottom <= rc.top || !labels || count == 0U) return;
+  std::vector<std::wstring> wstorage;
+  std::vector<const wchar_t *> wptrs;
+  wstorage.reserve(count);
+  wptrs.reserve(count);
+  for (size_t i = 0U; i < count; ++i) {
+    const char *src = labels[i] ? labels[i] : "";
+    int needed = MultiByteToWideChar(CP_UTF8, 0, src, -1, nullptr, 0);
+    if (needed > 1) {
+      std::wstring w(static_cast<size_t>(needed - 1), L'\0');
+      MultiByteToWideChar(CP_UTF8, 0, src, -1, &w[0], needed);
+      wstorage.push_back(std::move(w));
+    } else {
+      wstorage.emplace_back();
+    }
+    wptrs.push_back(wstorage.back().c_str());
+  }
+#ifdef NFLOW_HAS_NUI
+  nui::win32::Win32Theme nt;
+  nt.palette = t.nui_palette();
+  nt.dark = t.dark;
+  nt.font_ui = t.font_ui;
+  nt.font_bold = t.font_bold;
+  nui::win32::draw_stepper(hdc, rc, wptrs.data(), states, count, nt);
+#else
+  const int avail_h = rc.bottom - rc.top;
+  const int dot_d = (avail_h < 20) ? avail_h : 20;
+  if (dot_d < 8) return;
+  const int mid_y = rc.top + avail_h / 2;
+  const int gap = 6;
+  const int conn_w = 14;
+  const int obk = SetBkMode(hdc, TRANSPARENT);
+  HFONT of = t.font_ui ? reinterpret_cast<HFONT>(SelectObject(hdc, t.font_ui)) : nullptr;
+  COLORREF otx = SetTextColor(hdc, t.text);
+  int x = rc.left;
+  for (size_t i = 0U; i < count && x < rc.right; ++i) {
+    const int st = states ? states[i] : 0;
+    if (i > 0U) {
+      const int prev_st = states ? states[i - 1U] : 0;
+      if (x + conn_w > rc.right) break;
+      RECT conn_rc = {x, mid_y - 1, x + conn_w, mid_y + 1};
+      HBRUSH cbr = CreateSolidBrush(prev_st == 2 ? t.green_bd : t.border);
+      FillRect(hdc, &conn_rc, cbr);
+      DeleteObject(cbr);
+      x += conn_w + gap;
+    }
+    if (x + dot_d > rc.right) break;
+    COLORREF bg = (st == 2) ? t.green_bg : ((st == 1) ? t.primary : t.bg);
+    COLORREF bd = (st == 2) ? t.green_bd : ((st == 1) ? t.primary : t.border);
+    COLORREF tx = (st == 2) ? t.green_tx : ((st == 1) ? t.primary_text : t.muted);
+    HBRUSH br = CreateSolidBrush(bg);
+    HPEN pen = CreatePen(PS_SOLID, 1, bd);
+    HGDIOBJ obr = SelectObject(hdc, br);
+    HGDIOBJ op = SelectObject(hdc, pen);
+    RECT dot_rc = {x, mid_y - dot_d / 2, x + dot_d, mid_y - dot_d / 2 + dot_d};
+    Ellipse(hdc, dot_rc.left, dot_rc.top, dot_rc.right, dot_rc.bottom);
+    SelectObject(hdc, obr);
+    SelectObject(hdc, op);
+    DeleteObject(br);
+    DeleteObject(pen);
+    wchar_t num_buf[24];
+    if (st == 2) {
+      num_buf[0] = L'\x2713';
+      num_buf[1] = L'\0';
+    } else {
+      std::swprintf(num_buf, sizeof(num_buf) / sizeof(num_buf[0]), L"%lu",
+                    static_cast<unsigned long>(i + 1U));
+    }
+    if (t.font_bold) SelectObject(hdc, t.font_bold);
+    SetTextColor(hdc, tx);
+    DrawTextW(hdc, num_buf, -1, &dot_rc, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+    x += dot_d + gap;
+    if (!wptrs[i] || wptrs[i][0] == L'\0' || x >= rc.right) continue;
+    if (st == 1 && t.font_bold) SelectObject(hdc, t.font_bold);
+    else if (t.font_ui) SelectObject(hdc, t.font_ui);
+    SetTextColor(hdc, (st == 1) ? t.navy_text : ((st == 2) ? t.text : t.muted));
+    RECT mtxt = {0, 0, 0, 0};
+    DrawTextW(hdc, wptrs[i], -1, &mtxt, DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX);
+    RECT trc = {x, rc.top, rc.right, rc.bottom};
+    DrawTextW(hdc, wptrs[i], -1, &trc, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+    x += (mtxt.right - mtxt.left) + gap;
+  }
+  SetBkMode(hdc, obk);
+  SetTextColor(hdc, otx);
+  if (of) SelectObject(hdc, of);
+#endif
+}
+
 inline std::wstring get_window_text_wide(HWND ctrl) {
   if (!ctrl) return L"";
   int len = GetWindowTextLengthW(ctrl);
