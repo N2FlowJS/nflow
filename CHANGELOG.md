@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.4.35] - 2026-12-30
+
 ### Fixed
 - **Non-Hanging VS Code Extension Updater & Extension Status Card (`editors/vscode/extension.js`, `.github/workflows/release.yml`, `tests/test_vscode_extension.js`)**: Moved the post-install `"Reload Window"` prompt outside `vscode.window.withProgress()` so the `Updating nflow-copilot` notification closes immediately after installation; added `AbortController` timeouts, `cancellable: true` progress, HTTP `res.ok` / `https://` checks, temporary `.vsix` cleanup, and single-flight locking; ensured user-clicked `"Install Update"` errors surface cleanly; added an **Extension Update** status card inside the `nflow` sidebar panel; synced `.vsix` packaging version from `project.conf` in `release.yml` (preventing version-drift update loops); and added `nflow_vscode_ext` CTest coverage.
 

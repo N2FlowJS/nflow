@@ -43,13 +43,18 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Checkout shared nui headers
+        uses: actions/checkout@v4
+        with:
+          repository: N2FlowJS/nui
+          path: nui
       - name: Install NSIS
         shell: pwsh
         run: choco install nsis -y --no-progress
       - name: Configure & Build
         shell: pwsh
         run: |
-          cmake -S . -B build -DNFLOW_BUILD_TESTS=OFF -DNFLOW_BUILD_STUDIO=ON
+          cmake -S . -B build -DNFLOW_BUILD_TESTS=OFF -DNFLOW_BUILD_STUDIO=ON "-DNFLOW_NUI_INCLUDE_DIR=$PWD\nui\include"
           cmake --build build --config Release -j
       - name: Stage & Verify Windows binaries
         shell: pwsh
@@ -64,10 +69,16 @@ jobs:
         shell: pwsh
         run: |
           $ver = "$env:GITHUB_REF_NAME" -replace '^v',''
-          if ($ver -eq "main" -or -not $ver) { $ver = "2.2.18" }
+          if ($ver -eq "main" -or -not $ver) { $ver = "2.4.35" }
           Compress-Archive -Path win64-stage\* -DestinationPath "dist-win64\nflow-$ver-windows-x64.zip" -Force
           $makensis = "C:\Program Files (x86)\NSIS\makensis.exe"
           & $makensis "/DVERSION=$ver" "/DSTAGEDIR=$(pwd)\win64-stage" "/DOUTFILE=$(pwd)\dist-win64\nflow-$ver-windows-x64-setup.exe" packaging\windows\nflow.nsi
+          foreach ($pe in @("win64-stage\bin\nflow-cli.exe", "win64-stage\bin\nflow-mcp.exe", "win64-stage\bin\nflow-studio.exe", "dist-win64\nflow-$ver-windows-x64-setup.exe")) {
+            $vi = (Get-Item $pe).VersionInfo
+            if ($vi.CompanyName -ne "N2FlowJS" -or -not $vi.ProductVersion -or -not $vi.LegalCopyright) {
+              throw "PE VERSIONINFO missing/invalid on $pe (Company=$($vi.CompanyName), ProductVersion=$($vi.ProductVersion))"
+            }
+          }
           Get-ChildItem dist-win64
       - uses: actions/upload-artifact@v4
         with:
