@@ -35,6 +35,12 @@ file(WRITE "${REQ_FILE}"
   "{\"jsonrpc\":\"2.0\",\"id\":16,\"method\":\"tools/call\",\"params\":{\"name\":\"nflow_search_traces\",\"arguments\":{}}}\n"
   "{\"jsonrpc\":\"2.0\",\"id\":17,\"method\":\"tools/call\",\"params\":{\"name\":\"nflow_run_eval\",\"arguments\":{\"input\":\"\"}}}\n"
   "{\"jsonrpc\":\"2.0\",\"id\":18,\"method\":\"tools/call\",\"params\":{\"name\":\"nflow_run_eval\",\"arguments\":{}}}\n"
+  "{\"jsonrpc\":\"2.0\",\"method\":\"tools/call\",\"params\":{\"name\":\"nflow_nonexistent\",\"arguments\":{\"id\":999}}}\n"
+  "{\"jsonrpc\":\"2.0\",\"method\":\"tools/call\",\"params\":{\"name\":\"nflow_nonexistent\",\"arguments\":{\"id\":888,\"note\":\"\\\"id\\\":777\"}},\"id\":42}\n"
+  "{\"jsonrpc\":\"2.0\",\"id\":\"req-\\\"quoted\\\"\",\"method\":\"ping\"}\n"
+  "{\"jsonrpc\":\"2.0\",\"id\":43,\"method\":\"tools/call\",\"params\":{\"name\":\"nflow_nonexistent\",\"arguments\":\"bad\"}}\n"
+  "{\"jsonrpc\":\"2.0\",\"id\":44,\"method\":\"tools/call\",\"params\":\"bad\"}\n"
+  "{\"jsonrpc\":\"2.0\",\"id\":45,\"params\":{\"method\":\"ping\"}}\n"
   "{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"unknown/method\"}\n"
 )
 
@@ -127,6 +133,48 @@ if(NOT MCP_OUT MATCHES "\"id\":17,.*Invalid or too-large eval payload")
 endif()
 if(NOT MCP_OUT MATCHES "\"id\":18,.*Invalid or too-large eval payload")
   message(FATAL_ERROR "Missing missing nflow_run_eval input rejection in output:\n${MCP_OUT}")
+endif()
+if(MCP_OUT MATCHES "\"id\":999" OR MCP_OUT MATCHES "\"id\":888" OR MCP_OUT MATCHES "\"id\":777")
+  message(FATAL_ERROR "Nested id leaked into JSON-RPC response:\n${MCP_OUT}")
+endif()
+if(NOT MCP_OUT MATCHES "\"id\":42,\"result\":\\{\"content\":\\[\\{\"type\":\"text\",\"text\":\"Unknown tool\"\\}\\],\"isError\":true\\}")
+  message(FATAL_ERROR "Missing top-level id=42 response after nested id:\n${MCP_OUT}")
+endif()
+if(NOT MCP_OUT MATCHES "\"id\":\"req-\\\\\"quoted\\\\\"\",\"result\":\\{\\}")
+  message(FATAL_ERROR "Missing escaped-quote string id ping response:\n${MCP_OUT}")
+endif()
+if(NOT MCP_OUT MATCHES "\"id\":43,.*Invalid arguments object")
+  message(FATAL_ERROR "Missing non-object arguments rejection:\n${MCP_OUT}")
+endif()
+if(NOT MCP_OUT MATCHES "\"id\":44,.*Missing tool name")
+  message(FATAL_ERROR "Missing non-object params rejection:\n${MCP_OUT}")
+endif()
+if(MCP_OUT MATCHES "\"id\":45")
+  message(FATAL_ERROR "Nested method leaked into top-level dispatch:\n${MCP_OUT}")
+endif()
+
+# Verify oversized request line returns -32600 without corrupting the following request
+string(REPEAT "a" 66000 LONG_PAD)
+set(BIG_FILE "${CMAKE_CURRENT_BINARY_DIR}/nflow_mcp_big_req.jsonl")
+file(WRITE "${BIG_FILE}"
+  "{\"jsonrpc\":\"2.0\",\"id\":100,\"method\":\"tools/call\",\"params\":{\"name\":\"nflow_save_prompt\",\"arguments\":{\"name\":\"big\",\"system\":\"${LONG_PAD}\"}}}\n"
+  "{\"jsonrpc\":\"2.0\",\"id\":101,\"method\":\"ping\"}\n"
+)
+execute_process(
+  COMMAND "${PROG}"
+  INPUT_FILE "${BIG_FILE}"
+  OUTPUT_VARIABLE BIG_OUT
+  RESULT_VARIABLE BIG_RC
+)
+file(REMOVE "${BIG_FILE}")
+if(NOT BIG_RC EQUAL 0)
+  message(FATAL_ERROR "nflow-mcp exited with code ${BIG_RC} on oversized line")
+endif()
+if(NOT BIG_OUT MATCHES "\"id\":null,\"error\":\\{\"code\":-32600,\"message\":\"Request too large\"\\}")
+  message(FATAL_ERROR "Missing -32600 oversized-line error:\n${BIG_OUT}")
+endif()
+if(NOT BIG_OUT MATCHES "\"id\":101,\"result\":\\{\\}")
+  message(FATAL_ERROR "Missing recovery ping after oversized line:\n${BIG_OUT}")
 endif()
 
 execute_process(COMMAND "${PROG}" --url "http://" RESULT_VARIABLE BAD_URL_RC ERROR_VARIABLE BAD_URL_ERR)

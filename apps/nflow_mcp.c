@@ -5,6 +5,7 @@
 #ifdef _WIN32
 #include <winsock2.h>
 #endif
+#include <limits.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -14,12 +15,122 @@ static char g_host[128] = "127.0.0.1";
 static uint16_t g_port = 8787;
 static char g_api_key[256] = "";
 
+static const char *skip_ws(const char *p) {
+  while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n') p++;
+  return p;
+}
+
+static const char *find_top_level_key(const char *obj, const char *key) {
+  if (!obj || !key) return NULL;
+  const char *p = skip_ws(obj);
+  if (*p != '{') return NULL;
+  size_t klen = strlen(key);
+  p++;
+  int depth = 1;
+  bool in_str = false;
+  while (*p != '\0' && depth > 0) {
+    if (in_str) {
+      if (*p == '\\') {
+        if (p[1] == '\0') return NULL;
+        p += 2;
+        continue;
+      }
+      if (*p == '"') in_str = false;
+      p++;
+      continue;
+    }
+    p = skip_ws(p);
+    if (*p == '\0') return NULL;
+    if (depth == 1 && *p == '"') {
+      const char *ks = p + 1;
+      const char *ke = ks;
+      while (*ke != '\0' && *ke != '"') {
+        if (*ke == '\\') {
+          if (ke[1] == '\0') return NULL;
+          ke += 2;
+        } else {
+          ke++;
+        }
+      }
+      if (*ke != '"') return NULL;
+      bool match = ((size_t)(ke - ks) == klen && strncmp(ks, key, klen) == 0);
+      const char *after = skip_ws(ke + 1);
+      if (*after == ':') {
+        const char *val = skip_ws(after + 1);
+        if (match) return val;
+        if (*val == '"') {
+          p = val + 1;
+          in_str = true;
+        } else {
+          p = val;
+        }
+        continue;
+      }
+      p = after;
+      continue;
+    }
+    if (*p == '"') {
+      in_str = true;
+    } else if (*p == '{' || *p == '[') {
+      depth++;
+    } else if (*p == '}' || *p == ']') {
+      depth--;
+      if (depth == 0) return NULL;
+    }
+    p++;
+  }
+  return NULL;
+}
+
+static bool extract_top_level_string(const char *obj, const char *key, char *out, size_t cap) {
+  if (!obj || !key || !out || cap == 0) return false;
+  const char *p = find_top_level_key(obj, key);
+  if (!p || *p != '"') return false;
+  p++;
+  size_t j = 0;
+  while (*p != '\0' && *p != '"') {
+    if (*p == '\\') {
+      if (p[1] == '\0') return false;
+      p++;
+      char ch = *p;
+      switch (ch) {
+        case '"':  ch = '"';  break;
+        case '\\': ch = '\\'; break;
+        case '/':  ch = '/';  break;
+        case 'b':  ch = '\b'; break;
+        case 'f':  ch = '\f'; break;
+        case 'n':  ch = '\n'; break;
+        case 'r':  ch = '\r'; break;
+        case 't':  ch = '\t'; break;
+        default:   break;
+      }
+      if (j + 1 >= cap) return false;
+      out[j++] = ch;
+      p++;
+    } else {
+      if (j + 1 >= cap) return false;
+      out[j++] = *p++;
+    }
+  }
+  if (*p != '"') return false;
+  out[j] = '\0';
+  return true;
+}
+
 static void write_tool_result(const char *id_raw, const char *text, bool is_err) {
-  size_t tlen = text ? strlen(text) : 0;
-  size_t ecap = tlen * 2 + 16;
+  const char *src = text ? text : "";
+  size_t tlen = strlen(src);
+  if (tlen > (SIZE_MAX - 16) / 6) {
+    printf(
+        "{\"jsonrpc\":\"2.0\",\"id\":%s,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"Response too large\"}],\"isError\":true}}\n",
+        id_raw);
+    fflush(stdout);
+    return;
+  }
+  size_t ecap = tlen * 6 + 16;
   char *esc = (char *)malloc(ecap);
   if (!esc) return;
-  nflow_json_escape(text ? text : "", esc, ecap);
+  nflow_json_escape(src, esc, ecap);
   printf(
       "{\"jsonrpc\":\"2.0\",\"id\":%s,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"%s\"}],\"isError\":%s}}\n",
       id_raw,
@@ -30,19 +141,27 @@ static void write_tool_result(const char *id_raw, const char *text, bool is_err)
 }
 
 static bool extract_id_raw(const char *line, char *out, size_t cap) {
-  const char *p = strstr(line, "\"id\"");
+  if (!line || !out || cap < 2) return false;
+  const char *p = find_top_level_key(line, "id");
   if (!p) return false;
-  p = strchr(p + 4, ':');
-  if (!p) return false;
-  p++;
-  while (*p == ' ' || *p == '\t') p++;
   size_t j = 0;
   if (*p == '"') {
     out[j++] = *p++;
-    while (*p != '\0' && *p != '"' && j + 2 < cap) out[j++] = *p++;
-    if (*p == '"') out[j++] = *p++;
+    while (*p != '\0' && *p != '"') {
+      if (*p == '\\') {
+        if (p[1] == '\0' || j + 3 >= cap) return false;
+        out[j++] = *p++;
+        out[j++] = *p++;
+      } else {
+        if (j + 2 >= cap) return false;
+        out[j++] = *p++;
+      }
+    }
+    if (*p != '"') return false;
+    out[j++] = *p;
   } else {
-    while (*p != '\0' && *p != ',' && *p != '}' && *p != ' ' && *p != '\r' && *p != '\n' && j + 1 < cap) {
+    while (*p != '\0' && *p != ',' && *p != '}' && *p != ' ' && *p != '\t' && *p != '\r' && *p != '\n') {
+      if (j + 1 >= cap) return false;
       out[j++] = *p++;
     }
   }
@@ -85,11 +204,6 @@ static void handle_tools_list(const char *id_raw) {
   }
   fputs("]}}\n", stdout);
   fflush(stdout);
-}
-
-static const char *skip_ws(const char *p) {
-  while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n') p++;
-  return p;
 }
 
 static bool scan_json_array_span(const char *start, size_t *span_len, size_t *obj_count) {
@@ -159,51 +273,13 @@ static bool find_key_array_value(
     size_t *arr_len,
     size_t *obj_count) {
   if (found_key) *found_key = false;
-  if (!obj || *obj != '{' || !key) return false;
-  size_t klen = strlen(key);
-  const char *p = obj + 1;
-  int depth = 1;
-  bool in_str = false;
-  while (*p != '\0' && depth > 0) {
-    p = skip_ws(p);
-    if (in_str) {
-      if (*p == '\\' && p[1] != '\0') {
-        p += 2;
-        continue;
-      }
-      if (*p == '"') in_str = false;
-      p++;
-      continue;
-    }
-    if (depth == 1 && *p == '"') {
-      const char *ks = p + 1;
-      const char *ke = ks;
-      while (*ke != '\0' && *ke != '"') {
-        if (*ke == '\\' && ke[1] != '\0') ke += 2;
-        else ke++;
-      }
-      if (*ke != '"') return false;
-      bool match = ((size_t)(ke - ks) == klen && strncmp(ks, key, klen) == 0);
-      p = skip_ws(ke + 1);
-      if (*p != ':') {
-        continue;
-      }
-      p = skip_ws(p + 1);
-      if (match) {
-        if (found_key) *found_key = true;
-        if (*p != '[') return false;
-        if (!scan_json_array_span(p, arr_len, obj_count)) return false;
-        if (arr_start) *arr_start = p;
-        return true;
-      }
-      continue;
-    }
-    if (*p == '"') in_str = true;
-    else if (*p == '{' || *p == '[') depth++;
-    else if (*p == '}' || *p == ']') depth--;
-    if (*p != '\0') p++;
-  }
-  return false;
+  const char *val = find_top_level_key(obj, key);
+  if (!val) return false;
+  if (found_key) *found_key = true;
+  if (*val != '[') return false;
+  if (!scan_json_array_span(val, arr_len, obj_count)) return false;
+  if (arr_start) *arr_start = val;
+  return true;
 }
 
 static void call_http(const char *id_raw, const char *method, const char *path, const char *body) {
@@ -221,13 +297,18 @@ static void call_http(const char *id_raw, const char *method, const char *path, 
 
 static void handle_tools_call(const char *id_raw, const char *line) {
   char name[64] = {0};
-  const char *params = strstr(line, "\"params\"");
-  if (!params || !nflow_json_get_string(params, "name", name, sizeof(name))) {
+  const char *params = find_top_level_key(line, "params");
+  if (!params || *params != '{' || !extract_top_level_string(params, "name", name, sizeof(name))) {
     write_tool_result(id_raw, "Missing tool name", true);
     return;
   }
-  const char *args = strstr(params, "\"arguments\"");
-  if (!args) args = "{}";
+  const char *args = find_top_level_key(params, "arguments");
+  if (!args) {
+    args = "{}";
+  } else if (*args != '{') {
+    write_tool_result(id_raw, "Invalid arguments object", true);
+    return;
+  }
 
   if (strcmp(name, "nflow_health") == 0) {
     call_http(id_raw, "GET", "/api/health/full", NULL);
@@ -629,8 +710,17 @@ int main(int argc, char **argv) {
 
   char line[65536];
   while (fgets(line, sizeof(line), stdin) != NULL) {
+    size_t llen = strlen(line);
+    if (llen == sizeof(line) - 1 && line[llen - 1] != '\n') {
+      int ch;
+      while ((ch = fgetc(stdin)) != EOF && ch != '\n') {
+      }
+      fputs("{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32600,\"message\":\"Request too large\"}}\n", stdout);
+      fflush(stdout);
+      continue;
+    }
     char method[128] = {0};
-    if (!nflow_json_get_string(line, "method", method, sizeof(method))) {
+    if (!extract_top_level_string(line, "method", method, sizeof(method))) {
       continue;
     }
     char id_raw[64];

@@ -8,6 +8,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **JSON-RPC Top-Level Parsing, Escape Buffer & Oversized-Line Hardening in `nflow-mcp` (`apps/nflow_mcp.c`, `tests/test_nflow_mcp.cmake`)**:
+  - Replaced substring `strstr` lookups with a string/depth-aware `find_top_level_key()` helper (also reused by `find_key_array_value()`) and `extract_top_level_string()` so nested `"id"`, `"method"`, `"params"`, or `"arguments"` keys inside strings or child objects can no longer spoof JSON-RPC routing or notification suppression.
+  - Hardened `extract_id_raw()` to preserve escaped quotes inside string IDs, and rejected non-object `"params"` / `"arguments"` cleanly.
+  - Sized `write_tool_result()` escape allocation to worst-case `6x + 16` bytes with overflow protection so control characters cannot truncate JSON-RPC output.
+  - Drained and rejected oversized (>65535-byte) stdin lines with JSON-RPC `-32600` (`Request too large`) instead of splitting them into a bogus follow-up request.
+  - Added regression assertions in `nflow_mcp_smoke` covering nested `"id"`/`"method"`, escaped-quote string IDs, non-object `"params"`/`"arguments"`, and oversized-line recovery.
+
 - **Eval Batch/Compare Parser Guardrails & Runtime Timeout Enforcement (`src/gateway.c`, `tests/test_nflow.c`)**:
   - Updated `run_single_eval()` to enforce configured `cfg.upstream_timeout_ms`, reject blank eval inputs cleanly (`http_status: 400`) before upstream dispatch, and use exact `nflow_json_escape_exact()` bounds checks instead of silent truncation.
   - Added string-aware `find_eval_batch_array()` and strict element scanning in `handle_eval_batch()` rejecting `[` inside non-`cases` strings, empty suites (`[]`), unterminated `{` case objects, >32 cases, >4 KiB cases, and malformed commas with HTTP `400 Bad Request`.
