@@ -8,6 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **Trace Record Non-Finite & Negative Float Sanitization (`src/trace.c`, `tests/test_nflow.c`)**:
+  - Clamped non-finite (`NaN`/`Inf`) and negative `latency_ms` and `est_cost_usd` values to `0.0` at ingest inside `nflow_tracer_record()` so they cannot permanently poison `total_cost_usd`, corrupt `avg`/`min`/`max`/`p95` latency stats (or violate `qsort()` ordering in `cmp_double()`), or emit invalid JSON tokens (`nan`/`inf`) into JSONL trace logs.
+  - Added regression assertions in `test_trace_and_prometheus()` (`tests/test_nflow.c`).
+
 - **Completion-Only Budget Guardrail, UTC Day Rollover & Prometheus Finite Float Safety (`src/gateway.c`, `src/trace.c`, `tests/test_nflow.c`)**:
   - Updated `handle_proxy_chat()` in `src/gateway.c` to enforce `daily_budget_usd` (`402 Payment Required`) for completion-only paid providers (`cost_per_1k_completion > 0.0` even when `cost_per_1k_prompt == 0.0`) and guard `isfinite(tr.est_cost_usd)` before accumulating daily spend.
   - Updated `handle_stats()` in `src/gateway.c` to roll over `daily_spend_usd` cleanly across UTC midnight and clamped `snprintf()` response lengths across `handle_stats()`, `handle_prompt_latest()`, `handle_info()`, and `handle_health_full()`.

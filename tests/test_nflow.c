@@ -194,6 +194,44 @@ static void test_trace_and_prometheus(void) {
   size_t tp = nflow_tracer_format_prometheus(&t, 3, tiny_prom, sizeof(tiny_prom));
   CHECK(tp == sizeof(tiny_prom) - 1U);
   CHECK(tiny_prom[tp] == '\0');
+  /* Non-finite or negative latency/cost must be sanitized before stats, totals, and JSONL logging. */
+  nflow_tracer_t tn;
+  const char *nan_log = "/tmp/nflow_trace_nonfinite_test.jsonl";
+  remove(nan_log);
+  nflow_tracer_init(&tn, nan_log);
+  memset(&tr, 0, sizeof(tr));
+  snprintf(tr.endpoint, sizeof(tr.endpoint), "/v1/chat");
+  snprintf(tr.model, sizeof(tr.model), "m-bad");
+  snprintf(tr.provider, sizeof(tr.provider), "prov-bad");
+  tr.http_status = 200;
+  tr.cache_status = NFLOW_CACHE_MISS;
+  tr.latency_ms = NAN;
+  tr.est_cost_usd = INFINITY;
+  nflow_tracer_record(&tn, &tr);
+  tr.latency_ms = -5.0;
+  tr.est_cost_usd = -1.25;
+  nflow_tracer_record(&tn, &tr);
+  tr.latency_ms = 12.0;
+  tr.est_cost_usd = 0.5;
+  nflow_tracer_record(&tn, &tr);
+  nflow_stats_t sn;
+  nflow_tracer_get_stats(&tn, 0, &sn);
+  CHECK(sn.total_requests == 3);
+  CHECK(isfinite(sn.total_cost_usd) && sn.total_cost_usd >= 0.499 && sn.total_cost_usd <= 0.501);
+  CHECK(isfinite(sn.avg_latency_ms) && sn.avg_latency_ms >= 3.99 && sn.avg_latency_ms <= 4.01);
+  CHECK(isfinite(sn.min_latency_ms) && sn.min_latency_ms == 0.0);
+  CHECK(isfinite(sn.max_latency_ms) && sn.max_latency_ms == 12.0);
+  CHECK(isfinite(sn.p95_latency_ms) && sn.p95_latency_ms >= 0.0);
+  FILE *nfp = fopen(nan_log, "rb");
+  CHECK(nfp != NULL);
+  char nbuf[1024] = {0};
+  size_t nr = fread(nbuf, 1U, sizeof(nbuf) - 1U, nfp);
+  fclose(nfp);
+  remove(nan_log);
+  CHECK(nr > 0U);
+  CHECK(strstr(nbuf, "nan") == NULL && strstr(nbuf, "inf") == NULL);
+  nflow_tracer_destroy(&tn);
+
   nflow_tracer_destroy(&t);
 }
 

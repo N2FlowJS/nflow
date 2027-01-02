@@ -63,6 +63,12 @@ void nflow_tracer_record(nflow_tracer_t *t, const nflow_trace_t *tr) {
   }
   nflow_mutex_lock(&t->mu);
   nflow_trace_t entry = *tr;
+  if (!isfinite(entry.latency_ms) || entry.latency_ms < 0.0) {
+    entry.latency_ms = 0.0;
+  }
+  if (!isfinite(entry.est_cost_usd) || entry.est_cost_usd < 0.0) {
+    entry.est_cost_usd = 0.0;
+  }
   entry.id = t->next_id++;
   t->items[t->head] = entry;
   t->head = (t->head + 1) % NFLOW_MAX_TRACES;
