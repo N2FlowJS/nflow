@@ -927,6 +927,31 @@ static void test_build_gateway_timeline() {
   CHECK(off[2].title == "Updates" && off[2].tone == "err");
 }
 
+static void test_format_mcp_callout() {
+  using nflow_studio_cli::format_mcp_callout;
+
+  const auto local_ip = format_mcp_callout("http://127.0.0.1:8787");
+  CHECK(std::strcmp(local_ip.tone, "neutral") == 0);
+  CHECK(local_ip.title != nullptr && local_ip.title[0] != '\0');
+  CHECK(std::string(local_ip.body).find(".mcp.json") != std::string::npos);
+
+  const auto local_name = format_mcp_callout("http://localhost:8787");
+  CHECK(std::strcmp(local_name.tone, "neutral") == 0);
+
+  const auto local_v6 = format_mcp_callout("http://[::1]:8787");
+  CHECK(std::strcmp(local_v6.tone, "neutral") == 0);
+
+  const auto empty_url = format_mcp_callout("");
+  CHECK(std::strcmp(empty_url.tone, "neutral") == 0);
+
+  const auto remote_https = format_mcp_callout("https://gateway.example.com:8787");
+  CHECK(std::strcmp(remote_https.tone, "warn") == 0);
+  CHECK(std::string(remote_https.body).find("NFLOW_API_KEY") != std::string::npos);
+
+  const auto remote_lan = format_mcp_callout("http://192.168.1.10:8787");
+  CHECK(std::strcmp(remote_lan.tone, "warn") == 0);
+}
+
 int main() {
   test_parse_studio_args();
   test_build_config_patch_json();
@@ -954,6 +979,7 @@ int main() {
   test_format_cache_mode_tag();
   test_format_gateway_avatar();
   test_build_gateway_timeline();
+  test_format_mcp_callout();
   if (g_failures > 0) {
     std::fprintf(stderr, "test_studio_cli: %d failure(s)\n", g_failures);
     return 1;

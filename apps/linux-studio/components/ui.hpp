@@ -1244,6 +1244,35 @@ inline void set_timeline(GtkWidget *slot, const TimelineEntry *items, size_t cou
   gtk_widget_show_all(slot);
 }
 
+inline GtkWidget *make_callout(
+    const char *title,
+    const char *body,
+    const char *tone = "neutral") {
+#ifdef NFLOW_HAS_NUI
+  return nui::gtk3::make_callout(
+      title ? title : "", body ? body : "", to_nui_tone(tone));
+#else
+  (void)tone;
+  GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);
+  add_class(box, "nb-card");
+  if (title && title[0] != '\0') {
+    GtkWidget *tlbl = gtk_label_new(title);
+    gtk_widget_set_halign(tlbl, GTK_ALIGN_START);
+    gtk_label_set_line_wrap(GTK_LABEL(tlbl), TRUE);
+    add_class(tlbl, "nb-card-title");
+    gtk_box_pack_start(GTK_BOX(box), tlbl, FALSE, FALSE, 0);
+  }
+  if (body && body[0] != '\0') {
+    GtkWidget *blbl = gtk_label_new(body);
+    gtk_widget_set_halign(blbl, GTK_ALIGN_START);
+    gtk_label_set_line_wrap(GTK_LABEL(blbl), TRUE);
+    add_class(blbl, "nb-muted");
+    gtk_box_pack_start(GTK_BOX(box), blbl, FALSE, FALSE, 0);
+  }
+  return box;
+#endif
+}
+
 }  // namespace linux_studio::ui
 
 #endif  // !_WIN32

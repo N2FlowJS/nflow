@@ -1614,9 +1614,16 @@ inline int run_studio(int argc, char **argv) {
       init_mcp_snippet.c_str(),
       mcp_btn,
       &s.cfg_mcp_tv);
+  const auto mcp_callout = nflow_studio_cli::format_mcp_callout(s.url);
+  GtkWidget *mcp_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
+  gtk_box_pack_start(
+      GTK_BOX(mcp_box),
+      ui::make_callout(mcp_callout.title, mcp_callout.body, mcp_callout.tone),
+      FALSE, FALSE, 0);
+  gtk_box_pack_start(GTK_BOX(mcp_box), mcp_block, FALSE, FALSE, 0);
   GtkWidget *mcp_acc = ui::make_accordion(
       nflow_studio_cli::format_mcp_accordion_copy(true).gtk_title,
-      mcp_block,
+      mcp_box,
       true);
   g_signal_connect(
       mcp_acc,

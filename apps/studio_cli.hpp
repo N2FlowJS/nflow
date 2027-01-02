@@ -2132,6 +2132,40 @@ inline std::array<GatewayTimelineEntry, 3U> build_gateway_timeline(
   return out;
 }
 
+struct StudioCalloutCopy {
+  const char *title;
+  const char *body;
+  const char *tone;
+};
+
+inline bool is_loopback_gateway_url(const std::string &url) {
+  if (url.empty()) return true;
+  char h[128] = {0};
+  uint16_t p = 8787;
+  if (!nflow_parse_http_url(url.c_str(), h, sizeof(h), &p, nullptr, 0) || h[0] == '\0') {
+    return false;
+  }
+  std::string host(h);
+  for (char &ch : host) {
+    ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+  }
+  return host == "127.0.0.1" || host == "localhost" || host == "::1" ||
+         host == "[::1]" || host.rfind("127.", 0U) == 0U;
+}
+
+inline StudioCalloutCopy format_mcp_callout(const std::string &url) {
+  if (!is_loopback_gateway_url(url)) {
+    return {
+        "Non-Loopback MCP Endpoint",
+        "Keep API keys in NFLOW_API_KEY env vars and never commit secrets inside .mcp.json.",
+        "warn"};
+  }
+  return {
+      "Local MCP Security Note",
+      "Load API keys from NFLOW_API_KEY in your shell or IDE env; avoid committing secrets in .mcp.json.",
+      "neutral"};
+}
+
 }  // namespace nflow_studio_cli
 
 #endif

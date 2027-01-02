@@ -1832,6 +1832,87 @@ inline void draw_timeline(
 #endif
 }
 
+inline void draw_callout(
+    HDC hdc,
+    const RECT &rc,
+    const char *title,
+    const char *body,
+    const char *tone,
+    const Theme &t) {
+  if (!hdc || rc.right <= rc.left || rc.bottom <= rc.top) return;
+#ifdef NFLOW_HAS_NUI
+  const std::wstring wtitle = utf8_to_wide(title ? title : "");
+  const std::wstring wbody = utf8_to_wide(body ? body : "");
+  nui::win32::Win32Theme nt;
+  nt.palette = t.nui_palette();
+  nt.dark = t.dark;
+  nt.font_ui = t.font_ui;
+  nt.font_bold = t.font_bold;
+  nt.font_mono = t.font_mono;
+  nui::win32::draw_callout(hdc, rc, wtitle.c_str(), wbody.c_str(), nt, to_nui_tone(tone));
+#else
+  const bool is_warn = tone && std::strcmp(tone, "warn") == 0;
+  const bool is_err = tone && std::strcmp(tone, "err") == 0;
+  const bool is_ok = tone && std::strcmp(tone, "ok") == 0;
+  const COLORREF bg = is_ok ? t.green_bg
+                    : (is_warn ? (t.dark ? RGB(69, 26, 3) : RGB(255, 251, 235))
+                    : (is_err ? (t.dark ? RGB(69, 10, 10) : RGB(254, 242, 242))
+                    : (t.dark ? RGB(15, 23, 42) : RGB(248, 250, 252))));
+  const COLORREF bd = is_ok ? t.green_bd
+                    : (is_warn ? (t.dark ? RGB(217, 119, 6) : RGB(252, 211, 77))
+                    : (is_err ? (t.dark ? RGB(220, 38, 38) : RGB(252, 165, 165))
+                    : t.border));
+  const COLORREF accent = is_ok ? t.green_tx
+                        : (is_warn ? (t.dark ? RGB(252, 211, 77) : RGB(146, 64, 14))
+                        : (is_err ? (t.dark ? RGB(252, 165, 165) : RGB(185, 28, 28))
+                        : t.primary));
+  const COLORREF title_tx = (is_ok || is_warn || is_err) ? accent : t.text;
+
+  HBRUSH br_fill = CreateSolidBrush(bg);
+  HBRUSH br_bd = CreateSolidBrush(bd);
+  HBRUSH br_bar = CreateSolidBrush(accent);
+  FillRect(hdc, &rc, br_fill);
+  FrameRect(hdc, &rc, br_bd);
+  const int bar_r = (rc.left + 3 < rc.right) ? (rc.left + 3) : rc.right;
+  RECT bar = {rc.left, rc.top, bar_r, rc.bottom};
+  FillRect(hdc, &bar, br_bar);
+  DeleteObject(br_bar);
+  DeleteObject(br_bd);
+  DeleteObject(br_fill);
+
+  const int obk = SetBkMode(hdc, TRANSPARENT);
+  HFONT old_font = t.font_bold ? static_cast<HFONT>(SelectObject(hdc, t.font_bold)) : nullptr;
+  const COLORREF otx = SetTextColor(hdc, title_tx);
+  const int tx_l = rc.left + 12;
+  const int tx_r = rc.right - 10;
+  if (tx_l < tx_r) {
+    int y = rc.top + 8;
+    if (title && title[0] != '\0' && y < rc.bottom - 4) {
+      if (t.font_bold) {
+        SelectObject(hdc, t.font_bold);
+      } else if (t.font_ui) {
+        SelectObject(hdc, t.font_ui);
+      }
+      SetTextColor(hdc, title_tx);
+      const int tbot = (y + 18 < rc.bottom - 4) ? (y + 18) : (rc.bottom - 4);
+      RECT t_rc = {tx_l, y, tx_r, tbot};
+      DrawTextA(hdc, title, -1, &t_rc,
+                DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+      y = tbot + 3;
+    }
+    if (body && body[0] != '\0' && y < rc.bottom - 4) {
+      if (t.font_ui) SelectObject(hdc, t.font_ui);
+      SetTextColor(hdc, t.text);
+      RECT b_rc = {tx_l, y, tx_r, rc.bottom - 6};
+      DrawTextA(hdc, body, -1, &b_rc, DT_LEFT | DT_TOP | DT_WORDBREAK | DT_NOPREFIX);
+    }
+  }
+  SetBkMode(hdc, obk);
+  SetTextColor(hdc, otx);
+  if (old_font) SelectObject(hdc, old_font);
+#endif
+}
+
 inline std::wstring get_window_text_wide(HWND ctrl) {
   if (!ctrl) return L"";
   int len = GetWindowTextLengthW(ctrl);

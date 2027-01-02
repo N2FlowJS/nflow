@@ -38,6 +38,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Expanded `test_eval_batch_and_compare_json()` in `tests/test_nflow.c` covering top-level arrays, false `[` strings, empty arrays, unterminated objects, blank eval inputs, and blank compare inputs.
 
 ### Added
+- **Shared `nui` `Callout` MCP Security Note in `nflow-studio` (`apps/studio_cli.hpp`, `apps/linux-studio/`, `apps/win-studio/`, `tests/test_studio_cli.cpp`)**:
+  - Added `StudioCalloutCopy`, `is_loopback_gateway_url()`, and `format_mcp_callout()` in `apps/studio_cli.hpp` (verified in `nflow_studio_cli_suite`) returning a concise `.mcp.json` / `NFLOW_API_KEY` security note (`"neutral"` for loopback URLs, `"warn"` for non-loopback endpoints).
+  - Added `linux_studio::ui::make_callout()` (`nui::gtk3::make_callout()` with GTK3 fallback) rendered directly above the `.mcp.json` code block inside the Config tab accordion.
+  - Added `win_studio::ui::draw_callout()` (`nui::win32::draw_callout()` with pure-GDI fallback) rendered in the open area between Config controls and the MCP divider when height allows without overlapping other controls.
+
 - **Shared `nui` `Timeline` Gateway Summary in `nflow-studio` (`apps/studio_cli.hpp`, `apps/linux-studio/`, `apps/win-studio/`, `tests/test_studio_cli.cpp`)**:
   - Added `GatewayTimelineEntry` and `build_gateway_timeline()` in `apps/studio_cli.hpp` (verified in `nflow_studio_cli_suite`) producing 3 concise milestones (`Gateway`, `Cache`, `Updates`) with semantic tones.
   - Added `linux_studio::ui::make_timeline()` / `ui::set_timeline()` (`nui::gtk3::make_timeline()` with GTK3 fallback) and a live `ov_timeline_slot` inside the Overview tab synced across refresh, provider, update, and cache-toggle events.

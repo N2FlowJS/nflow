@@ -1223,6 +1223,14 @@ inline void paint_main(HWND hwnd) {
         const auto sec = nflow_studio_cli::studio_section_copy();
         RECT div_rc = {36, acc_rc.top - 22, 36 + mcp_w, acc_rc.top - 4};
         ui::draw_divider(hdc, div_rc, sec.mcp_divider, s.theme);
+        const int co_top = 178 + 92;
+        const int co_max_bot = div_rc.top - 10;
+        if (co_max_bot - co_top >= 54) {
+          const int co_bot = (co_top + 62 < co_max_bot) ? (co_top + 62) : co_max_bot;
+          RECT co_rc = {36, co_top, 36 + mcp_w, co_bot};
+          const auto co = nflow_studio_cli::format_mcp_callout(s.url);
+          ui::draw_callout(hdc, co_rc, co.title, co.body, co.tone, s.theme);
+        }
       }
       const auto ac = nflow_studio_cli::format_mcp_accordion_copy(s.cfg_mcp_expanded);
       ui::draw_accordion_header(hdc, acc_rc, ac.title, s.cfg_mcp_expanded, s.theme, ac.summary);
