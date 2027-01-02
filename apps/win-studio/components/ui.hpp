@@ -1913,6 +1913,85 @@ inline void draw_callout(
 #endif
 }
 
+inline void draw_segmented(
+    HDC hdc,
+    const RECT &rc,
+    const wchar_t *const *labels,
+    size_t count,
+    int active_index,
+    const Theme &t,
+    bool small = false,
+    bool disabled = false) {
+  if (!hdc || rc.right <= rc.left || rc.bottom <= rc.top) return;
+#ifdef NFLOW_HAS_NUI
+  nui::win32::Win32Theme nt;
+  nt.palette = t.nui_palette();
+  nt.dark = t.dark;
+  nt.font_ui = t.font_ui;
+  nt.font_bold = t.font_bold;
+  nt.font_mono = t.font_mono;
+  nui::win32::draw_segmented(hdc, rc, labels, count, active_index, nt, small, disabled);
+#else
+  const int h = rc.bottom - rc.top;
+  const int pad = small ? 2 : 3;
+  HBRUSH track_br = CreateSolidBrush(t.dark ? RGB(15, 23, 42) : RGB(241, 245, 249));
+  HPEN track_pen = CreatePen(PS_SOLID, 1, t.border);
+  HGDIOBJ obr = SelectObject(hdc, track_br);
+  HGDIOBJ open = SelectObject(hdc, track_pen);
+  RoundRect(hdc, rc.left, rc.top, rc.right, rc.bottom, h, h);
+  SelectObject(hdc, obr);
+  SelectObject(hdc, open);
+  DeleteObject(track_pen);
+  DeleteObject(track_br);
+
+  if (!labels || count == 0U) return;
+  const int inner_left = rc.left + pad;
+  const int inner_right = rc.right - pad;
+  const int inner_top = rc.top + pad;
+  const int inner_bottom = rc.bottom - pad;
+  if (inner_right <= inner_left || inner_bottom <= inner_top) return;
+
+  const int inner_w = inner_right - inner_left;
+  const int inner_h = inner_bottom - inner_top;
+  const int gap = 2;
+  const int total_gap = static_cast<int>(count > 1U ? (count - 1U) : 0U) * gap;
+  const int seg_w = (inner_w - total_gap) / static_cast<int>(count);
+  if (seg_w <= 0) return;
+
+  const int obk = SetBkMode(hdc, TRANSPARENT);
+  HFONT f = t.font_bold ? t.font_bold : t.font_ui;
+  HGDIOBJ old_font = f ? SelectObject(hdc, f) : nullptr;
+  const COLORREF otx = SetTextColor(hdc, t.muted);
+
+  for (size_t i = 0U; i < count; ++i) {
+    const int sx = inner_left + static_cast<int>(i) * (seg_w + gap);
+    const int sx_r = (i + 1U == count) ? inner_right : (sx + seg_w);
+    RECT seg_rc = {sx, inner_top, sx_r, inner_bottom};
+    const bool is_active = (static_cast<int>(i) == active_index);
+    if (is_active) {
+      const COLORREF pill_bg = disabled ? t.border : t.primary;
+      HBRUSH pbr = CreateSolidBrush(pill_bg);
+      HPEN ppen = CreatePen(PS_SOLID, 1, pill_bg);
+      HGDIOBJ pobr = SelectObject(hdc, pbr);
+      HGDIOBJ popen = SelectObject(hdc, ppen);
+      RoundRect(hdc, seg_rc.left, seg_rc.top, seg_rc.right, seg_rc.bottom, inner_h, inner_h);
+      SelectObject(hdc, pobr);
+      SelectObject(hdc, popen);
+      DeleteObject(ppen);
+      DeleteObject(pbr);
+    }
+    const wchar_t *txt = labels[i] ? labels[i] : L"";
+    const COLORREF tx = is_active ? t.primary_text : t.muted;
+    SetTextColor(hdc, tx);
+    DrawTextW(hdc, txt, -1, &seg_rc,
+              DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+  }
+  if (old_font) SelectObject(hdc, old_font);
+  SetBkMode(hdc, obk);
+  SetTextColor(hdc, otx);
+#endif
+}
+
 inline std::wstring get_window_text_wide(HWND ctrl) {
   if (!ctrl) return L"";
   int len = GetWindowTextLengthW(ctrl);

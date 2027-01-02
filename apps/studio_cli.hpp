@@ -980,6 +980,16 @@ inline const char *trace_filter_chip_short_label(int index) {
   return "All";
 }
 
+inline const char *const *trace_filter_segmented_labels(size_t *out_count = nullptr) {
+  static const char *const kLabels[4] = {
+      trace_filter_chip_short_label(static_cast<int>(TraceFilterMode::ALL)),
+      trace_filter_chip_short_label(static_cast<int>(TraceFilterMode::CACHED)),
+      trace_filter_chip_short_label(static_cast<int>(TraceFilterMode::ERRORS)),
+      trace_filter_chip_short_label(static_cast<int>(TraceFilterMode::OK_2XX))};
+  if (out_count) *out_count = 4U;
+  return kLabels;
+}
+
 inline bool contains_ci_ascii(const char *haystack, const std::string &needle_low) {
   if (!haystack || needle_low.empty()) return needle_low.empty();
   std::string hlow;

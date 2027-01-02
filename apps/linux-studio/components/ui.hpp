@@ -1273,6 +1273,47 @@ inline GtkWidget *make_callout(
 #endif
 }
 
+inline GtkWidget *make_segmented(
+    const char *const *labels,
+    size_t count,
+    int active_index = 0,
+    std::vector<GtkWidget *> *out_buttons = nullptr,
+    bool small = false) {
+#ifdef NFLOW_HAS_NUI
+  return nui::gtk3::make_segmented(labels, count, active_index, out_buttons, small);
+#else
+  GtkWidget *bar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, small ? 2 : 4);
+  if (out_buttons) out_buttons->clear();
+  if (!labels || count == 0U) return bar;
+  for (size_t i = 0U; i < count; ++i) {
+    GtkWidget *btn = gtk_button_new_with_label(labels[i] ? labels[i] : "");
+    add_class(btn, (static_cast<int>(i) == active_index) ? "nb-tab-active" : "nb-tab");
+    gtk_box_pack_start(GTK_BOX(bar), btn, FALSE, FALSE, 0);
+    if (out_buttons) out_buttons->push_back(btn);
+  }
+  return bar;
+#endif
+}
+
+inline void set_segmented_active(GtkWidget *const *buttons, size_t count, int active_index) {
+#ifdef NFLOW_HAS_NUI
+  nui::gtk3::set_segmented_active(buttons, count, active_index);
+#else
+  if (!buttons) return;
+  for (size_t i = 0U; i < count; ++i) {
+    if (!buttons[i]) continue;
+    GtkStyleContext *ctx = gtk_widget_get_style_context(buttons[i]);
+    if (static_cast<int>(i) == active_index) {
+      gtk_style_context_remove_class(ctx, "nb-tab");
+      gtk_style_context_add_class(ctx, "nb-tab-active");
+    } else {
+      gtk_style_context_remove_class(ctx, "nb-tab-active");
+      gtk_style_context_add_class(ctx, "nb-tab");
+    }
+  }
+#endif
+}
+
 }  // namespace linux_studio::ui
 
 #endif  // !_WIN32

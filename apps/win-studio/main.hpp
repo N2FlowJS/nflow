@@ -960,14 +960,28 @@ inline RECT win_mcp_accordion_rect(const RECT &cli) {
   return RECT{36, hdr_top, 36 + mcp_w, hdr_top + 30};
 }
 
-inline void compute_trace_chip_rects(int cw, RECT out_rc[4]) {
-  const int chip_w = (cw >= 520) ? 106 : ((cw > 180) ? ((cw - 140) / 4) : 44);
-  const int gap = 8;
-  int x = 22;
-  for (int i = 0; i < 4; i++) {
-    out_rc[i] = {x, 232, x + chip_w, 258};
-    x += chip_w + gap;
+inline RECT compute_trace_segmented_rect(int cw) {
+  const int bar_w = (cw >= 520) ? 448 : ((cw > 180) ? (cw - 120) : 180);
+  return RECT{22, 232, 22 + bar_w, 258};
+}
+
+inline int hit_test_trace_segmented(const RECT &rc, size_t count, POINT pt) {
+  if (count == 0U || !PtInRect(&rc, pt)) return -1;
+  const int pad = 2;
+  const int inner_left = rc.left + pad;
+  const int inner_right = rc.right - pad;
+  if (inner_right <= inner_left) return -1;
+  const int gap = 2;
+  const int total_gap = static_cast<int>(count > 1U ? (count - 1U) : 0U) * gap;
+  const int seg_w = (inner_right - inner_left - total_gap) / static_cast<int>(count);
+  if (seg_w <= 0) return -1;
+  for (size_t i = 0U; i < count; ++i) {
+    const int sx = inner_left + static_cast<int>(i) * (seg_w + gap);
+    const int sx_r = (i + 1U == count) ? inner_right : (sx + seg_w);
+    RECT seg_rc = {sx, rc.top + pad, sx_r, rc.bottom - pad};
+    if (PtInRect(&seg_rc, pt)) return static_cast<int>(i);
   }
+  return -1;
 }
 
 inline void apply_trace_filter_change(HWND hwnd) {
@@ -1160,16 +1174,21 @@ inline void paint_main(HWND hwnd) {
     if (s.active_tab == 1 || s.active_tab == 2) {
       ui::draw_toolbar(hdc, 22, 178, cw, 46, s.theme);
       if (s.active_tab == 2) {
-        RECT chip_rc[4];
-        compute_trace_chip_rects(cw, chip_rc);
+        const RECT seg_rc = compute_trace_segmented_rect(cw);
+        size_t n_seg = 0U;
+        const char *const *seg_base = nflow_studio_cli::trace_filter_segmented_labels(&n_seg);
         const size_t cnts[4] = {
             s.trace_counts.all, s.trace_counts.cached, s.trace_counts.errors, s.trace_counts.ok_2xx};
-        for (int ci = 0; ci < 4; ci++) {
-          const wchar_t *wlbl = (ci == 0) ? L"All" : (ci == 1) ? L"Cached" : (ci == 2) ? L"Errors" : L"2xx OK";
-          const std::wstring wcnt = std::to_wstring(static_cast<unsigned long long>(cnts[ci]));
-          ui::draw_chip(hdc, chip_rc[ci], wlbl, s.trace_filter_idx == ci, s.theme, wcnt.c_str(), !s.online);
+        std::wstring seg_w[4];
+        const wchar_t *seg_ptrs[4] = {nullptr, nullptr, nullptr, nullptr};
+        for (size_t ci = 0U; ci < n_seg && ci < 4U; ci++) {
+          const std::string lbl = std::string(seg_base[ci]) + " (" +
+                                  std::to_string(static_cast<unsigned long long>(cnts[ci])) + ")";
+          seg_w[ci] = ui::utf8_to_wide(lbl.c_str());
+          seg_ptrs[ci] = seg_w[ci].c_str();
         }
-        const int summary_left = chip_rc[3].right + 12;
+        ui::draw_segmented(hdc, seg_rc, seg_ptrs, n_seg, s.trace_filter_idx, s.theme, true, !s.online);
+        const int summary_left = seg_rc.right + 12;
         if (summary_left < 22 + cw) {
           const std::string match_txt =
               std::to_string(static_cast<unsigned long long>(s.trace_matched_count)) + " / " +
@@ -2406,18 +2425,18 @@ inline LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         RECT cli;
         GetClientRect(hwnd, &cli);
         const int cw = (cli.right > 44) ? (cli.right - 44) : 100;
-        RECT chip_rc[4];
-        compute_trace_chip_rects(cw, chip_rc);
+        const RECT seg_rc = compute_trace_segmented_rect(cw);
         POINT pt = {static_cast<short>(LOWORD(lp)), static_cast<short>(HIWORD(lp))};
-        for (int ci = 0; ci < 4; ci++) {
-          if (PtInRect(&chip_rc[ci], pt)) {
-            g_state->trace_filter_idx = ci;
-            if (g_state->combo_trace_filter) {
-              SendMessageW(g_state->combo_trace_filter, CB_SETCURSEL, ci, 0);
-            }
-            apply_trace_filter_change(hwnd);
-            return 0;
+        size_t n_seg = 0U;
+        (void)nflow_studio_cli::trace_filter_segmented_labels(&n_seg);
+        const int hit = hit_test_trace_segmented(seg_rc, n_seg, pt);
+        if (hit >= 0) {
+          g_state->trace_filter_idx = hit;
+          if (g_state->combo_trace_filter) {
+            SendMessageW(g_state->combo_trace_filter, CB_SETCURSEL, hit, 0);
           }
+          apply_trace_filter_change(hwnd);
+          return 0;
         }
       } else if (g_state && g_state->active_tab == 4) {
         RECT cli;

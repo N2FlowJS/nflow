@@ -42,6 +42,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Expanded `test_eval_batch_and_compare_json()` in `tests/test_nflow.c` covering top-level arrays, false `[` strings, empty arrays, unterminated objects, blank eval inputs, and blank compare inputs.
 
 ### Added
+- **Shared `nui` `SegmentedControl` Trace Filter Bar in `nflow-studio` (`apps/studio_cli.hpp`, `apps/linux-studio/`, `apps/win-studio/`, `tests/test_studio_cli.cpp`)**:
+  - Added `trace_filter_segmented_labels()` in `apps/studio_cli.hpp` (tested in `nflow_studio_cli_suite`) exposing the 4 normalized `TraceFilterMode` labels (`All`, `Cached`, `Errors`, `2xx OK`).
+  - Added `linux_studio::ui::make_segmented()` / `ui::set_segmented_active()` (`nui::gtk3::*` with GTK3 fallback) replacing the trace filter chip bar with a compact pill segmented control keeping live per-mode counts.
+  - Added `win_studio::ui::draw_segmented()` (`nui::win32::draw_segmented()` with pure-GDI `RoundRect` fallback) and hit-tested `WM_LBUTTONDOWN` switching on the Win32 Traces tab without overlapping the match summary.
+
 - **Shared `nui` `Callout` MCP Security Note in `nflow-studio` (`apps/studio_cli.hpp`, `apps/linux-studio/`, `apps/win-studio/`, `tests/test_studio_cli.cpp`)**:
   - Added `StudioCalloutCopy`, `is_loopback_gateway_url()`, and `format_mcp_callout()` in `apps/studio_cli.hpp` (verified in `nflow_studio_cli_suite`) returning a concise `.mcp.json` / `NFLOW_API_KEY` security note (`"neutral"` for loopback URLs, `"warn"` for non-loopback endpoints).
   - Added `linux_studio::ui::make_callout()` (`nui::gtk3::make_callout()` with GTK3 fallback) rendered directly above the `.mcp.json` code block inside the Config tab accordion.

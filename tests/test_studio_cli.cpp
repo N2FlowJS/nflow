@@ -952,6 +952,21 @@ static void test_format_mcp_callout() {
   CHECK(std::strcmp(remote_lan.tone, "warn") == 0);
 }
 
+static void test_trace_filter_segmented_labels() {
+  using nflow_studio_cli::trace_filter_chip_short_label;
+  using nflow_studio_cli::trace_filter_segmented_labels;
+
+  size_t count = 0U;
+  const char *const *labels = trace_filter_segmented_labels(&count);
+  CHECK(labels != nullptr);
+  CHECK(count == 4U);
+  for (size_t i = 0U; i < count; ++i) {
+    CHECK(labels[i] != nullptr);
+    CHECK(std::strcmp(labels[i], trace_filter_chip_short_label(static_cast<int>(i))) == 0);
+  }
+  CHECK(trace_filter_segmented_labels(nullptr) == labels);
+}
+
 int main() {
   test_parse_studio_args();
   test_build_config_patch_json();
@@ -980,6 +995,7 @@ int main() {
   test_format_gateway_avatar();
   test_build_gateway_timeline();
   test_format_mcp_callout();
+  test_trace_filter_segmented_labels();
   if (g_failures > 0) {
     std::fprintf(stderr, "test_studio_cli: %d failure(s)\n", g_failures);
     return 1;
