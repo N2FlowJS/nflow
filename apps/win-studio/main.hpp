@@ -1031,6 +1031,14 @@ inline void paint_main(HWND hwnd) {
         s.health_status.gateway_label.c_str(),
         s.health_status.gateway_tone,
         s.theme);
+    SIZE sub_sz = {0, 0};
+    GetTextExtentPoint32A(hdc, sub, static_cast<int>(std::strlen(sub)), &sub_sz);
+    const int hdr_text_end = 64 + sub_sz.cx + 12;
+    if (badge.left - 38 > hdr_text_end && badge.left - 38 > 290) {
+      const auto av = nflow_studio_cli::format_gateway_avatar(s.online);
+      RECT av_rc = {badge.left - 38, 21, badge.left - 8, 51};
+      ui::draw_avatar(hdc, av_rc, av.label, s.theme, av.tone);
+    }
   }
 
   const auto &tab_meta = nflow_studio_cli::studio_tab_meta(s.active_tab);

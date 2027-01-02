@@ -893,6 +893,20 @@ static void test_format_cache_mode_tag() {
   CHECK(std::strcmp(off.label, "Cache Off") == 0 && std::strcmp(off.tone, "neutral") == 0);
 }
 
+static void test_format_gateway_avatar() {
+  using nflow_studio_cli::format_gateway_avatar;
+
+  const auto on = format_gateway_avatar(true);
+  CHECK(std::strcmp(on.label, "N Flow") == 0);
+  CHECK(std::strcmp(on.tooltip, "nflow Gateway Online") == 0);
+  CHECK(std::strcmp(on.tone, "ok") == 0);
+
+  const auto off = format_gateway_avatar(false);
+  CHECK(std::strcmp(off.label, "N Flow") == 0);
+  CHECK(std::strcmp(off.tooltip, "nflow Gateway Offline") == 0);
+  CHECK(std::strcmp(off.tone, "neutral") == 0);
+}
+
 int main() {
   test_parse_studio_args();
   test_build_config_patch_json();
@@ -918,6 +932,7 @@ int main() {
   test_studio_shortcuts();
   test_format_copy_button_label();
   test_format_cache_mode_tag();
+  test_format_gateway_avatar();
   if (g_failures > 0) {
     std::fprintf(stderr, "test_studio_cli: %d failure(s)\n", g_failures);
     return 1;

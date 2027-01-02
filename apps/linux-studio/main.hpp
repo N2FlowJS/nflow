@@ -1233,11 +1233,14 @@ inline int run_studio(int argc, char **argv) {
   gtk_box_pack_start(GTK_BOX(title_box), sub, FALSE, FALSE, 0);
   gtk_box_pack_start(GTK_BOX(hdr), title_box, FALSE, FALSE, 0);
 
+  s.gw_avatar_slot = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
+  gtk_widget_set_valign(s.gw_avatar_slot, GTK_ALIGN_CENTER);
   s.conn_badge_slot = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
   gtk_widget_set_valign(s.conn_badge_slot, GTK_ALIGN_CENTER);
   s.nbase_dot_slot = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
   gtk_widget_set_valign(s.nbase_dot_slot, GTK_ALIGN_CENTER);
   s.set_health_indicators(nflow_studio_cli::summarize_health_indicators(false, false, ""));
+  gtk_box_pack_start(GTK_BOX(hdr), s.gw_avatar_slot, FALSE, FALSE, 2);
   gtk_box_pack_start(GTK_BOX(hdr), s.conn_badge_slot, FALSE, FALSE, 6);
   gtk_box_pack_start(GTK_BOX(hdr), s.nbase_dot_slot, FALSE, FALSE, 4);
 

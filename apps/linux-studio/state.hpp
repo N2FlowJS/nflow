@@ -32,6 +32,7 @@ struct State {
   GtkWidget *notebook = nullptr;
   GtkWidget *theme_btn = nullptr;
   GtkWidget *status_toast_slot = nullptr;
+  GtkWidget *gw_avatar_slot = nullptr;
   GtkWidget *conn_badge_slot = nullptr;
   GtkWidget *nbase_dot_slot = nullptr;
   GtkWidget *gw_btn = nullptr;
@@ -124,6 +125,11 @@ struct State {
 
   void set_conn_badge(const char *label, const char *tone = "neutral") {
     if (conn_badge_slot) ui::set_badge(conn_badge_slot, label, tone);
+    if (gw_avatar_slot) {
+      const bool is_online = (tone && std::strcmp(tone, "ok") == 0);
+      const auto av = nflow_studio_cli::format_gateway_avatar(is_online);
+      ui::set_avatar(gw_avatar_slot, av.label, av.tone, 30, av.tooltip);
+    }
   }
 
   void set_health_indicators(const nflow_studio_cli::HealthStatusIndicators &hs) {

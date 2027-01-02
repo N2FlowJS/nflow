@@ -38,6 +38,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Expanded `test_eval_batch_and_compare_json()` in `tests/test_nflow.c` covering top-level arrays, false `[` strings, empty arrays, unterminated objects, blank eval inputs, and blank compare inputs.
 
 ### Added
+- **Shared `nui` `Avatar` Gateway Status Indicator in `nflow-studio` (`apps/studio_cli.hpp`, `apps/linux-studio/`, `apps/win-studio/`, `tests/test_studio_cli.cpp`)**:
+  - Added `StudioAvatarCopy` and `format_gateway_avatar()` in `apps/studio_cli.hpp` (tested in `nflow_studio_cli_suite`) mapping online/offline state to label `"N Flow"` (initials `"NF"`), tooltip, and semantic tone (`ok` / `neutral`).
+  - Added `linux_studio::ui::make_avatar()` / `ui::set_avatar()` (`nui::gtk3::make_avatar()` with GTK fallback) and a live `gw_avatar_slot` in the header synced with gateway status updates.
+  - Added `win_studio::ui::draw_avatar()` (`nui::win32::draw_avatar()` with pure-GDI `Ellipse` fallback) rendered to the left of the header gateway badge with subtitle-width collision guard.
+
 - **Shared `nui` `Tag` Cache-Mode Indicator in `nflow-studio` (`apps/studio_cli.hpp`, `apps/linux-studio/`, `apps/win-studio/`, `tests/test_studio_cli.cpp`)**:
   - Added `CacheModeTagCopy` and `format_cache_mode_tag()` in `apps/studio_cli.hpp` (tested in `nflow_studio_cli_suite`) mapping `(exact_on, semantic_on)` to semantic labels and tones (`Exact + Semantic`, `Exact Only`, `Semantic Only`, `Cache Off`).
   - Added `linux_studio::ui::make_tag()` / `ui::set_tag()` (`nui::gtk3::make_tag()` with GTK fallback) and a live `cfg_cache_tag_slot` beside the Config cache switches synced on refresh and toggle events.

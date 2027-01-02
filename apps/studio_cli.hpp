@@ -2079,6 +2079,17 @@ inline CacheModeTagCopy format_cache_mode_tag(bool exact_on, bool semantic_on) {
   return {"Cache Off", "neutral"};
 }
 
+struct StudioAvatarCopy {
+  const char *label;
+  const char *tooltip;
+  const char *tone;
+};
+
+inline StudioAvatarCopy format_gateway_avatar(bool online) {
+  if (online) return {"N Flow", "nflow Gateway Online", "ok"};
+  return {"N Flow", "nflow Gateway Offline", "neutral"};
+}
+
 }  // namespace nflow_studio_cli
 
 #endif

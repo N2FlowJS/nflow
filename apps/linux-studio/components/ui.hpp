@@ -1115,6 +1115,66 @@ inline void set_tag(GtkWidget *slot, const char *label, const char *tone = "neut
   gtk_widget_show_all(slot);
 }
 
+inline GtkWidget *make_avatar(
+    const char *label,
+    const char *tone = "neutral",
+    int size_px = 30,
+    const char *tooltip = nullptr) {
+#ifdef NFLOW_HAS_NUI
+  GtkWidget *av = nui::gtk3::make_avatar(label, to_nui_tone(tone), size_px);
+  if (av && tooltip && tooltip[0] != '\0') {
+    gtk_widget_set_tooltip_text(av, tooltip);
+  }
+  return av;
+#else
+  std::string initials;
+  bool take_next = true;
+  if (label) {
+    for (const unsigned char *p = reinterpret_cast<const unsigned char *>(label); *p != '\0'; ++p) {
+      if (*p == ' ' || *p == '\t' || *p == '-' || *p == '_') {
+        take_next = true;
+        continue;
+      }
+      if (take_next && initials.size() < 2U) {
+        char c = static_cast<char>(*p);
+        if (c >= 'a' && c <= 'z') c = static_cast<char>(c - ('a' - 'A'));
+        initials.push_back(c);
+        take_next = false;
+      }
+    }
+  }
+  if (initials.empty()) initials = "?";
+  GtkWidget *lbl = gtk_label_new(initials.c_str());
+  const int sz = (size_px >= 16) ? size_px : 30;
+  gtk_widget_set_size_request(lbl, sz, sz);
+  gtk_widget_set_halign(lbl, GTK_ALIGN_CENTER);
+  gtk_widget_set_valign(lbl, GTK_ALIGN_CENTER);
+  add_class(lbl, (tone && std::strcmp(tone, "ok") == 0) ? "nb-badge-ok"
+                 : ((tone && std::strcmp(tone, "warn") == 0) ? "nb-badge-warn"
+                    : ((tone && std::strcmp(tone, "err") == 0) ? "nb-badge-err" : "nb-muted")));
+  if (tooltip && tooltip[0] != '\0') {
+    gtk_widget_set_tooltip_text(lbl, tooltip);
+  } else if (label && label[0] != '\0') {
+    gtk_widget_set_tooltip_text(lbl, label);
+  }
+  return lbl;
+#endif
+}
+
+inline void set_avatar(
+    GtkWidget *slot,
+    const char *label,
+    const char *tone = "neutral",
+    int size_px = 30,
+    const char *tooltip = nullptr) {
+  if (!slot) return;
+  clear_container(slot);
+  GtkWidget *av = make_avatar(label, tone, size_px, tooltip);
+  gtk_widget_set_valign(av, GTK_ALIGN_CENTER);
+  gtk_box_pack_start(GTK_BOX(slot), av, FALSE, FALSE, 0);
+  gtk_widget_show_all(slot);
+}
+
 }  // namespace linux_studio::ui
 
 #endif  // !_WIN32

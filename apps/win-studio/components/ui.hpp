@@ -1659,6 +1659,71 @@ inline void draw_tag(
 #endif
 }
 
+inline void draw_avatar(
+    HDC hdc,
+    const RECT &rc,
+    const char *label,
+    const Theme &t,
+    const char *tone = "neutral") {
+  if (!hdc || rc.right <= rc.left || rc.bottom <= rc.top) return;
+  const std::wstring wlabel = utf8_to_wide(label ? label : "");
+#ifdef NFLOW_HAS_NUI
+  nui::win32::Win32Theme nt;
+  nt.palette = t.nui_palette();
+  nt.dark = t.dark;
+  nt.font_ui = t.font_ui;
+  nt.font_bold = t.font_bold;
+  nt.font_mono = t.font_mono;
+  nui::win32::draw_avatar(hdc, rc, wlabel.c_str(), nt, to_nui_tone(tone));
+#else
+  const bool is_ok = tone && std::strcmp(tone, "ok") == 0;
+  const bool is_err = tone && std::strcmp(tone, "err") == 0;
+  const COLORREF bg = is_ok ? t.green_bg : (is_err ? RGB(254, 226, 226) : t.bg);
+  const COLORREF bd = is_ok ? t.green_tx : (is_err ? t.accent : t.border);
+  const COLORREF tx = is_ok ? t.green_tx : (is_err ? t.accent : t.muted);
+  const int w = rc.right - rc.left;
+  const int h = rc.bottom - rc.top;
+  const int d = (w < h) ? w : h;
+  const int x0 = rc.left + (w - d) / 2;
+  const int y0 = rc.top + (h - d) / 2;
+  RECT crc = {x0, y0, x0 + d, y0 + d};
+  HBRUSH br = CreateSolidBrush(bg);
+  HPEN pen = CreatePen(PS_SOLID, 1, bd);
+  HGDIOBJ obr = SelectObject(hdc, br);
+  HGDIOBJ open = SelectObject(hdc, pen);
+  Ellipse(hdc, crc.left, crc.top, crc.right, crc.bottom);
+  SelectObject(hdc, obr);
+  SelectObject(hdc, open);
+  DeleteObject(br);
+  DeleteObject(pen);
+  wchar_t initials[3] = {L'?', L'\0', L'\0'};
+  size_t count = 0U;
+  bool take_next = true;
+  for (const wchar_t *q = wlabel.c_str(); *q != L'\0' && count < 2U; ++q) {
+    if (*q == L' ' || *q == L'\t' || *q == L'-' || *q == L'_') {
+      take_next = true;
+      continue;
+    }
+    if (take_next) {
+      wchar_t ch = *q;
+      if (ch >= L'a' && ch <= L'z') ch = static_cast<wchar_t>(ch - (L'a' - L'A'));
+      initials[count++] = ch;
+      take_next = false;
+    }
+  }
+  if (count > 0U) initials[count] = L'\0';
+  HFONT f = t.font_bold ? t.font_bold : t.font_ui;
+  HGDIOBJ old_font = f ? SelectObject(hdc, f) : nullptr;
+  const int obk = SetBkMode(hdc, TRANSPARENT);
+  const COLORREF otx = SetTextColor(hdc, tx);
+  DrawTextW(hdc, initials, -1, &crc,
+            DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+  if (old_font) SelectObject(hdc, old_font);
+  SetBkMode(hdc, obk);
+  SetTextColor(hdc, otx);
+#endif
+}
+
 inline std::wstring get_window_text_wide(HWND ctrl) {
   if (!ctrl) return L"";
   int len = GetWindowTextLengthW(ctrl);
