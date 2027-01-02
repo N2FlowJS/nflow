@@ -1079,6 +1079,42 @@ inline GtkWidget *make_kbd_group(
 #endif
 }
 
+inline GtkWidget *make_tag(
+    const char *label,
+    const char *tone = "neutral",
+    bool removable = false,
+    GtkWidget **out_remove_btn = nullptr) {
+#ifdef NFLOW_HAS_NUI
+  return nui::gtk3::make_tag(label, to_nui_tone(tone), removable, out_remove_btn);
+#else
+  GtkWidget *box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
+  const std::string txt = std::string("[") + (label ? label : "") + "]";
+  GtkWidget *lbl = gtk_label_new(txt.c_str());
+  add_class(lbl, (tone && std::strcmp(tone, "ok") == 0) ? "nb-badge-ok"
+                 : ((tone && std::strcmp(tone, "warn") == 0) ? "nb-badge-warn"
+                    : ((tone && std::strcmp(tone, "err") == 0) ? "nb-badge-err" : "nb-muted")));
+  gtk_box_pack_start(GTK_BOX(box), lbl, FALSE, FALSE, 0);
+  if (removable) {
+    GtkWidget *rm = gtk_button_new_with_label("\xC3\x97");
+    gtk_button_set_relief(GTK_BUTTON(rm), GTK_RELIEF_NONE);
+    gtk_box_pack_start(GTK_BOX(box), rm, FALSE, FALSE, 0);
+    if (out_remove_btn) *out_remove_btn = rm;
+  } else if (out_remove_btn) {
+    *out_remove_btn = nullptr;
+  }
+  return box;
+#endif
+}
+
+inline void set_tag(GtkWidget *slot, const char *label, const char *tone = "neutral") {
+  if (!slot) return;
+  clear_container(slot);
+  GtkWidget *tag = make_tag(label, tone, false, nullptr);
+  gtk_widget_set_valign(tag, GTK_ALIGN_CENTER);
+  gtk_box_pack_start(GTK_BOX(slot), tag, FALSE, FALSE, 0);
+  gtk_widget_show_all(slot);
+}
+
 }  // namespace linux_studio::ui
 
 #endif  // !_WIN32

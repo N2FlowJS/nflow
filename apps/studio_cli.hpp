@@ -2067,6 +2067,18 @@ inline const char *format_copy_button_label(const char *idle_label, bool copied)
   return (idle_label && idle_label[0] != '\0') ? idle_label : "Copy";
 }
 
+struct CacheModeTagCopy {
+  const char *label;
+  const char *tone;
+};
+
+inline CacheModeTagCopy format_cache_mode_tag(bool exact_on, bool semantic_on) {
+  if (exact_on && semantic_on) return {"Exact + Semantic", "ok"};
+  if (exact_on) return {"Exact Only", "ok"};
+  if (semantic_on) return {"Semantic Only", "warn"};
+  return {"Cache Off", "neutral"};
+}
+
 }  // namespace nflow_studio_cli
 
 #endif

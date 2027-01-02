@@ -877,6 +877,22 @@ static void test_format_copy_button_label() {
   CHECK(std::strcmp(format_copy_button_label(nullptr, true), "Copied!") == 0);
 }
 
+static void test_format_cache_mode_tag() {
+  using nflow_studio_cli::format_cache_mode_tag;
+
+  const auto both = format_cache_mode_tag(true, true);
+  CHECK(std::strcmp(both.label, "Exact + Semantic") == 0 && std::strcmp(both.tone, "ok") == 0);
+
+  const auto exact = format_cache_mode_tag(true, false);
+  CHECK(std::strcmp(exact.label, "Exact Only") == 0 && std::strcmp(exact.tone, "ok") == 0);
+
+  const auto sem = format_cache_mode_tag(false, true);
+  CHECK(std::strcmp(sem.label, "Semantic Only") == 0 && std::strcmp(sem.tone, "warn") == 0);
+
+  const auto off = format_cache_mode_tag(false, false);
+  CHECK(std::strcmp(off.label, "Cache Off") == 0 && std::strcmp(off.tone, "neutral") == 0);
+}
+
 int main() {
   test_parse_studio_args();
   test_build_config_patch_json();
@@ -901,6 +917,7 @@ int main() {
   test_format_activity_spinner();
   test_studio_shortcuts();
   test_format_copy_button_label();
+  test_format_cache_mode_tag();
   if (g_failures > 0) {
     std::fprintf(stderr, "test_studio_cli: %d failure(s)\n", g_failures);
     return 1;

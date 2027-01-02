@@ -38,6 +38,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Expanded `test_eval_batch_and_compare_json()` in `tests/test_nflow.c` covering top-level arrays, false `[` strings, empty arrays, unterminated objects, blank eval inputs, and blank compare inputs.
 
 ### Added
+- **Shared `nui` `Tag` Cache-Mode Indicator in `nflow-studio` (`apps/studio_cli.hpp`, `apps/linux-studio/`, `apps/win-studio/`, `tests/test_studio_cli.cpp`)**:
+  - Added `CacheModeTagCopy` and `format_cache_mode_tag()` in `apps/studio_cli.hpp` (tested in `nflow_studio_cli_suite`) mapping `(exact_on, semantic_on)` to semantic labels and tones (`Exact + Semantic`, `Exact Only`, `Semantic Only`, `Cache Off`).
+  - Added `linux_studio::ui::make_tag()` / `ui::set_tag()` (`nui::gtk3::make_tag()` with GTK fallback) and a live `cfg_cache_tag_slot` beside the Config cache switches synced on refresh and toggle events.
+  - Added `win_studio::ui::draw_tag()` (`nui::win32::draw_tag()` with pure-GDI `RoundRect` fallback) rendering the live cache-mode tag pill inside the Config card header.
+
 - **Shared `nui` `CopyButton` Integration in `nflow-studio` (`apps/studio_cli.hpp`, `apps/linux-studio/`, `apps/win-studio/`, `tests/test_studio_cli.cpp`)**:
   - Added `format_copy_button_label()` in `apps/studio_cli.hpp` (tested in `nflow_studio_cli_suite`) unifying idle/copied button labels across Linux and Win32 Studios.
   - Added `linux_studio::ui::make_copy_button()` and `ui::set_copy_button_text()` (`nui::gtk3::make_copy_button()` with GTK clipboard/timer fallback) and wired them into `show_info_dialog()` and the `.mcp.json` Configuration block (keeping `"nui-copy-text"` synchronized when the gateway URL changes).

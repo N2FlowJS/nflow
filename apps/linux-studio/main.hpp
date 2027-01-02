@@ -316,6 +316,12 @@ inline void refresh_config(State &s) {
   if (s.cfg_semantic && nflow_json_get_bool(body.c_str(), "enable_semantic_cache", &sm)) {
     ui::set_switch_active(s.cfg_semantic, sm);
   }
+  if (s.cfg_cache_tag_slot) {
+    const auto tag = nflow_studio_cli::format_cache_mode_tag(
+        s.cfg_exact ? ui::get_switch_active(s.cfg_exact) : ex,
+        s.cfg_semantic ? ui::get_switch_active(s.cfg_semantic) : sm);
+    ui::set_tag(s.cfg_cache_tag_slot, tag.label, tag.tone);
+  }
   if (s.cfg_thresh && nflow_json_get_double(body.c_str(), "semantic_threshold", &th)) {
     gtk_range_set_value(GTK_RANGE(s.cfg_thresh), th);
   }
@@ -1511,6 +1517,36 @@ inline int run_studio(int argc, char **argv) {
   GtkWidget *cfg_sw_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 18);
   gtk_box_pack_start(GTK_BOX(cfg_sw_row), cfg_ex_row, FALSE, FALSE, 0);
   gtk_box_pack_start(GTK_BOX(cfg_sw_row), cfg_sm_row, FALSE, FALSE, 0);
+  s.cfg_cache_tag_slot = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
+  {
+    const auto tag = nflow_studio_cli::format_cache_mode_tag(true, true);
+    ui::set_tag(s.cfg_cache_tag_slot, tag.label, tag.tone);
+  }
+  gtk_box_pack_end(GTK_BOX(cfg_sw_row), s.cfg_cache_tag_slot, FALSE, FALSE, 0);
+  auto sync_cache_tag = +[](GObject *, GParamSpec *, gpointer data) {
+    auto *st = static_cast<State *>(data);
+    if (!st || !st->cfg_cache_tag_slot) return;
+    const auto tag = nflow_studio_cli::format_cache_mode_tag(
+        st->cfg_exact && ui::get_switch_active(st->cfg_exact),
+        st->cfg_semantic && ui::get_switch_active(st->cfg_semantic));
+    ui::set_tag(st->cfg_cache_tag_slot, tag.label, tag.tone);
+  };
+#ifdef NFLOW_HAS_NUI
+  g_signal_connect(s.cfg_exact, "notify::active", G_CALLBACK(sync_cache_tag), &s);
+  g_signal_connect(s.cfg_semantic, "notify::active", G_CALLBACK(sync_cache_tag), &s);
+#else
+  auto sync_cache_tag_toggle = +[](GtkToggleButton *, gpointer data) {
+    auto *st = static_cast<State *>(data);
+    if (!st || !st->cfg_cache_tag_slot) return;
+    const auto tag = nflow_studio_cli::format_cache_mode_tag(
+        st->cfg_exact && ui::get_switch_active(st->cfg_exact),
+        st->cfg_semantic && ui::get_switch_active(st->cfg_semantic));
+    ui::set_tag(st->cfg_cache_tag_slot, tag.label, tag.tone);
+  };
+  (void)sync_cache_tag;
+  g_signal_connect(s.cfg_exact, "toggled", G_CALLBACK(sync_cache_tag_toggle), &s);
+  g_signal_connect(s.cfg_semantic, "toggled", G_CALLBACK(sync_cache_tag_toggle), &s);
+#endif
   s.cfg_thresh = gtk_scale_new_with_range(GTK_ORIENTATION_HORIZONTAL, 0.5, 0.99, 0.01);
   gtk_range_set_value(GTK_RANGE(s.cfg_thresh), 0.92);
   s.cfg_rate_limit = ui::make_input(nullptr, "0", true);

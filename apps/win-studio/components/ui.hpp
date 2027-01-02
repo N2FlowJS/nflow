@@ -1612,6 +1612,53 @@ inline void draw_copy_button(
 #endif
 }
 
+inline void draw_tag(
+    HDC hdc,
+    const RECT &rc,
+    const char *label,
+    const Theme &t,
+    const char *tone = "neutral",
+    bool removable = false) {
+  if (!hdc || rc.right <= rc.left || rc.bottom <= rc.top) return;
+  const std::wstring wlabel = utf8_to_wide(label ? label : "");
+#ifdef NFLOW_HAS_NUI
+  nui::win32::Win32Theme nt;
+  nt.palette = t.nui_palette();
+  nt.dark = t.dark;
+  nt.font_ui = t.font_ui;
+  nt.font_bold = t.font_bold;
+  nt.font_mono = t.font_mono;
+  nui::win32::draw_tag(hdc, rc, wlabel.c_str(), nt, to_nui_tone(tone), removable);
+#else
+  const bool is_ok = tone && std::strcmp(tone, "ok") == 0;
+  const bool is_err = tone && std::strcmp(tone, "err") == 0;
+  const COLORREF bg = is_ok ? t.green_bg : (is_err ? RGB(254, 226, 226) : t.bg);
+  const COLORREF bd = is_ok ? t.green_tx : (is_err ? t.accent : t.border);
+  const COLORREF tx = is_ok ? t.green_tx : (is_err ? t.accent : t.muted);
+  const int h = rc.bottom - rc.top;
+  HBRUSH br = CreateSolidBrush(bg);
+  HPEN pen = CreatePen(PS_SOLID, 1, bd);
+  HGDIOBJ obr = SelectObject(hdc, br);
+  HGDIOBJ open = SelectObject(hdc, pen);
+  RoundRect(hdc, rc.left, rc.top, rc.right, rc.bottom, h, h);
+  SelectObject(hdc, obr);
+  SelectObject(hdc, open);
+  DeleteObject(br);
+  DeleteObject(pen);
+  HGDIOBJ old_font = t.font_ui ? SelectObject(hdc, t.font_ui) : nullptr;
+  const int obk = SetBkMode(hdc, TRANSPARENT);
+  const COLORREF otx = SetTextColor(hdc, tx);
+  RECT trc = {rc.left + 9, rc.top, rc.right - (removable ? 20 : 9), rc.bottom};
+  if (trc.right > trc.left) {
+    DrawTextW(hdc, wlabel.c_str(), -1, &trc,
+              DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+  }
+  if (old_font) SelectObject(hdc, old_font);
+  SetBkMode(hdc, obk);
+  SetTextColor(hdc, otx);
+#endif
+}
+
 inline std::wstring get_window_text_wide(HWND ctrl) {
   if (!ctrl) return L"";
   int len = GetWindowTextLengthW(ctrl);

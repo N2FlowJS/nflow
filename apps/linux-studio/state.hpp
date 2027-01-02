@@ -98,6 +98,7 @@ struct State {
   GtkWidget *cfg_budget_usd = nullptr;
   GtkWidget *cfg_mcp_tv = nullptr;
   GtkWidget *cfg_mcp_copy_btn = nullptr;
+  GtkWidget *cfg_cache_tag_slot = nullptr;
   bool cfg_synced = false;
 
   std::string http_call(const char *method, const char *path, const std::string &body = "", int *out_code = nullptr) {

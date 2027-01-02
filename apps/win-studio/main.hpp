@@ -1181,6 +1181,11 @@ inline void paint_main(HWND hwnd) {
   } else {
     const int cfg_card_h = (cli.bottom - 40) - 178;
     ui::draw_card(hdc, 22, 178, cw, cfg_card_h, s.theme);
+    if (cw >= 320) {
+      const auto ctag = nflow_studio_cli::format_cache_mode_tag(s.cfg_exact_on, s.cfg_semantic_on);
+      RECT tag_rc = {22 + cw - 156, 188, 22 + cw - 14, 212};
+      ui::draw_tag(hdc, tag_rc, ctag.label, s.theme, ctag.tone, false);
+    }
     if (cfg_card_h >= 290) {
       const RECT acc_rc = win_mcp_accordion_rect(cli);
       const int mcp_w = acc_rc.right - acc_rc.left;
