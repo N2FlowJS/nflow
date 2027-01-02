@@ -398,6 +398,7 @@ static void test_updater_validators(void);
 static void test_config_file_and_json_number_guards(void);
 static void test_cache_hardening(void);
 static void test_sse_stream_failover_and_circuit_breaker(void);
+static void test_http_request_and_json_float_hardening(void);
 
 int main(void) {
   printf("nflow v%s C11 test suite\n", NFLOW_VERSION_STR);
@@ -425,6 +426,7 @@ int main(void) {
   RUN_TEST(test_config_file_and_json_number_guards);
   RUN_TEST(test_cache_hardening);
   RUN_TEST(test_sse_stream_failover_and_circuit_breaker);
+  RUN_TEST(test_http_request_and_json_float_hardening);
   printf("Summary: %d passed, 0 failed\n", g_pass);
   return 0;
 }
@@ -1872,4 +1874,113 @@ static void test_sse_stream_failover_and_circuit_breaker(void) {
   close(good_m.fd);
   CHECK(bad_m.hits == 2);
   CHECK(good_m.hits == 3);
+}
+
+typedef struct {
+  const char *raw;
+  size_t raw_len;
+  uint16_t port;
+  bool ready;
+} raw_http_sender_t;
+
+static void *raw_http_sender_thread(void *arg) {
+  raw_http_sender_t *ctx = (raw_http_sender_t *)arg;
+  int fd = socket(AF_INET, SOCK_STREAM, 0);
+  if (fd < 0) {
+    return NULL;
+  }
+  struct sockaddr_in addr;
+  memset(&addr, 0, sizeof(addr));
+  addr.sin_family = AF_INET;
+  addr.sin_port = htons(ctx->port);
+  inet_pton(AF_INET, "127.0.0.1", &addr.sin_addr);
+  if (connect(fd, (struct sockaddr *)&addr, sizeof(addr)) == 0) {
+    size_t sent = 0U;
+    while (sent < ctx->raw_len) {
+      ssize_t n = send(fd, ctx->raw + sent, ctx->raw_len - sent, 0);
+      if (n <= 0) break;
+      sent += (size_t)n;
+    }
+  }
+  close(fd);
+  return NULL;
+}
+
+static bool read_raw_http_req(
+    const char *raw,
+    size_t raw_len,
+    char *method,
+    size_t method_cap,
+    char *path,
+    size_t path_cap,
+    char **out_body,
+    size_t *out_len) {
+  uint16_t port = 0;
+  int sfd = bind_ephemeral(&port);
+  if (sfd < 0) return false;
+  raw_http_sender_t ctx = {raw, raw_len, port, true};
+  nflow_thread_t t;
+  if (nflow_thread_create(&t, raw_http_sender_thread, &ctx) != 0) {
+    close(sfd);
+    return false;
+  }
+  int cfd = accept(sfd, NULL, NULL);
+  bool ok = false;
+  if (cfd >= 0) {
+    ok = nflow_http_read_request_ex(
+        cfd, method, method_cap, path, path_cap, NULL, 0, out_body, out_len);
+    close(cfd);
+  }
+  nflow_thread_join(t);
+  close(sfd);
+  return ok;
+}
+
+static void test_http_request_and_json_float_hardening(void) {
+  char method[16], path[64];
+  char *body = NULL;
+  size_t blen = 0U;
+
+  /* 1. Zero-capacity guards prevent size_t underflow in sscanf format width. */
+  CHECK(!nflow_http_read_request_ex(0, method, 0, path, sizeof(path), NULL, 0, &body, &blen));
+  CHECK(!nflow_http_read_request_ex(0, method, sizeof(method), path, 0, NULL, 0, &body, &blen));
+
+  /* 2. Reject malformed, negative, overflowing, conflicting Content-Length, and truncated bodies. */
+  const char *bad_reqs[] = {
+      "POST /x HTTP/1.1\r\nContent-Length: -5\r\n\r\n",
+      "POST /x HTTP/1.1\r\nContent-Length: 4abc\r\n\r\nping",
+      "POST /x HTTP/1.1\r\nContent-Length: 99999999999999999999999999\r\n\r\n",
+      "POST /x HTTP/1.1\r\nContent-Length: 4\r\nContent-Length: 8\r\n\r\npingpong",
+      "POST /x HTTP/1.1\r\nContent-Length: 5, 5\r\n\r\nhello",
+      "POST /x HTTP/1.1\r\nContent-Length: 10\r\n\r\nabc",
+  };
+  for (size_t i = 0; i < sizeof(bad_reqs) / sizeof(bad_reqs[0]); i++) {
+    body = NULL;
+    blen = 0U;
+    CHECK(!read_raw_http_req(
+        bad_reqs[i], strlen(bad_reqs[i]), method, sizeof(method), path, sizeof(path), &body, &blen));
+    CHECK(body == NULL && blen == 0U);
+  }
+
+  /* 3. Accept identical duplicate Content-Length headers with exact body. */
+  const char *dup_ok = "POST /ok HTTP/1.1\r\nContent-Length: 4\r\nContent-Length: 4\r\n\r\nping";
+  body = NULL;
+  blen = 0U;
+  CHECK(read_raw_http_req(
+      dup_ok, strlen(dup_ok), method, sizeof(method), path, sizeof(path), &body, &blen));
+  CHECK(strcmp(method, "POST") == 0 && strcmp(path, "/ok") == 0);
+  CHECK(blen == 4U && body != NULL && strcmp(body, "ping") == 0);
+  free(body);
+
+  /* 4. Reject non-JSON / non-finite / hex float tokens in nflow_json_get_float_array(). */
+  float vec[4] = {0};
+  CHECK(nflow_json_get_float_array("{\"e\":[NaN,1.0]}", "e", vec, 4) == 0U);
+  CHECK(nflow_json_get_float_array("{\"e\":[Infinity,1.0]}", "e", vec, 4) == 0U);
+  CHECK(nflow_json_get_float_array("{\"e\":[-Infinity]}", "e", vec, 4) == 0U);
+  CHECK(nflow_json_get_float_array("{\"e\":[0x1p4,1.0]}", "e", vec, 4) == 0U);
+  CHECK(nflow_json_get_float_array("{\"e\":[+1.5]}", "e", vec, 4) == 0U);
+  CHECK(nflow_json_get_float_array("{\"e\":[1.25,2.5x]}", "e", vec, 4) == 1U);
+  CHECK(vec[0] == 1.25f);
+  CHECK(nflow_json_get_float_array("{\"e\":[0.5,-1.25,1e2]}", "e", vec, 4) == 3U);
+  CHECK(vec[0] == 0.5f && vec[1] == -1.25f && vec[2] == 100.0f);
 }

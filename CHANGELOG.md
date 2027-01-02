@@ -8,6 +8,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **Strict `Content-Length` Parsing, Truncated Body Rejection & Finite Float-Array Validation (`src/http.c`, `src/json.c`, `tests/test_nflow.c`)**:
+  - Replaced `parse_content_length()` with strict unsigned `parse_content_length_strict()` in `src/http.c` rejecting empty, negative, signed, trailing-garbage (e.g. `4abc`, `5, 5`), overflowing (`> 4 MiB`), and conflicting duplicate `Content-Length` headers (RFC 9110 §8.6), guarded `method_cap == 0 || path_cap == 0` against unsigned underflow, and rejected truncated request bodies on early EOF in `nflow_http_read_request_ex()`.
+  - Hardened `nflow_json_get_float_array()` in `src/json.c` to match `nflow_json_get_double()` by rejecting `NaN`, `Infinity`, `-Infinity`, hex float literals (`0x`/`-0x`), leading `+`, and missing JSON value-end delimiters.
+  - Added `test_http_request_and_json_float_hardening()` regression tests in `tests/test_nflow.c`.
+
 - **Exact Cache TTL Overflow Clamp & Tracer NULL Guards (`src/cache.c`, `src/trace.c`, `tests/test_nflow.c`)**:
   - Clamped `expires_ms` to `INT64_MAX` in `nflow_cache_put_exact()` when `now_ms > INT64_MAX - ttl_ms` (preventing signed 64-bit integer overflow / UBSan UB) and guarded `body_len >= SIZE_MAX`.
   - Added NULL-pointer guards in `nflow_tracer_init()`, `nflow_tracer_destroy()`, and `nflow_tracer_get_stats()`.

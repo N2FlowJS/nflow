@@ -125,11 +125,40 @@ static bool starts_with_ci(const char *s, const char *prefix) {
   return true;
 }
 
-static long parse_content_length(const char *hdr) {
+static bool parse_content_length_strict(const char *hdr, size_t *out_len) {
+  const size_t max_body = 4U * 1024U * 1024U;
+  bool found = false;
+  size_t parsed = 0U;
   const char *p = hdr;
   while (*p != '\0') {
     if ((p == hdr || p[-1] == '\n') && starts_with_ci(p, "content-length:")) {
-      return strtol(p + 15, NULL, 10);
+      const char *v = p + 15;
+      while (*v == ' ' || *v == '\t') {
+        v++;
+      }
+      if (*v < '0' || *v > '9') {
+        return false;
+      }
+      size_t cur = 0U;
+      while (*v >= '0' && *v <= '9') {
+        size_t d = (size_t)(*v - '0');
+        if (cur > (max_body - d) / 10U) {
+          return false;
+        }
+        cur = cur * 10U + d;
+        v++;
+      }
+      while (*v == ' ' || *v == '\t') {
+        v++;
+      }
+      if (*v != '\r' && *v != '\n' && *v != '\0') {
+        return false;
+      }
+      if (found && cur != parsed) {
+        return false;
+      }
+      found = true;
+      parsed = cur;
     }
     const char *nl = strchr(p, '\n');
     if (!nl) {
@@ -137,7 +166,8 @@ static long parse_content_length(const char *hdr) {
     }
     p = nl + 1;
   }
-  return -1;
+  *out_len = found ? parsed : 0U;
+  return true;
 }
 
 char *nflow_http_decode_chunked(const char *src, size_t src_len, size_t *out_len) {
@@ -676,7 +706,7 @@ bool nflow_http_read_request_ex(
     size_t auth_cap,
     char **out_body,
     size_t *out_body_len) {
-  if (!method || !path || !out_body || !out_body_len) {
+  if (!method || method_cap == 0 || !path || path_cap == 0 || !out_body || !out_body_len) {
     return false;
   }
   *out_body = NULL;
@@ -724,11 +754,8 @@ bool nflow_http_read_request_ex(
   size_t hdr_len = (size_t)(hdr_end - buf);
   buf[hdr_len] = '\0';
   extract_header_token(buf, auth_header, auth_cap);
-  long content_len = parse_content_length(buf);
-  if (content_len < 0) {
-    content_len = 0;
-  }
-  if ((size_t)content_len > 4U * 1024U * 1024U) {
+  size_t need = 0U;
+  if (!parse_content_length_strict(buf, &need)) {
     free(buf);
     return false;
   }
@@ -750,7 +777,6 @@ bool nflow_http_read_request_ex(
   }
 
   size_t body_off = hdr_len + 4;
-  size_t need = (size_t)content_len;
   while (len - body_off < need) {
     if (body_off + need + 1 > cap) {
       char *tmp = (char *)realloc(buf, body_off + need + 1);
@@ -763,7 +789,8 @@ bool nflow_http_read_request_ex(
     }
     ssize_t n = recv(fd, buf + len, (body_off + need) - len, 0);
     if (n <= 0) {
-      break;
+      free(buf);
+      return false;
     }
     len += (size_t)n;
   }

@@ -293,9 +293,16 @@ size_t nflow_json_get_float_array(const char *json, const char *key, float *out,
     if (*val == ']' || *val == '\0') {
       break;
     }
+    if (!(*val == '-' || isdigit((unsigned char)*val))) {
+      break;
+    }
+    if ((val[0] == '0' && (val[1] == 'x' || val[1] == 'X')) ||
+        (val[0] == '-' && val[1] == '0' && (val[2] == 'x' || val[2] == 'X'))) {
+      break;
+    }
     char *end = NULL;
     float f = strtof(val, &end);
-    if (end == val) {
+    if (end == val || !isfinite(f) || !is_json_value_end(*end)) {
       break;
     }
     out[count++] = f;
