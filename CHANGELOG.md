@@ -8,6 +8,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **Uninitialized HTTP Response Free & Updater JSON/Bounds Safety (`src/storage.c`, `src/http.c`, `src/gateway.c`, `tests/test_nflow.c`)**:
+  - Zero-initialized `nflow_http_response_t` before `nflow_http_request()` in `nflow_storage_save_trace_nbase()` / `nflow_storage_search_traces_nbase()` (`src/storage.c`) and moved `memset(out_res, 0, sizeof(*out_res))` (with NULL guard) ahead of `build_upstream_request_hdr()` in `nflow_http_request_ex()` (`src/http.c`), preventing `free()` on uninitialized stack garbage when invalid/CRLF-containing headers return `NFLOW_ERR_INVALID`.
+  - JSON-escaped all dynamic string fields (`err_buf`, `info.current`, `info.latest`, `info.tag`, `info.asset_name`, `info.download_url`, `info.release_url`) in `handle_check_update()` and `handle_install_update()` (`src/gateway.c`) and clamped `snprintf()` lengths via `clamp_snprintf_len()` before `nflow_http_send_response()` to prevent stack buffer over-reads on truncated responses.
+  - Added regression assertions in `test_http_request_and_json_float_hardening()` (`tests/test_nflow.c`).
+
 - **Strict `Content-Length` Parsing, Truncated Body Rejection & Finite Float-Array Validation (`src/http.c`, `src/json.c`, `tests/test_nflow.c`)**:
   - Replaced `parse_content_length()` with strict unsigned `parse_content_length_strict()` in `src/http.c` rejecting empty, negative, signed, trailing-garbage (e.g. `4abc`, `5, 5`), overflowing (`> 4 MiB`), and conflicting duplicate `Content-Length` headers (RFC 9110 §8.6), guarded `method_cap == 0 || path_cap == 0` against unsigned underflow, and rejected truncated request bodies on early EOF in `nflow_http_read_request_ex()`.
   - Hardened `nflow_json_get_float_array()` in `src/json.c` to match `nflow_json_get_double()` by rejecting `NaN`, `Infinity`, `-Infinity`, hex float literals (`0x`/`-0x`), leading `+`, and missing JSON value-end delimiters.

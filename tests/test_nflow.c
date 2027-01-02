@@ -1983,4 +1983,31 @@ static void test_http_request_and_json_float_hardening(void) {
   CHECK(vec[0] == 1.25f);
   CHECK(nflow_json_get_float_array("{\"e\":[0.5,-1.25,1e2]}", "e", vec, 4) == 3U);
   CHECK(vec[0] == 0.5f && vec[1] == -1.25f && vec[2] == 100.0f);
+
+  /* 5. Uninitialized nflow_http_response_t must be safe to free after NFLOW_ERR_INVALID. */
+  nflow_http_response_t bad_res;
+  memset(&bad_res, 0xAA, sizeof(bad_res));
+  CHECK(nflow_http_request(
+            "127.0.0.1\r\nX-Inject: 1", 8080, "GET", "/", NULL, NULL, "application/json", NULL, 0, 100, &bad_res) ==
+        NFLOW_ERR_INVALID);
+  CHECK(bad_res.body == NULL && bad_res.body_len == 0U && bad_res.status_code == 0);
+  nflow_http_response_free(&bad_res);
+  CHECK(nflow_http_request("127.0.0.1", 8080, "GET", "/", NULL, NULL, "application/json", NULL, 0, 100, NULL) ==
+        NFLOW_ERR_INVALID);
+
+  /* 6. Storage nbase helpers must not crash/free garbage when nbase_api_key/host triggers NFLOW_ERR_INVALID. */
+  nflow_config_t bad_cfg;
+  nflow_config_init_default(&bad_cfg);
+  bad_cfg.enable_semantic_cache = true;
+  snprintf(bad_cfg.nbase_host, sizeof(bad_cfg.nbase_host), "127.0.0.1");
+  bad_cfg.nbase_port = 1307;
+  snprintf(bad_cfg.nbase_api_key, sizeof(bad_cfg.nbase_api_key), "tok\r\nInject: 1");
+  nflow_trace_t tr;
+  memset(&tr, 0, sizeof(tr));
+  snprintf(tr.endpoint, sizeof(tr.endpoint), "/v1/chat/completions");
+  nflow_storage_save_trace_nbase(&bad_cfg, 1ULL, &tr);
+  char *sjson = NULL;
+  size_t slen = 0U;
+  CHECK(nflow_storage_search_traces_nbase(&bad_cfg, "hello", 5U, &sjson, &slen) == NFLOW_ERR_UPSTREAM);
+  CHECK(sjson == NULL && slen == 0U);
 }

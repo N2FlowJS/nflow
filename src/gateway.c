@@ -1648,45 +1648,66 @@ static void handle_nbase_status(nflow_gateway_t *gw, int fd) {
   nflow_http_send_response(fd, 200, "OK", "application/json", NULL, buf, out_n);
 }
 
+static size_t clamp_snprintf_len(int n, size_t cap) {
+  if (n <= 0 || cap == 0U) {
+    return 0U;
+  }
+  return ((size_t)n >= cap) ? (cap - 1U) : (size_t)n;
+}
+
 static void handle_check_update(int fd) {
   nflow_update_info_t info;
+  memset(&info, 0, sizeof(info));
   char err_buf[256] = {0};
   if (!nflow_updater_check(&info, err_buf, sizeof(err_buf))) {
-    char eb[320];
-    int en = snprintf(eb, sizeof(eb), "{\"success\":false,\"error\":\"%s\"}", err_buf[0] ? err_buf : "update check failed");
-    nflow_http_send_response(fd, 502, "Bad Gateway", "application/json", NULL, eb, (size_t)en);
+    char esc_err[512] = {0};
+    nflow_json_escape(err_buf[0] ? err_buf : "update check failed", esc_err, sizeof(esc_err));
+    char eb[640];
+    int en = snprintf(eb, sizeof(eb), "{\"success\":false,\"error\":\"%s\"}", esc_err);
+    nflow_http_send_response(fd, 502, "Bad Gateway", "application/json", NULL, eb, clamp_snprintf_len(en, sizeof(eb)));
     return;
   }
-  char buf[2048];
+  char esc_cur[128] = {0}, esc_lat[128] = {0}, esc_tag[128] = {0};
+  char esc_asset[256] = {0}, esc_dl[1024] = {0}, esc_rel[1024] = {0};
+  nflow_json_escape(info.current, esc_cur, sizeof(esc_cur));
+  nflow_json_escape(info.latest, esc_lat, sizeof(esc_lat));
+  nflow_json_escape(info.tag, esc_tag, sizeof(esc_tag));
+  nflow_json_escape(info.asset_name, esc_asset, sizeof(esc_asset));
+  nflow_json_escape(info.download_url, esc_dl, sizeof(esc_dl));
+  nflow_json_escape(info.release_url, esc_rel, sizeof(esc_rel));
+  char buf[4096];
   int out_n = snprintf(
       buf, sizeof(buf),
       "{\"success\":true,\"current\":\"%s\",\"latest\":\"%s\",\"tag\":\"%s\","
       "\"update_available\":%s,\"asset_name\":\"%s\",\"download_url\":\"%s\","
       "\"release_url\":\"%s\",\"url\":\"%s\"}",
-      info.current, info.latest, info.tag,
+      esc_cur, esc_lat, esc_tag,
       info.update_available ? "true" : "false",
-      info.asset_name, info.download_url, info.release_url, info.release_url);
-  nflow_http_send_response(fd, 200, "OK", "application/json", NULL, buf, (size_t)out_n);
+      esc_asset, esc_dl, esc_rel, esc_rel);
+  nflow_http_send_response(fd, 200, "OK", "application/json", NULL, buf, clamp_snprintf_len(out_n, sizeof(buf)));
 }
 
 static void handle_install_update(int fd) {
   nflow_update_info_t info;
+  memset(&info, 0, sizeof(info));
   char err_buf[640] = {0};
   if (!nflow_updater_check(&info, err_buf, sizeof(err_buf))) {
     char esc_err[1280] = {0};
     nflow_json_escape(err_buf[0] ? err_buf : "update check failed", esc_err, sizeof(esc_err));
     char eb[1408];
     int en = snprintf(eb, sizeof(eb), "{\"success\":false,\"error\":\"%s\"}", esc_err);
-    nflow_http_send_response(fd, 502, "Bad Gateway", "application/json", NULL, eb, (size_t)en);
+    nflow_http_send_response(fd, 502, "Bad Gateway", "application/json", NULL, eb, clamp_snprintf_len(en, sizeof(eb)));
     return;
   }
   if (!nflow_updater_install(&info, err_buf, sizeof(err_buf))) {
-    char esc_err[1280] = {0};
+    char esc_err[1280] = {0}, esc_asset[256] = {0};
     nflow_json_escape(err_buf[0] ? err_buf : "update install failed", esc_err, sizeof(esc_err));
-    char eb[1536];
+    nflow_json_escape(info.asset_name, esc_asset, sizeof(esc_asset));
+    char eb[1664];
     int en = snprintf(eb, sizeof(eb), "{\"success\":false,\"error\":\"%s\",\"asset_name\":\"%s\"}",
-                      esc_err, info.asset_name);
-    nflow_http_send_response(fd, 500, "Internal Server Error", "application/json", NULL, eb, (size_t)en);
+                      esc_err, esc_asset);
+    nflow_http_send_response(
+        fd, 500, "Internal Server Error", "application/json", NULL, eb, clamp_snprintf_len(en, sizeof(eb)));
     return;
   }
   char saved_path[512] = {0};
@@ -1699,16 +1720,18 @@ static void handle_install_update(int fd) {
     memcpy(saved_path, sp, len);
     saved_path[len] = '\0';
   }
-  char esc_msg[1280] = {0}, esc_path[1024] = {0};
+  char esc_lat[128] = {0}, esc_asset[256] = {0}, esc_msg[1280] = {0}, esc_path[1024] = {0};
+  nflow_json_escape(info.latest, esc_lat, sizeof(esc_lat));
+  nflow_json_escape(info.asset_name, esc_asset, sizeof(esc_asset));
   nflow_json_escape(err_buf, esc_msg, sizeof(esc_msg));
   nflow_json_escape(saved_path, esc_path, sizeof(esc_path));
-  char buf[2688];
+  char buf[3072];
   int out_n = snprintf(
       buf, sizeof(buf),
       "{\"success\":true,\"installed\":\"%s\",\"asset_name\":\"%s\",\"sha256_verified\":true,"
       "\"manual_install\":%s,\"saved_path\":\"%s\",\"message\":\"%s\"}",
-      info.latest, info.asset_name, saved_path[0] ? "true" : "false", esc_path, esc_msg);
-  nflow_http_send_response(fd, 200, "OK", "application/json", NULL, buf, (size_t)out_n);
+      esc_lat, esc_asset, saved_path[0] ? "true" : "false", esc_path, esc_msg);
+  nflow_http_send_response(fd, 200, "OK", "application/json", NULL, buf, clamp_snprintf_len(out_n, sizeof(buf)));
 }
 
 static void handle_info(nflow_gateway_t *gw, int fd) {

@@ -433,6 +433,10 @@ nflow_status_t nflow_http_request_ex(
     size_t body_len,
     int timeout_ms,
     nflow_http_response_t *out_res) {
+  if (!out_res) {
+    return NFLOW_ERR_INVALID;
+  }
+  memset(out_res, 0, sizeof(*out_res));
   char hdr[2048];
   size_t off = 0U;
   if (!build_upstream_request_hdr(
@@ -450,7 +454,6 @@ nflow_status_t nflow_http_request_ex(
           body ? body_len : 0U)) {
     return NFLOW_ERR_INVALID;
   }
-  memset(out_res, 0, sizeof(*out_res));
 
   int fd = connect_tcp(host, port, timeout_ms);
   if (fd < 0) {

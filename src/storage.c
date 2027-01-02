@@ -190,6 +190,7 @@ void nflow_storage_save_trace_nbase(const nflow_config_t *cfg, uint64_t trace_id
     return;
   }
   nflow_http_response_t res;
+  memset(&res, 0, sizeof(res));
   (void)nflow_http_request(
       cfg->nbase_host,
       cfg->nbase_port,
@@ -234,6 +235,7 @@ nflow_status_t nflow_storage_search_traces_nbase(
     return NFLOW_ERR_INVALID;
   }
   nflow_http_response_t res;
+  memset(&res, 0, sizeof(res));
   nflow_status_t st = nflow_http_request(
       cfg->nbase_host,
       cfg->nbase_port,
