@@ -39,6 +39,22 @@ inline void update_studio_breadcrumbs(State &s, int tab_idx) {
   gtk_widget_show_all(s.breadcrumb_slot);
 }
 
+inline void update_overview_timeline(State &s) {
+  if (!s.ov_timeline_slot) return;
+  const bool exact_on = s.cfg_exact ? ui::get_switch_active(s.cfg_exact) : true;
+  const bool semantic_on = s.cfg_semantic ? ui::get_switch_active(s.cfg_semantic) : true;
+  const auto items = nflow_studio_cli::build_gateway_timeline(
+      s.gw_online, exact_on, semantic_on, s.provider_count, s.upd_status);
+  ui::TimelineEntry entries[3];
+  for (size_t i = 0U; i < 3U; ++i) {
+    entries[i].title = items[i].title.c_str();
+    entries[i].meta = items[i].meta.c_str();
+    entries[i].desc = items[i].desc.c_str();
+    entries[i].tone = items[i].tone.c_str();
+  }
+  ui::set_timeline(s.ov_timeline_slot, entries, 3U);
+}
+
 inline void update_overview_stepper(State &s) {
   if (s.ov_upd_stepper_slot) {
     const auto st = nflow_studio_cli::format_update_stepper(s.upd_status, s.upd_busy);
@@ -48,6 +64,7 @@ inline void update_overview_stepper(State &s) {
     const auto sp = nflow_studio_cli::format_activity_spinner(true, s.upd_busy, s.upd_status);
     ui::set_spinner(s.ov_upd_spinner_slot, sp.label.c_str(), sp.active, 14);
   }
+  update_overview_timeline(s);
 }
 
 inline void refresh_overview(State &s) {
@@ -64,6 +81,7 @@ inline void refresh_overview(State &s) {
       ui::set_alert(s.ov_alert_slot, al.title.c_str(), al.description.c_str(), al.tone.c_str());
     }
     set_text_view(s.ov_detail, "Cannot reach nflowd at " + s.url + "\nClick 'Start Gateway' or run: nflowd --port 8787");
+    update_overview_timeline(s);
     s.set_status("Disconnected from " + s.url, "err");
     return;
   }
@@ -88,6 +106,7 @@ inline void refresh_overview(State &s) {
   }
 
   set_text_view(s.ov_detail, "Readiness (/api/health/full):\n" + pretty_json(hf) + "\n\nStats (/api/stats):\n" + pretty_json(stats));
+  update_overview_timeline(s);
   s.set_status("Connected to " + s.url + "  (rate_limited=" + std::to_string(ov.rate_limited) + ")");
 }
 
@@ -218,6 +237,8 @@ inline void refresh_providers(State &s) {
     const auto ec = nflow_studio_cli::tab_empty_state_copy(1, true);
     gtk_box_pack_start(GTK_BOX(s.prov_cards), ui::make_empty_state(ec.title, ec.description), FALSE, FALSE, 6);
   }
+  s.provider_count = static_cast<size_t>(count > 0 ? count : 0);
+  update_overview_timeline(s);
   gtk_widget_show_all(s.prov_cards);
 }
 
@@ -1344,9 +1365,17 @@ inline int run_studio(int argc, char **argv) {
   gtk_box_pack_start(GTK_BOX(ov_upd_card), s.ov_upd_spinner_slot, FALSE, FALSE, 0);
   gtk_box_pack_start(GTK_BOX(t_ov), ov_upd_card, FALSE, FALSE, 0);
 
+  GtkWidget *ov_bottom_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 12);
   GtkWidget *ov_sw = make_readonly_text_view(200);
   s.ov_detail = gtk_bin_get_child(GTK_BIN(ov_sw));
-  gtk_box_pack_start(GTK_BOX(t_ov), ov_sw, TRUE, TRUE, 0);
+  gtk_box_pack_start(GTK_BOX(ov_bottom_row), ov_sw, TRUE, TRUE, 0);
+  GtkWidget *ov_tl_card = ui::make_card("GATEWAY TIMELINE");
+  gtk_widget_set_size_request(ov_tl_card, 270, -1);
+  s.ov_timeline_slot = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+  gtk_box_pack_start(GTK_BOX(ov_tl_card), s.ov_timeline_slot, TRUE, TRUE, 0);
+  update_overview_timeline(s);
+  gtk_box_pack_start(GTK_BOX(ov_bottom_row), ov_tl_card, FALSE, FALSE, 0);
+  gtk_box_pack_start(GTK_BOX(t_ov), ov_bottom_row, TRUE, TRUE, 0);
   GtkWidget *clr_btn = ui::make_danger_button("Clear Exact Cache");
   g_signal_connect(clr_btn, "clicked", G_CALLBACK(on_clear_cache), &s);
   gtk_box_pack_start(GTK_BOX(t_ov), clr_btn, FALSE, FALSE, 0);
@@ -1533,6 +1562,7 @@ inline int run_studio(int argc, char **argv) {
         st->cfg_exact && ui::get_switch_active(st->cfg_exact),
         st->cfg_semantic && ui::get_switch_active(st->cfg_semantic));
     ui::set_tag(st->cfg_cache_tag_slot, tag.label, tag.tone);
+    update_overview_timeline(*st);
   };
 #ifdef NFLOW_HAS_NUI
   g_signal_connect(s.cfg_exact, "notify::active", G_CALLBACK(sync_cache_tag), &s);
@@ -1545,6 +1575,7 @@ inline int run_studio(int argc, char **argv) {
         st->cfg_exact && ui::get_switch_active(st->cfg_exact),
         st->cfg_semantic && ui::get_switch_active(st->cfg_semantic));
     ui::set_tag(st->cfg_cache_tag_slot, tag.label, tag.tone);
+    update_overview_timeline(*st);
   };
   (void)sync_cache_tag;
   g_signal_connect(s.cfg_exact, "toggled", G_CALLBACK(sync_cache_tag_toggle), &s);

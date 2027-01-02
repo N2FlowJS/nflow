@@ -1175,6 +1175,75 @@ inline void set_avatar(
   gtk_widget_show_all(slot);
 }
 
+struct TimelineEntry {
+  const char *title = nullptr;
+  const char *desc = nullptr;
+  const char *meta = nullptr;
+  const char *tone = "neutral";
+};
+
+inline GtkWidget *make_timeline(const TimelineEntry *items, size_t count) {
+#ifdef NFLOW_HAS_NUI
+  std::vector<nui::gtk3::TimelineItem> nitems;
+  nitems.reserve(count);
+  for (size_t i = 0U; items && i < count; ++i) {
+    nui::gtk3::TimelineItem it;
+    it.title = items[i].title;
+    it.desc = items[i].desc;
+    it.meta = items[i].meta;
+    it.tone = to_nui_tone(items[i].tone);
+    nitems.push_back(it);
+  }
+  return nui::gtk3::make_timeline(nitems.data(), nitems.size());
+#else
+  GtkWidget *list = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
+  for (size_t i = 0U; items && i < count; ++i) {
+    const TimelineEntry &it = items[i];
+    GtkWidget *row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+    const char *cls = (it.tone && std::strcmp(it.tone, "ok") == 0) ? "nb-badge-ok"
+                      : ((it.tone && std::strcmp(it.tone, "warn") == 0) ? "nb-badge-warn"
+                         : ((it.tone && std::strcmp(it.tone, "err") == 0) ? "nb-badge-err" : "nb-muted"));
+    GtkWidget *dot = gtk_label_new("\xe2\x97\x8f");
+    gtk_widget_set_valign(dot, GTK_ALIGN_START);
+    add_class(dot, cls);
+    gtk_box_pack_start(GTK_BOX(row), dot, FALSE, FALSE, 0);
+
+    GtkWidget *body = gtk_box_new(GTK_ORIENTATION_VERTICAL, 2);
+    GtkWidget *tlbl = gtk_label_new((it.title && it.title[0] != '\0') ? it.title : "");
+    gtk_widget_set_halign(tlbl, GTK_ALIGN_START);
+    gtk_label_set_line_wrap(GTK_LABEL(tlbl), TRUE);
+    add_class(tlbl, "nb-section");
+    gtk_box_pack_start(GTK_BOX(body), tlbl, FALSE, FALSE, 0);
+
+    if (it.meta && it.meta[0] != '\0') {
+      GtkWidget *mlbl = gtk_label_new(it.meta);
+      gtk_widget_set_halign(mlbl, GTK_ALIGN_START);
+      gtk_label_set_line_wrap(GTK_LABEL(mlbl), TRUE);
+      add_class(mlbl, "nb-muted");
+      gtk_box_pack_start(GTK_BOX(body), mlbl, FALSE, FALSE, 0);
+    }
+    if (it.desc && it.desc[0] != '\0') {
+      GtkWidget *dlbl = gtk_label_new(it.desc);
+      gtk_widget_set_halign(dlbl, GTK_ALIGN_START);
+      gtk_label_set_line_wrap(GTK_LABEL(dlbl), TRUE);
+      add_class(dlbl, "nb-muted");
+      gtk_box_pack_start(GTK_BOX(body), dlbl, FALSE, FALSE, 0);
+    }
+    gtk_box_pack_start(GTK_BOX(row), body, TRUE, TRUE, 0);
+    gtk_box_pack_start(GTK_BOX(list), row, FALSE, FALSE, 0);
+  }
+  return list;
+#endif
+}
+
+inline void set_timeline(GtkWidget *slot, const TimelineEntry *items, size_t count) {
+  if (!slot) return;
+  clear_container(slot);
+  GtkWidget *tl = make_timeline(items, count);
+  gtk_box_pack_start(GTK_BOX(slot), tl, TRUE, TRUE, 0);
+  gtk_widget_show_all(slot);
+}
+
 }  // namespace linux_studio::ui
 
 #endif  // !_WIN32

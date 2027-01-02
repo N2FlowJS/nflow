@@ -1724,6 +1724,114 @@ inline void draw_avatar(
 #endif
 }
 
+struct TimelineEntry {
+  const char *title = nullptr;
+  const char *desc = nullptr;
+  const char *meta = nullptr;
+  const char *tone = "neutral";
+};
+
+inline void draw_timeline(
+    HDC hdc,
+    const RECT &rc,
+    const TimelineEntry *items,
+    size_t count,
+    const Theme &t) {
+  if (!hdc || !items || count == 0U || rc.right <= rc.left || rc.bottom <= rc.top) return;
+#ifdef NFLOW_HAS_NUI
+  std::vector<std::wstring> wtitles(count);
+  std::vector<std::wstring> wdescs(count);
+  std::vector<std::wstring> wmetas(count);
+  std::vector<nui::win32::TimelineItem> nitems(count);
+  for (size_t i = 0U; i < count; ++i) {
+    wtitles[i] = utf8_to_wide(items[i].title ? items[i].title : "");
+    wdescs[i] = utf8_to_wide(items[i].desc ? items[i].desc : "");
+    wmetas[i] = utf8_to_wide(items[i].meta ? items[i].meta : "");
+    nitems[i].title = wtitles[i].c_str();
+    nitems[i].desc = wdescs[i].empty() ? nullptr : wdescs[i].c_str();
+    nitems[i].meta = wmetas[i].empty() ? nullptr : wmetas[i].c_str();
+    nitems[i].tone = to_nui_tone(items[i].tone);
+  }
+  nui::win32::Win32Theme nt;
+  nt.palette = t.nui_palette();
+  nt.dark = t.dark;
+  nt.font_ui = t.font_ui;
+  nt.font_bold = t.font_bold;
+  nt.font_mono = t.font_mono;
+  nui::win32::draw_timeline(hdc, rc, nitems.data(), nitems.size(), nt);
+#else
+  const int dot_d = 10;
+  const int dot_x = rc.left;
+  const int dot_cx = dot_x + dot_d / 2;
+  const int text_x = dot_x + dot_d + 12;
+  if (text_x >= rc.right) return;
+  const int obk = SetBkMode(hdc, TRANSPARENT);
+  HFONT old_font = t.font_ui ? static_cast<HFONT>(SelectObject(hdc, t.font_ui)) : nullptr;
+  const COLORREF otx = SetTextColor(hdc, t.text);
+  int y = rc.top;
+  for (size_t i = 0U; i < count && y < rc.bottom; ++i) {
+    const TimelineEntry &it = items[i];
+    const bool has_meta = (it.meta && it.meta[0] != '\0');
+    const bool has_desc = (it.desc && it.desc[0] != '\0');
+    const int row_h = 20 + (has_meta ? 16 : 0) + (has_desc ? 18 : 0);
+    const int dot_y = y + 4;
+    if (i + 1U < count) {
+      const int next_dot_y = y + row_h + 10 + 4;
+      RECT line_rc = {dot_cx - 1, dot_y + dot_d, dot_cx + 1, next_dot_y};
+      if (line_rc.bottom > rc.bottom) line_rc.bottom = rc.bottom;
+      if (line_rc.bottom > line_rc.top) {
+        HBRUSH lbr = CreateSolidBrush(t.border);
+        FillRect(hdc, &line_rc, lbr);
+        DeleteObject(lbr);
+      }
+    }
+    const bool is_ok = it.tone && std::strcmp(it.tone, "ok") == 0;
+    const bool is_warn = it.tone && std::strcmp(it.tone, "warn") == 0;
+    const bool is_err = it.tone && std::strcmp(it.tone, "err") == 0;
+    const COLORREF bg = is_ok ? t.green_bg : (is_warn ? RGB(255, 251, 235) : (is_err ? RGB(254, 226, 226) : t.bg));
+    const COLORREF bd = is_ok ? t.green_tx : (is_warn ? RGB(217, 119, 6) : (is_err ? t.accent : t.border));
+    HBRUSH br = CreateSolidBrush(bg);
+    HPEN pen = CreatePen(PS_SOLID, 2, bd);
+    HGDIOBJ obr = SelectObject(hdc, br);
+    HGDIOBJ open = SelectObject(hdc, pen);
+    Ellipse(hdc, dot_x, dot_y, dot_x + dot_d, dot_y + dot_d);
+    SelectObject(hdc, obr);
+    SelectObject(hdc, open);
+    DeleteObject(br);
+    DeleteObject(pen);
+    int ty = y;
+    const std::wstring wt = utf8_to_wide(it.title ? it.title : "");
+    if (t.font_bold) SelectObject(hdc, t.font_bold);
+    SetTextColor(hdc, t.text);
+    RECT trc = {text_x, ty, rc.right, ty + 18};
+    if (trc.bottom > rc.bottom) trc.bottom = rc.bottom;
+    DrawTextW(hdc, wt.c_str(), -1, &trc, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+    ty += 20;
+    if (has_meta && ty < rc.bottom) {
+      const std::wstring wm = utf8_to_wide(it.meta);
+      if (t.font_ui) SelectObject(hdc, t.font_ui);
+      SetTextColor(hdc, t.muted);
+      RECT mrc = {text_x, ty, rc.right, ty + 14};
+      if (mrc.bottom > rc.bottom) mrc.bottom = rc.bottom;
+      DrawTextW(hdc, wm.c_str(), -1, &mrc, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+      ty += 16;
+    }
+    if (has_desc && ty < rc.bottom) {
+      const std::wstring wd = utf8_to_wide(it.desc);
+      if (t.font_ui) SelectObject(hdc, t.font_ui);
+      SetTextColor(hdc, t.muted);
+      RECT drc = {text_x, ty, rc.right, ty + 16};
+      if (drc.bottom > rc.bottom) drc.bottom = rc.bottom;
+      DrawTextW(hdc, wd.c_str(), -1, &drc, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+    }
+    y += row_h + 10;
+  }
+  if (old_font) SelectObject(hdc, old_font);
+  SetBkMode(hdc, obk);
+  SetTextColor(hdc, otx);
+#endif
+}
+
 inline std::wstring get_window_text_wide(HWND ctrl) {
   if (!ctrl) return L"";
   int len = GetWindowTextLengthW(ctrl);

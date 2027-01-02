@@ -926,9 +926,11 @@ inline void layout_controls(HWND hwnd, int w, int h) {
     if (s->btn_batch_eval) ShowWindow(s->btn_batch_eval, SW_HIDE);
     const int edit_top = is_ov ? (card_y + 68) : (is_cfg ? (card_y + 92) : (card_y + 14));
     const int mcp_reserve = is_cfg ? 170 : 0;
+    const int tl_reserve = (is_ov && cw >= 680) ? 284 : 0;
+    const int edit_w = (cw - 28 - tl_reserve > 100) ? (cw - 28 - tl_reserve) : 100;
     const int edit_h = (card_y + card_h - 14 - mcp_reserve) - edit_top;
     if (s->edit_out) {
-      MoveWindow(s->edit_out, 36, edit_top, cw - 28 > 100 ? cw - 28 : 100, edit_h > 60 ? edit_h : 60, TRUE);
+      MoveWindow(s->edit_out, 36, edit_top, edit_w, edit_h > 60 ? edit_h : 60, TRUE);
     }
   }
   (void)hwnd;
@@ -1122,6 +1124,26 @@ inline void paint_main(HWND hwnd) {
     ui::draw_card(hdc, 22, 436, cw, (cli.bottom - 40) - 436, s.theme);
     RECT alert_rc = {36, 446, 36 + (cw - 28 > 100 ? cw - 28 : 100), 500};
     ui::draw_alert(hdc, alert_rc, s.ov_alert.title.c_str(), s.ov_alert.description.c_str(), s.ov_alert.tone.c_str(), s.theme);
+    if (cw >= 680) {
+      const int tl_reserve = 284;
+      const int edit_w = (cw - 28 - tl_reserve > 100) ? (cw - 28 - tl_reserve) : 100;
+      const int tl_x = 36 + edit_w + 14;
+      const int tl_bottom = (cli.bottom - 40) - 14;
+      if (tl_bottom > 540 && 36 + cw - 28 > tl_x + 80) {
+        const size_t pcount = static_cast<size_t>(std::strtoul(s.kpi_providers.c_str(), nullptr, 10));
+        const auto items = nflow_studio_cli::build_gateway_timeline(
+            s.online, s.cfg_exact_on, s.cfg_semantic_on, pcount, s.upd_status);
+        ui::TimelineEntry entries[3];
+        for (size_t i = 0U; i < 3U; ++i) {
+          entries[i].title = items[i].title.c_str();
+          entries[i].meta = items[i].meta.c_str();
+          entries[i].desc = items[i].desc.c_str();
+          entries[i].tone = items[i].tone.c_str();
+        }
+        RECT tl_rc = {tl_x, 504, 36 + cw - 28, tl_bottom};
+        ui::draw_timeline(hdc, tl_rc, entries, 3U, s.theme);
+      }
+    }
     if (!s.overview_loaded || s.upd_busy) {
       const auto sp = nflow_studio_cli::format_activity_spinner(s.overview_loaded, s.upd_busy, s.upd_status);
       RECT sp_rc = {36, 506, 36 + (cw - 28 > 100 ? cw - 28 : 100), 530};

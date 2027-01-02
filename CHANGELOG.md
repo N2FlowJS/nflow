@@ -38,6 +38,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Expanded `test_eval_batch_and_compare_json()` in `tests/test_nflow.c` covering top-level arrays, false `[` strings, empty arrays, unterminated objects, blank eval inputs, and blank compare inputs.
 
 ### Added
+- **Shared `nui` `Timeline` Gateway Summary in `nflow-studio` (`apps/studio_cli.hpp`, `apps/linux-studio/`, `apps/win-studio/`, `tests/test_studio_cli.cpp`)**:
+  - Added `GatewayTimelineEntry` and `build_gateway_timeline()` in `apps/studio_cli.hpp` (verified in `nflow_studio_cli_suite`) producing 3 concise milestones (`Gateway`, `Cache`, `Updates`) with semantic tones.
+  - Added `linux_studio::ui::make_timeline()` / `ui::set_timeline()` (`nui::gtk3::make_timeline()` with GTK3 fallback) and a live `ov_timeline_slot` inside the Overview tab synced across refresh, provider, update, and cache-toggle events.
+  - Added `win_studio::ui::draw_timeline()` (`nui::win32::draw_timeline()` with pure-GDI fallback) rendered in a non-overlapping right-hand column beside Overview details when `cw >= 680`.
+
 - **Shared `nui` `Avatar` Gateway Status Indicator in `nflow-studio` (`apps/studio_cli.hpp`, `apps/linux-studio/`, `apps/win-studio/`, `tests/test_studio_cli.cpp`)**:
   - Added `StudioAvatarCopy` and `format_gateway_avatar()` in `apps/studio_cli.hpp` (tested in `nflow_studio_cli_suite`) mapping online/offline state to label `"N Flow"` (initials `"NF"`), tooltip, and semantic tone (`ok` / `neutral`).
   - Added `linux_studio::ui::make_avatar()` / `ui::set_avatar()` (`nui::gtk3::make_avatar()` with GTK fallback) and a live `gw_avatar_slot` in the header synced with gateway status updates.

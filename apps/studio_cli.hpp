@@ -8,6 +8,7 @@
 #include <winsock2.h>
 #endif
 
+#include <array>
 #include <cctype>
 #include <cerrno>
 #include <cmath>
@@ -2088,6 +2089,47 @@ struct StudioAvatarCopy {
 inline StudioAvatarCopy format_gateway_avatar(bool online) {
   if (online) return {"N Flow", "nflow Gateway Online", "ok"};
   return {"N Flow", "nflow Gateway Offline", "neutral"};
+}
+
+struct GatewayTimelineEntry {
+  std::string title;
+  std::string meta;
+  std::string desc;
+  std::string tone = "neutral";
+};
+
+inline std::array<GatewayTimelineEntry, 3U> build_gateway_timeline(
+    bool online,
+    bool exact_on,
+    bool semantic_on,
+    size_t provider_count,
+    const std::string &upd_status) {
+  std::array<GatewayTimelineEntry, 3U> out;
+
+  out[0].title = "Gateway";
+  out[0].meta = online ? "Online" : "Offline";
+  out[0].desc = online
+      ? (std::to_string(static_cast<unsigned long long>(provider_count)) +
+         (provider_count == 1U ? " provider active" : " providers active"))
+      : "Start nflowd or check URL";
+  out[0].tone = online ? "ok" : "err";
+
+  const auto ctag = format_cache_mode_tag(exact_on, semantic_on);
+  out[1].title = "Cache";
+  out[1].meta = ctag.label;
+  out[1].desc = (exact_on && semantic_on)
+      ? "Exact + nbase semantic ready"
+      : (exact_on
+             ? "Exact in-memory cache enabled"
+             : (semantic_on ? "Semantic vector cache enabled" : "All cache layers disabled"));
+  out[1].tone = ctag.tone;
+
+  out[2].title = "Updates";
+  out[2].meta = upd_status.empty() ? "Not checked yet." : upd_status;
+  out[2].desc = "";
+  const char *utone = infer_status_tone(out[2].meta);
+  out[2].tone = (utone && utone[0] != '\0') ? utone : "neutral";
+  return out;
 }
 
 }  // namespace nflow_studio_cli

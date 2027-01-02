@@ -53,8 +53,10 @@ struct State {
   GtkWidget *ov_skeleton_slot = nullptr;
   GtkWidget *ov_upd_stepper_slot = nullptr;
   GtkWidget *ov_upd_spinner_slot = nullptr;
+  GtkWidget *ov_timeline_slot = nullptr;
   GtkWidget *ov_detail = nullptr;
   GtkWidget *breadcrumb_slot = nullptr;
+  size_t provider_count = 0U;
   bool overview_loaded = false;
   bool upd_busy = false;
   std::string upd_status = "Not checked yet.";

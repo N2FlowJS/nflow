@@ -907,6 +907,26 @@ static void test_format_gateway_avatar() {
   CHECK(std::strcmp(off.tone, "neutral") == 0);
 }
 
+static void test_build_gateway_timeline() {
+  using nflow_studio_cli::build_gateway_timeline;
+
+  const auto on_both = build_gateway_timeline(true, true, true, 2U, "Up to date (v2.4.35)");
+  CHECK(on_both[0].title == "Gateway" && on_both[0].meta == "Online" && on_both[0].tone == "ok");
+  CHECK(on_both[0].desc == "2 providers active");
+  CHECK(on_both[1].title == "Cache" && on_both[1].meta == "Exact + Semantic" && on_both[1].tone == "ok");
+  CHECK(on_both[2].title == "Updates" && on_both[2].meta == "Up to date (v2.4.35)");
+
+  const auto on_one = build_gateway_timeline(true, false, true, 1U, "");
+  CHECK(on_one[0].desc == "1 provider active");
+  CHECK(on_one[1].meta == "Semantic Only" && on_one[1].tone == "warn");
+  CHECK(on_one[2].meta == "Not checked yet." && on_one[2].tone == "neutral");
+
+  const auto off = build_gateway_timeline(false, false, false, 0U, "Update check failed: timeout");
+  CHECK(off[0].meta == "Offline" && off[0].tone == "err");
+  CHECK(off[1].meta == "Cache Off" && off[1].tone == "neutral");
+  CHECK(off[2].title == "Updates" && off[2].tone == "err");
+}
+
 int main() {
   test_parse_studio_args();
   test_build_config_patch_json();
@@ -933,6 +953,7 @@ int main() {
   test_format_copy_button_label();
   test_format_cache_mode_tag();
   test_format_gateway_avatar();
+  test_build_gateway_timeline();
   if (g_failures > 0) {
     std::fprintf(stderr, "test_studio_cli: %d failure(s)\n", g_failures);
     return 1;
