@@ -1717,7 +1717,23 @@ static void test_cache_hardening(void) {
   nflow_cache_init(&c, 2, 10);
   CHECK(!nflow_cache_get_exact(&c, 1ULL, "m1", 0, NULL, &olen));
   CHECK(!nflow_cache_get_exact(&c, 1ULL, "m1", 0, &out, NULL));
+  /* Exact cache TTL must saturate at INT64_MAX instead of signed overflow. */
+  const int64_t near_max = INT64_MAX - 500;
+  nflow_cache_put_exact(&c, 77ULL, "m-ttl", "cached", 6, near_max);
+  CHECK(c.entries[0].expires_ms == INT64_MAX);
+  CHECK(nflow_cache_get_exact(&c, 77ULL, "m-ttl", near_max, &out, &olen));
+  CHECK(olen == 6 && out && strcmp(out, "cached") == 0);
+  free(out);
+  out = NULL;
   nflow_cache_destroy(&c);
+
+  /* NULL guards on tracer lifecycle/stats functions. */
+  nflow_tracer_init(NULL, NULL);
+  nflow_tracer_destroy(NULL);
+  nflow_stats_t st_null;
+  nflow_tracer_get_stats(NULL, 0, &st_null);
+  CHECK(st_null.total_requests == 0);
+  nflow_tracer_get_stats(NULL, 0, NULL);
 
   /* 2. Non-finite embedding floats must be rejected before issuing HTTP calls. */
   nflow_config_t cfg;

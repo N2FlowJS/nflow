@@ -8,6 +8,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **Exact Cache TTL Overflow Clamp & Tracer NULL Guards (`src/cache.c`, `src/trace.c`, `tests/test_nflow.c`)**:
+  - Clamped `expires_ms` to `INT64_MAX` in `nflow_cache_put_exact()` when `now_ms > INT64_MAX - ttl_ms` (preventing signed 64-bit integer overflow / UBSan UB) and guarded `body_len >= SIZE_MAX`.
+  - Added NULL-pointer guards in `nflow_tracer_init()`, `nflow_tracer_destroy()`, and `nflow_tracer_get_stats()`.
+  - Added regression assertions in `test_cache_hardening()` (`tests/test_nflow.c`).
+
 - **Trace Record Non-Finite & Negative Float Sanitization (`src/trace.c`, `tests/test_nflow.c`)**:
   - Clamped non-finite (`NaN`/`Inf`) and negative `latency_ms` and `est_cost_usd` values to `0.0` at ingest inside `nflow_tracer_record()` so they cannot permanently poison `total_cost_usd`, corrupt `avg`/`min`/`max`/`p95` latency stats (or violate `qsort()` ordering in `cmp_double()`), or emit invalid JSON tokens (`nan`/`inf`) into JSONL trace logs.
   - Added regression assertions in `test_trace_and_prometheus()` (`tests/test_nflow.c`).

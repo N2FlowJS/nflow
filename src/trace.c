@@ -7,6 +7,9 @@
 #include <string.h>
 
 void nflow_tracer_init(nflow_tracer_t *t, const char *log_path) {
+  if (!t) {
+    return;
+  }
   memset(t, 0, sizeof(*t));
   t->next_id = 1;
   if (log_path && log_path[0] != '\0') {
@@ -16,6 +19,9 @@ void nflow_tracer_init(nflow_tracer_t *t, const char *log_path) {
 }
 
 void nflow_tracer_destroy(nflow_tracer_t *t) {
+  if (!t) {
+    return;
+  }
   nflow_mutex_destroy(&t->mu);
 }
 
@@ -125,7 +131,13 @@ void nflow_tracer_record(nflow_tracer_t *t, const nflow_trace_t *tr) {
 }
 
 void nflow_tracer_get_stats(nflow_tracer_t *t, size_t cache_entries, nflow_stats_t *out) {
+  if (!out) {
+    return;
+  }
   memset(out, 0, sizeof(*out));
+  if (!t) {
+    return;
+  }
   nflow_mutex_lock(&t->mu);
   out->total_requests = t->total_requests;
   out->cache_hits_exact = t->cache_hits_exact;

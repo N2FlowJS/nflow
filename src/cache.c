@@ -113,7 +113,7 @@ void nflow_cache_put_exact(
     const char *body,
     size_t body_len,
     int64_t now_ms) {
-  if (!c || !body || body_len == 0) {
+  if (!c || !body || body_len == 0 || body_len >= SIZE_MAX) {
     return;
   }
   char *copy = (char *)malloc(body_len + 1);
@@ -163,7 +163,12 @@ void nflow_cache_put_exact(
   dst->response_body = copy;
   dst->response_len = body_len;
   dst->created_ms = now_ms;
-  dst->expires_ms = (c->ttl_sec > 0) ? now_ms + (int64_t)c->ttl_sec * 1000LL : 0;
+  if (c->ttl_sec > 0) {
+    const int64_t ttl_ms = (int64_t)c->ttl_sec * 1000LL;
+    dst->expires_ms = (now_ms > INT64_MAX - ttl_ms) ? INT64_MAX : (now_ms + ttl_ms);
+  } else {
+    dst->expires_ms = 0;
+  }
   dst->hits = 0;
   dst->used = true;
   nflow_mutex_unlock(&c->mu);
