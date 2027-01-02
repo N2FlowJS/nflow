@@ -848,8 +848,7 @@ inline void on_clear_traces(GtkButton *, gpointer data) {
 
 inline void on_copy_mcp_cfg(GtkButton *, gpointer data) {
   State *s = static_cast<State *>(data);
-  const std::string snippet = nflow_studio_cli::build_mcp_config_snippet(s->url);
-  ui::copy_to_clipboard(snippet);
+  if (!s) return;
   s->set_status("Copied nflow mcp.json snippet to clipboard.");
 }
 
@@ -1086,8 +1085,12 @@ inline void on_apply_cfg(GtkButton *, gpointer data) {
     return;
   }
   s->cfg_synced = false;
+  const std::string mcp_snippet = nflow_studio_cli::build_mcp_config_snippet(s->url);
   if (s->cfg_mcp_tv) {
-    set_text_view(s->cfg_mcp_tv, nflow_studio_cli::build_mcp_config_snippet(s->url));
+    set_text_view(s->cfg_mcp_tv, mcp_snippet);
+  }
+  if (s->cfg_mcp_copy_btn) {
+    ui::set_copy_button_text(s->cfg_mcp_copy_btn, mcp_snippet.c_str());
   }
   refresh_all(*s);
   s->set_status("Applied config to " + s->url);
@@ -1532,11 +1535,13 @@ inline int run_studio(int argc, char **argv) {
   GtkWidget *cf_btns = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
   GtkWidget *ap_btn = ui::make_button("Apply Config", true);
   g_signal_connect(ap_btn, "clicked", G_CALLBACK(on_apply_cfg), &s);
-  GtkWidget *mcp_btn = ui::make_button("Copy MCP Config", false);
+  const std::string init_mcp_snippet = nflow_studio_cli::build_mcp_config_snippet(s.url);
+  GtkWidget *mcp_btn = ui::make_copy_button(init_mcp_snippet.c_str(), "Copy MCP Config", "Copied!");
+  s.cfg_mcp_copy_btn = mcp_btn;
   g_signal_connect(mcp_btn, "clicked", G_CALLBACK(on_copy_mcp_cfg), &s);
   GtkWidget *mcp_block = ui::make_code_block(
       "MCP Client Config (.mcp.json)",
-      nflow_studio_cli::build_mcp_config_snippet(s.url).c_str(),
+      init_mcp_snippet.c_str(),
       mcp_btn,
       &s.cfg_mcp_tv);
   GtkWidget *mcp_acc = ui::make_accordion(

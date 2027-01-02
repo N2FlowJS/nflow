@@ -1567,6 +1567,51 @@ inline void draw_kbd(
 #endif
 }
 
+inline void draw_copy_button(
+    HDC hdc,
+    const RECT &rc,
+    const char *label,
+    bool copied,
+    const Theme &t,
+    bool disabled = false) {
+  if (!hdc || rc.right <= rc.left || rc.bottom <= rc.top) return;
+  const std::wstring wlabel = utf8_to_wide(
+      (label && label[0] != '\0') ? label : (copied ? "Copied!" : "Copy"));
+#ifdef NFLOW_HAS_NUI
+  nui::win32::Win32Theme nt;
+  nt.palette = t.nui_palette();
+  nt.dark = t.dark;
+  nt.font_ui = t.font_ui;
+  nt.font_bold = t.font_bold;
+  nt.font_mono = t.font_mono;
+  nui::win32::draw_copy_button(hdc, rc, wlabel.c_str(), copied, nt, disabled);
+#else
+  const COLORREF bg = copied ? t.green_bg : (disabled ? t.bg : t.white);
+  const COLORREF bd = copied ? t.green_tx : t.border;
+  const COLORREF tx = copied ? t.green_tx : (disabled ? t.muted : t.text);
+  HBRUSH br = CreateSolidBrush(bg);
+  HPEN pen = CreatePen(PS_SOLID, 1, bd);
+  HGDIOBJ obr = SelectObject(hdc, br);
+  HGDIOBJ open = SelectObject(hdc, pen);
+  RoundRect(hdc, rc.left, rc.top, rc.right, rc.bottom, 6, 6);
+  SelectObject(hdc, obr);
+  SelectObject(hdc, open);
+  DeleteObject(br);
+  DeleteObject(pen);
+  HGDIOBJ old_font = t.font_ui ? SelectObject(hdc, t.font_ui) : nullptr;
+  const int obk = SetBkMode(hdc, TRANSPARENT);
+  const COLORREF otx = SetTextColor(hdc, tx);
+  RECT trc = {rc.left + 8, rc.top, rc.right - 8, rc.bottom};
+  if (trc.right > trc.left && trc.bottom > trc.top) {
+    DrawTextW(hdc, wlabel.c_str(), -1, &trc,
+              DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+  }
+  if (old_font) SelectObject(hdc, old_font);
+  SetBkMode(hdc, obk);
+  SetTextColor(hdc, otx);
+#endif
+}
+
 inline std::wstring get_window_text_wide(HWND ctrl) {
   if (!ctrl) return L"";
   int len = GetWindowTextLengthW(ctrl);

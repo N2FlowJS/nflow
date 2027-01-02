@@ -95,7 +95,8 @@ enum {
   ID_BTN_TRACE_PREV = 151,
   ID_BTN_TRACE_NEXT = 152,
   ID_TIMER_STATS = 301,
-  ID_TIMER_SPINNER = 302
+  ID_TIMER_SPINNER = 302,
+  ID_TIMER_COPY_MCP = 303
 };
 
 struct ListItem {
@@ -149,6 +150,7 @@ struct State {
   bool has_update_info = false;
   bool upd_busy = false;
   bool overview_loaded = false;
+  bool cfg_mcp_copied = false;
   int spinner_phase = 0;
   std::string upd_status = "Not checked yet.";
 
@@ -1514,6 +1516,17 @@ inline LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             selected);
         return TRUE;
       }
+      if (dis->CtlID == ID_BTN_COPY_MCP) {
+        const char *lbl = nflow_studio_cli::format_copy_button_label("Copy MCP", g_state->cfg_mcp_copied);
+        ui::draw_copy_button(
+            dis->hDC,
+            dis->rcItem,
+            lbl,
+            g_state->cfg_mcp_copied,
+            g_state->theme,
+            (dis->itemState & ODS_DISABLED) != 0);
+        return TRUE;
+      }
       if (dis->CtlID == ID_CHK_EXACT || dis->CtlID == ID_CHK_SEMANTIC) {
         FillRect(dis->hDC, &dis->rcItem, g_state->theme.br_white);
         const bool on = (dis->CtlID == ID_CHK_EXACT) ? g_state->cfg_exact_on : g_state->cfg_semantic_on;
@@ -1614,6 +1627,12 @@ inline LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
           }
         } else {
           KillTimer(hwnd, ID_TIMER_SPINNER);
+        }
+      } else if (wp == ID_TIMER_COPY_MCP && g_state) {
+        g_state->cfg_mcp_copied = false;
+        KillTimer(hwnd, ID_TIMER_COPY_MCP);
+        if (g_state->btn_copy_mcp) {
+          InvalidateRect(g_state->btn_copy_mcp, nullptr, FALSE);
         }
       }
       return 0;
@@ -2240,8 +2259,11 @@ inline LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         }
       } else if (id == ID_BTN_COPY_MCP) {
         ui::copy_to_clipboard(hwnd, g_state->mcp_snippet().c_str());
+        g_state->cfg_mcp_copied = true;
+        SetTimer(hwnd, ID_TIMER_COPY_MCP, 1500, nullptr);
+        if (g_state->btn_copy_mcp) InvalidateRect(g_state->btn_copy_mcp, nullptr, FALSE);
         g_state->status_msg = "Copied VS Code / GitHub Copilot .mcp.json snippet.";
-        InvalidateRect(hwnd, nullptr, TRUE);
+        InvalidateRect(hwnd, nullptr, FALSE);
       } else if (id == ID_BTN_OPEN_WEB) {
         (void)ui::open_url(hwnd, g_state->url.c_str());
       } else if (id == ID_BTN_CLEAR_CACHE) {
@@ -2376,6 +2398,7 @@ inline LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_DESTROY:
       KillTimer(hwnd, ID_TIMER_STATS);
       KillTimer(hwnd, ID_TIMER_SPINNER);
+      KillTimer(hwnd, ID_TIMER_COPY_MCP);
       PostQuitMessage(0);
       return 0;
   }

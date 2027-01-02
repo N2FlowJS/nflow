@@ -866,6 +866,17 @@ static void test_studio_shortcuts() {
   CHECK(shortcut_target_tab(StudioShortcutAction::REFRESH) == -1);
 }
 
+static void test_format_copy_button_label() {
+  using nflow_studio_cli::format_copy_button_label;
+
+  CHECK(std::strcmp(format_copy_button_label("Copy MCP", false), "Copy MCP") == 0);
+  CHECK(std::strcmp(format_copy_button_label("Copy MCP", true), "Copied!") == 0);
+  CHECK(std::strcmp(format_copy_button_label("Copy", false), "Copy") == 0);
+  CHECK(std::strcmp(format_copy_button_label(nullptr, false), "Copy") == 0);
+  CHECK(std::strcmp(format_copy_button_label("", false), "Copy") == 0);
+  CHECK(std::strcmp(format_copy_button_label(nullptr, true), "Copied!") == 0);
+}
+
 int main() {
   test_parse_studio_args();
   test_build_config_patch_json();
@@ -889,6 +900,7 @@ int main() {
   test_format_update_stepper();
   test_format_activity_spinner();
   test_studio_shortcuts();
+  test_format_copy_button_label();
   if (g_failures > 0) {
     std::fprintf(stderr, "test_studio_cli: %d failure(s)\n", g_failures);
     return 1;

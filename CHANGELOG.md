@@ -38,6 +38,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Expanded `test_eval_batch_and_compare_json()` in `tests/test_nflow.c` covering top-level arrays, false `[` strings, empty arrays, unterminated objects, blank eval inputs, and blank compare inputs.
 
 ### Added
+- **Shared `nui` `CopyButton` Integration in `nflow-studio` (`apps/studio_cli.hpp`, `apps/linux-studio/`, `apps/win-studio/`, `tests/test_studio_cli.cpp`)**:
+  - Added `format_copy_button_label()` in `apps/studio_cli.hpp` (tested in `nflow_studio_cli_suite`) unifying idle/copied button labels across Linux and Win32 Studios.
+  - Added `linux_studio::ui::make_copy_button()` and `ui::set_copy_button_text()` (`nui::gtk3::make_copy_button()` with GTK clipboard/timer fallback) and wired them into `show_info_dialog()` and the `.mcp.json` Configuration block (keeping `"nui-copy-text"` synchronized when the gateway URL changes).
+  - Added `win_studio::ui::draw_copy_button()` (`nui::win32::draw_copy_button()` with pure-GDI `RoundRect` fallback) for `ID_BTN_COPY_MCP` with a `1500ms` green `"Copied!"` confirmation timer (`ID_TIMER_COPY_MCP`).
+
 - **Shared `nui` Keyboard Shortcut (`Kbd`) Hints & Accelerators in `nflow-studio` (`apps/studio_cli.hpp`, `apps/linux-studio/`, `apps/win-studio/`, `tests/test_studio_cli.cpp`)**:
   - Added `StudioShortcutAction`, `StudioShortcutHint`, `studio_shortcut_hints()`, `resolve_studio_shortcut()`, and `shortcut_target_tab()` in `apps/studio_cli.hpp` (verified in `nflow_studio_cli_suite`) supporting `Ctrl+1..5` (switch tabs), `Ctrl+R` / `F5` (refresh gateway telemetry), `Ctrl+F` (jump to and focus Trace Search), and `Ctrl+D` (toggle Light/Dark theme).
   - Added `linux_studio::ui::make_kbd_group()` (`nui::gtk3::make_kbd_group()` with GTK label fallback) rendered on the breadcrumb header bar alongside window `"key-press-event"` handling in `apps/linux-studio/main.hpp`.
